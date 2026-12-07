@@ -1,0 +1,30 @@
+{
+  "schema": "magnetite-rv32i-artifact-manifest-v1",
+  "artifact_name": "clamp_u32",
+  "export_name": "clamp_u32",
+  "mini_ir_version": 1,
+  "isa_spec_revision": "RISC-V Unprivileged ISA Specification v20191213 (RV32I Base Integer ISA, ILP32 ABI)",
+  "profile": {
+    "profile_id": 2,
+    "max_params": 4,
+    "max_extra_locals": 16,
+    "max_stack_depth": 64,
+    "max_control_depth": 32,
+    "max_expr_nodes": 256,
+    "max_export_name_len": 64
+  },
+  "input_ir_sha256": "f317ed4c87c2ff8baf267cffd330d052e658d3d446d9e37d2dd2164232292867",
+  "code_sha256": "745d92f3e407cfd26362511efe63c25852767642ffea946fbcecc908f215e532",
+  "code_byte_len": 244,
+  "instr_count": 61,
+  "frame_bytes": 48,
+  "elf_type": "ET_REL (linkable RV32I ELF32 relocatable object exporting function symbol; requires caller/startup harness)",
+  "elf_sha256": "7a94786957f41589388903ebed35072e0a730db07e29ee04c0a5a5eec289772f",
+  "elf_byte_len": 588,
+  "branch_table": [
+    { "if_index": 0, "beq_pc_offset": 44, "else_pc_offset": 56, "join_pc_offset": 236 },
+    { "if_index": 1, "beq_pc_offset": 76, "else_pc_offset": 88, "join_pc_offset": 124 },
+    { "if_index": 2, "beq_pc_offset": 108, "else_pc_offset": 120, "join_pc_offset": 124 }
+  ],
+  "post_processing": "none (direct verified RV32I machine-code bytes; ELF wrapper carries verbatim .text)"
+}

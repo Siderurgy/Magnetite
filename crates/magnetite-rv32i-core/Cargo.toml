@@ -1,0 +1,11 @@
+[package]
+name = "magnetite-rv32i-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Rust backend core compiling MiniIR v1 directly to RV32I machine-code bytes with branch traceability, verified in Lean 4"
+
+[dependencies]
+magnetite-ir = { path = "../magnetite-ir" }

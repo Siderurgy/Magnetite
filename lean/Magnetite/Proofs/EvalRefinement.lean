@@ -1,5 +1,5 @@
 import Aeneas
-import Magnetite.Extracted.MagnetiteWasmCore
+import Magnetite.Extracted.MagnetiteCore
 import Magnetite.MiniIR.Spec
 import Magnetite.Proofs.RustRefinement
 

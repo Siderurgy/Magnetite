@@ -11,3 +11,4 @@ description = "Magnetite compiler CLI, deterministic artifact manifest generator
 [dependencies]
 magnetite-ir = { path = "../magnetite-ir" }
 magnetite-wasm-core = { path = "../magnetite-wasm-core" }
+magnetite-rv32i-core = { path = "../magnetite-rv32i-core" }

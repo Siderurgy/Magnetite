@@ -1,5 +1,6 @@
 import Lean
 import Magnetite.Proofs.EndToEnd
+import Magnetite.Proofs.Rv32iEndToEnd
 
 /-!
 # Programmatic Axiom Audit
@@ -48,7 +49,19 @@ private def auditedTheorems : List Name :=
     ``Magnetite.Proofs.EndToEnd.rust_backend_rejects_unsupported,
     ``Magnetite.Proofs.EndToEnd.rust_backend_supported_iff,
     ``Magnetite.Proofs.EndToEnd.rust_backend_agrees_with_rust_evaluator,
-    ``Magnetite.Proofs.EndToEnd.rust_backend_concrete_artifact_correct ]
+    ``Magnetite.Proofs.EndToEnd.rust_backend_concrete_artifact_correct,
+    ``Magnetite.Proofs.Rv32iEncodeRoundTrip.decodeInstr_encodeInstr,
+    ``Magnetite.Proofs.Rv32iEncodeRoundTrip.decodeProgram_encodeProgram,
+    ``Magnetite.Proofs.Rv32iSemanticPreservation.branchTable_sound_and_complete,
+    ``Magnetite.Proofs.Rv32iSemanticPreservation.rv32i_compiled_exec_correct,
+    ``Magnetite.Proofs.Rv32iSemanticPreservation.rv32i_compiled_exec_unified_correct,
+    ``Magnetite.Proofs.Rv32iRefinement.compile_module_spec,
+    ``Magnetite.Proofs.Rv32iRefinement.compile_module_with_config_spec,
+    ``Magnetite.Proofs.Rv32iEndToEnd.rust_rv32i_end_to_end_correct,
+    ``Magnetite.Proofs.Rv32iEndToEnd.rust_rv32i_rejects_unsupported,
+    ``Magnetite.Proofs.Rv32iEndToEnd.rust_rv32i_supported_iff,
+    ``Magnetite.Proofs.Rv32iEndToEnd.rust_rv32i_agrees_with_rust_evaluator,
+    ``Magnetite.Proofs.Rv32iEndToEnd.rust_rv32i_concrete_artifact_correct ]
 
 #eval assertStandardAxioms auditedTheorems
 
