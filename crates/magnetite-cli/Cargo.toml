@@ -1,0 +1,13 @@
+[package]
+name = "magnetite-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Magnetite compiler CLI, deterministic artifact manifest generator, and per-output Lean 4 proof certificate emitter"
+
+[dependencies]
+magnetite-ir = { path = "../magnetite-ir" }
+magnetite-wasm-core = { path = "../magnetite-wasm-core" }
