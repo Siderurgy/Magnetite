@@ -298,8 +298,7 @@ mod tests {
         );
     }
 
-    #[test]
-    fn verified_pipeline_handles_u64_and_linear_memory() {
+    fn sample_u64_mem_module() -> ModuleV2 {
         let f = FunctionV2 {
             name: b"u64_mem".to_vec(),
             value_types: vec![
@@ -334,13 +333,260 @@ mod tests {
                 term: TermV2::Return { val: 10 },
             }],
         };
-        let m = ModuleV2 {
+        ModuleV2 {
             version: MINI_IR_V2_VERSION,
             feature_flags: 0,
             mem_size: 16,
             entry_func: 0,
             functions: vec![f],
-        };
+        }
+    }
+
+    #[test]
+    fn gate1_rejects_diverse_ir_mutations() {
+        let orig = sample_gcd_module();
+        let art = compile_v2_verified(&orig).unwrap();
+        assert!(validate_ir_opt(&orig, &art.opt_module));
+
+        // 1. Mutated constant (`+ 1` -> `+ 2`).
+        let mut m = art.opt_module.clone();
+        match &mut m.functions[1].blocks[0].instrs[1] {
+            InstrV2::Const { val, .. } => *val = 2,
+            other => panic!("expected Const, got {other:?}"),
+        }
+        assert!(!validate_ir_opt(&orig, &m), "mutated constant must fail Gate 1");
+        assert!(!validate_v2_pipeline(&orig, &m, &art.plan, &art.code_bytes));
+
+        // 2. Mutated binary opcode (`Add` -> `Sub` in caller).
+        let mut m = art.opt_module.clone();
+        match &mut m.functions[1].blocks[0].instrs[2] {
+            InstrV2::Binary { op, .. } => *op = BinOpV2::Sub,
+            other => panic!("expected Binary, got {other:?}"),
+        }
+        assert!(!validate_ir_opt(&orig, &m), "mutated opcode must fail Gate 1");
+
+        // 3. Swapped non-commutative binary operands (`a - b` -> `b - a` in gcd block 3).
+        let mut m = art.opt_module.clone();
+        match &mut m.functions[0].blocks[3].instrs[0] {
+            InstrV2::Binary { lhs, rhs, .. } => core::mem::swap(lhs, rhs),
+            other => panic!("expected Sub, got {other:?}"),
+        }
+        assert!(!validate_ir_opt(&orig, &m), "swapped Sub operands must fail Gate 1");
+
+        // 4. Swapped BrIf targets (`then_target` <-> `else_target` in gcd block 2).
+        let mut m = art.opt_module.clone();
+        match &mut m.functions[0].blocks[2].term {
+            TermV2::BrIf { then_target, else_target, .. } => core::mem::swap(then_target, else_target),
+            other => panic!("expected BrIf, got {other:?}"),
+        }
+        assert!(!validate_ir_opt(&orig, &m), "swapped BrIf targets must fail Gate 1");
+
+        // 5. Swapped jump arguments (`[11, 10]` -> `[10, 11]` in gcd block 3).
+        let mut m = art.opt_module.clone();
+        match &mut m.functions[0].blocks[3].term {
+            TermV2::Jump { args, .. } => args.swap(0, 1),
+            other => panic!("expected Jump, got {other:?}"),
+        }
+        assert!(!validate_ir_opt(&orig, &m), "swapped Jump args must fail Gate 1");
+
+        // 6. Dropped Call instruction in caller (replace with Const 0).
+        let mut m = art.opt_module.clone();
+        m.functions[1].blocks[0].instrs[0] = InstrV2::Const { dst: 2, ty: IntTy::U32, val: 0 };
+        assert!(!validate_ir_opt(&orig, &m), "dropped Call must fail Gate 1");
+
+        // 7. Changed Call callee (`0` -> `1`, turning call into self-recursion).
+        let mut m = art.opt_module.clone();
+        match &mut m.functions[1].blocks[0].instrs[0] {
+            InstrV2::Call { callee, .. } => *callee = 1,
+            other => panic!("expected Call, got {other:?}"),
+        }
+        assert!(!validate_ir_opt(&orig, &m), "changed Call callee must fail Gate 1");
+
+        // 8. Changed mem_size mismatch.
+        let mut m = art.opt_module.clone();
+        m.mem_size = 16;
+        assert!(!validate_ir_opt(&orig, &m), "mem_size mismatch must fail Gate 1");
+
+        // 9. Missing block (CFG shape mismatch).
+        let mut m = art.opt_module.clone();
+        m.functions[0].blocks.pop();
+        assert!(!validate_ir_opt(&orig, &m), "missing block must fail Gate 1");
+
+        // 10. Memory effect mutations on u64_mem: dropped Store, mutated Store width, mutated Load signedness, mutated Cast.
+        let mem_orig = sample_u64_mem_module();
+        let mem_art = compile_v2_verified(&mem_orig).unwrap();
+        assert!(validate_ir_opt(&mem_orig, &mem_art.opt_module));
+
+        // 10a. Dropped trailing Store.
+        let mut mm = mem_art.opt_module.clone();
+        mm.functions[0].blocks[0].instrs.pop();
+        assert!(!validate_ir_opt(&mem_orig, &mm), "dropped Store must fail Gate 1");
+
+        // 10b. Mutated Store width (DWord -> Word).
+        let mut mm = mem_art.opt_module.clone();
+        match mm.functions[0].blocks[0].instrs.last_mut().unwrap() {
+            InstrV2::Store { width, .. } => *width = MemWidth::Word,
+            other => panic!("expected Store, got {other:?}"),
+        }
+        assert!(!validate_ir_opt(&mem_orig, &mm), "mutated Store width must fail Gate 1");
+
+        // 10c. Reordered Load before earlier Load (swapped effect order).
+        let mut mm = mem_art.opt_module.clone();
+        let load0_pos = mm.functions[0].blocks[0]
+            .instrs
+            .iter()
+            .position(|i| matches!(i, InstrV2::Load { dst: 3, .. }))
+            .unwrap();
+        let load1_pos = mm.functions[0].blocks[0]
+            .instrs
+            .iter()
+            .position(|i| matches!(i, InstrV2::Load { dst: 7, .. }))
+            .unwrap();
+        // Move second Load (and its const addr 6) ahead of first Load.
+        let load1 = mm.functions[0].blocks[0].instrs.remove(load1_pos);
+        let const6 = mm.functions[0].blocks[0].instrs.remove(load1_pos - 1);
+        mm.functions[0].blocks[0].instrs.insert(load0_pos, load1);
+        mm.functions[0].blocks[0].instrs.insert(load0_pos, const6);
+        assert!(!validate_ir_opt(&mem_orig, &mm), "reordered Loads must fail Gate 1");
+
+        // 10d. Mutated Cast (SExt -> ZExt).
+        let mut mm = mem_art.opt_module.clone();
+        for ins in &mut mm.functions[0].blocks[0].instrs {
+            if let InstrV2::Cast { op, .. } = ins {
+                if *op == CastOp::SExt {
+                    *op = CastOp::ZExt;
+                    break;
+                }
+            }
+        }
+        assert!(!validate_ir_opt(&mem_orig, &mm), "mutated SExt -> ZExt must fail Gate 1");
+    }
+
+    #[test]
+    fn gate2_rejects_diverse_binary_and_plan_mutations() {
+        use magnetite_v2_validator::ValLoc;
+
+        let orig = sample_gcd_module();
+        let art = compile_v2_verified(&orig).unwrap();
+        assert!(validate_rv32i_v2(&art.opt_module, &art.plan, &art.code_bytes));
+        assert!(validate_v2_pipeline(&orig, &art.opt_module, &art.plan, &art.code_bytes));
+
+        // 1. Empty code bytes.
+        assert!(!validate_rv32i_v2(&art.opt_module, &art.plan, &[]));
+
+        // 2. Non-4-byte-aligned (truncated) code bytes.
+        let mut trunc = art.code_bytes.clone();
+        trunc.pop();
+        assert!(!validate_rv32i_v2(&art.opt_module, &art.plan, &trunc));
+
+        // 3. Corrupted prologue instruction word (`addi sp, sp, -frame` at entry of gcd).
+        let mut bad_pro = art.code_bytes.clone();
+        let entry_byte = (art.plan.funcs[0].entry_idx as usize) * 4;
+        bad_pro[entry_byte + 3] ^= 0x01;
+        assert!(!validate_rv32i_v2(&art.opt_module, &art.plan, &bad_pro));
+        assert!(!validate_v2_pipeline(&orig, &art.opt_module, &art.plan, &bad_pro));
+
+        // 4. Corrupted epilogue `ret` instruction word (last 4 bytes of caller).
+        let mut bad_epi = art.code_bytes.clone();
+        let len = bad_epi.len();
+        bad_epi[len - 4] ^= 0x04;
+        assert!(!validate_rv32i_v2(&art.opt_module, &art.plan, &bad_epi));
+
+        // 5. Corrupted branch instruction in gcd block 1 (`br_idx`).
+        let mut bad_br = art.code_bytes.clone();
+        let br_byte = (art.plan.funcs[0].blocks[1].br_idx as usize) * 4;
+        bad_br[br_byte + 1] ^= 0x10; // flip funct3 bit (beq <-> bne)
+        assert!(!validate_rv32i_v2(&art.opt_module, &art.plan, &bad_br));
+
+        // 6. Corrupted illegal/unrecognized RV32I opcode word (0xFFFFFFFF).
+        let mut bad_illegal = art.code_bytes.clone();
+        bad_illegal[entry_byte..entry_byte + 4].copy_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+        assert!(!validate_rv32i_v2(&art.opt_module, &art.plan, &bad_illegal));
+
+        // 7. Plan mutation: misaligned frame_bytes (not multiple of 16).
+        let mut p = art.plan.clone();
+        p.funcs[0].frame_bytes += 4;
+        assert!(!validate_rv32i_v2(&art.opt_module, &p, &art.code_bytes));
+
+        // 8. Plan mutation: oversized frame_bytes (> 1024).
+        let mut p = art.plan.clone();
+        p.funcs[0].frame_bytes = 1040;
+        assert!(!validate_rv32i_v2(&art.opt_module, &p, &art.code_bytes));
+
+        // 9. Plan mutation: wrong entry_idx.
+        let mut p = art.plan.clone();
+        p.funcs[1].entry_idx += 1;
+        assert!(!validate_rv32i_v2(&art.opt_module, &p, &art.code_bytes));
+
+        // 10. Plan mutation: corrupted block end_idx.
+        let mut p = art.plan.clone();
+        p.funcs[0].blocks[1].end_idx -= 1;
+        assert!(!validate_rv32i_v2(&art.opt_module, &p, &art.code_bytes));
+
+        // 11. Plan mutation: corrupted block br_idx.
+        let mut p = art.plan.clone();
+        p.funcs[0].blocks[1].br_idx = p.funcs[0].blocks[1].start_idx;
+        assert!(!validate_rv32i_v2(&art.opt_module, &p, &art.code_bytes));
+
+        // 12. Plan mutation: illegal x0 assignment in block param_locs.
+        let mut p = art.plan.clone();
+        p.funcs[0].blocks[1].param_locs[0] = ValLoc::Reg32(0);
+        assert!(!validate_rv32i_v2(&art.opt_module, &p, &art.code_bytes));
+
+        // 13. Plan mutation: swapped block param_locs in gcd loop header.
+        let mut p = art.plan.clone();
+        p.funcs[0].blocks[1].param_locs.swap(0, 1);
+        assert!(!validate_rv32i_v2(&art.opt_module, &p, &art.code_bytes));
+
+        // 14. Plan mutation: duplicate callee-saved register in saved_regs.
+        let mut p = art.plan.clone();
+        if let Some(&first_saved) = p.funcs[0].saved_regs.first() {
+            p.funcs[0].saved_regs.push(first_saved);
+            assert!(!validate_rv32i_v2(&art.opt_module, &p, &art.code_bytes));
+        }
+
+        // 15. Plan mutation on linear-memory module: drop s11 from saved_regs when mem_size > 0.
+        let mem_orig = sample_u64_mem_module();
+        let mem_art = compile_v2_verified(&mem_orig).unwrap();
+        assert!(validate_rv32i_v2(&mem_art.opt_module, &mem_art.plan, &mem_art.code_bytes));
+
+        let mut mp = mem_art.plan.clone();
+        mp.funcs[0].saved_regs.retain(|&r| r != 27); // drop s11
+        assert!(
+            !validate_rv32i_v2(&mem_art.opt_module, &mp, &mem_art.code_bytes),
+            "dropping s11 with mem_size > 0 must fail Gate 2"
+        );
+
+        // 16. Binary mutation on linear-memory module: mutate every load/store opcode bit in body.
+        let body_start = (mem_art.plan.funcs[0].blocks[0].start_idx as usize) * 4;
+        let body_end = (mem_art.plan.funcs[0].blocks[0].end_idx as usize) * 4;
+        let mut mutated_loads = 0usize;
+        for off in (body_start..body_end).step_by(4) {
+            let word = u32::from_le_bytes([
+                mem_art.code_bytes[off],
+                mem_art.code_bytes[off + 1],
+                mem_art.code_bytes[off + 2],
+                mem_art.code_bytes[off + 3],
+            ]);
+            let opcode = word & 0x7F;
+            if opcode == 0x03 {
+                // Flip bit 14 (funct3 signed/unsigned bit on lb/lh) or bit 12 (width bit on lw).
+                let mut mutated = mem_art.code_bytes.clone();
+                let new_word = word ^ (1 << 14);
+                mutated[off..off + 4].copy_from_slice(&new_word.to_le_bytes());
+                assert!(
+                    !validate_rv32i_v2(&mem_art.opt_module, &mem_art.plan, &mutated),
+                    "mutated load instruction at offset {off} must fail Gate 2"
+                );
+                mutated_loads += 1;
+            }
+        }
+        assert!(mutated_loads >= 3, "expected at least 3 load words in u64_mem body");
+    }
+
+    #[test]
+    fn verified_pipeline_handles_u64_and_linear_memory() {
+        let m = sample_u64_mem_module();
         let art = compile_v2_verified(&m).expect("u64 + linear memory must pass Gate 1 & Gate 2");
         assert!(art.stats.rv32i_bytes > 0);
     }
