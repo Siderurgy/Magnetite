@@ -255,24 +255,59 @@ fn compile_rust_fixture(fixture_file: &str, opt_level: &str) -> CompiledRustFixt
     assert!(gate1, "Gate 1 (validate_ir_opt) must be verified");
     assert!(gate2, "Gate 2 (validate_rv32i_v2) must be verified");
 
-    // Verify ET_REL ELF32 RISC-V wrapper integrity and verbatim `.text` payload
-    assert_eq!(&elf_bytes[0..4], b"\x7FELF");
-    assert_eq!(elf_bytes[4], 1); // ELFCLASS32
-    assert_eq!(elf_bytes[5], 1); // ELFDATA2LSB
-    assert_eq!(u16::from_le_bytes([elf_bytes[16], elf_bytes[17]]), 1); // ET_REL
-    assert_eq!(u16::from_le_bytes([elf_bytes[18], elf_bytes[19]]), 243); // EM_RISCV
-    assert_eq!(
-        &elf_bytes[52..52 + code_bytes.len()],
-        code_bytes.as_slice(),
-        "ELF .text must be byte-for-byte identical to verified .rv32i.bin"
-    );
-    for name in funcs.keys() {
-        assert!(
-            elf_bytes
-                .windows(name.len())
-                .any(|w| w == name.as_bytes()),
-            "ELF .strtab must export function symbol `{name}`"
+    // Independently parse emitted ET_REL ELF32 via `object`, checking header, `.text`, and every
+    // global `STT_FUNC` symbol's exact name, `.text` binding, and `st_value == entry_byte_offset`.
+    {
+        use object::elf;
+        use object::read::elf::{ElfFile32, FileHeader};
+        use object::{LittleEndian, Object, ObjectSection, ObjectSymbol, SymbolKind, SymbolSection};
+
+        let elf_file = ElfFile32::<LittleEndian>::parse(elf_bytes.as_slice())
+            .unwrap_or_else(|e| panic!("independent ELF32 parse failed on {fixture_file}: {e}"));
+        let hdr = elf_file.elf_header();
+        assert_eq!(hdr.e_type(LittleEndian), elf::ET_REL);
+        assert_eq!(hdr.e_machine(LittleEndian), elf::EM_RISCV);
+        assert_eq!(hdr.e_entry(LittleEndian), 0);
+
+        let text_sec = elf_file.section_by_name(".text").expect("missing .text section");
+        assert_eq!(
+            text_sec.data().expect("read .text"),
+            code_bytes.as_slice(),
+            "ELF .text must be byte-for-byte identical to verified .rv32i.bin"
         );
+        assert_eq!(
+            &elf_bytes[52..52 + code_bytes.len()],
+            code_bytes.as_slice(),
+            "ELF .text file offset 52 must carry verbatim .rv32i.bin"
+        );
+
+        let mut sym_map: BTreeMap<String, (u64, u64)> = BTreeMap::new();
+        for sym in elf_file.symbols() {
+            let raw = sym.elf_symbol();
+            if raw.st_bind() == elf::STB_GLOBAL && raw.st_type() == elf::STT_FUNC {
+                assert_eq!(sym.kind(), SymbolKind::Text);
+                assert_eq!(sym.section(), SymbolSection::Section(text_sec.index()));
+                let sname = sym.name().expect("valid UTF-8 symbol").to_string();
+                let prev = sym_map.insert(sname.clone(), (sym.address(), sym.size()));
+                assert!(prev.is_none(), "duplicate global ELF symbol `{sname}`");
+            }
+        }
+        assert_eq!(
+            sym_map.len(),
+            funcs.len(),
+            "ELF global STT_FUNC count must match manifest functions"
+        );
+        for (name, meta) in &funcs {
+            let &(addr, size) = sym_map
+                .get(name)
+                .unwrap_or_else(|| panic!("ELF .symtab missing global STT_FUNC `{name}`"));
+            assert_eq!(
+                addr, meta.entry_byte_offset as u64,
+                "ELF symbol `{name}` st_value ({addr}) != entry_byte_offset ({})",
+                meta.entry_byte_offset
+            );
+            assert!(size > 0 && (addr as usize) + (size as usize) <= code_bytes.len());
+        }
     }
 
     validate_disassembly(&code_bytes);

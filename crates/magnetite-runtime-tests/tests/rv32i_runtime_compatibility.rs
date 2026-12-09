@@ -960,6 +960,39 @@ fn committed_rv32i_bin_and_elf_match_and_run_on_both_engines() {
         "committed .elf must reproduce byte-for-byte"
     );
 
+    // Independently parse committed ET_REL ELF32 via `object` and verify `.text` and symbol offset.
+    {
+        use object::elf;
+        use object::read::elf::{ElfFile32, FileHeader};
+        use object::{LittleEndian, Object, ObjectSection, ObjectSymbol, SymbolKind, SymbolSection};
+
+        let elf_file = ElfFile32::<LittleEndian>::parse(committed_elf.as_slice())
+            .expect("independent ELF32 parse of clamp_u32.rv32i.elf");
+        let hdr = elf_file.elf_header();
+        assert_eq!(hdr.e_type(LittleEndian), elf::ET_REL);
+        assert_eq!(hdr.e_machine(LittleEndian), elf::EM_RISCV);
+        assert_eq!(hdr.e_entry(LittleEndian), 0);
+        let text_sec = elf_file.section_by_name(".text").expect(".text section");
+        assert_eq!(text_sec.data().expect(".text data"), committed_bin.as_slice());
+
+        let global_funcs: Vec<(String, u64, u64)> = elf_file
+            .symbols()
+            .filter(|s| {
+                let raw = s.elf_symbol();
+                raw.st_bind() == elf::STB_GLOBAL && raw.st_type() == elf::STT_FUNC
+            })
+            .map(|s| {
+                assert_eq!(s.kind(), SymbolKind::Text);
+                assert_eq!(s.section(), SymbolSection::Section(text_sec.index()));
+                (s.name().unwrap().to_string(), s.address(), s.size())
+            })
+            .collect();
+        assert_eq!(
+            global_funcs,
+            vec![("clamp_u32".to_string(), 0, committed_bin.len() as u64)]
+        );
+    }
+
     // Execute the exact .text bytes extracted from committed .elf on BOTH Sail RISC-V and rrs-lib.
     let artifact_compiled = CompiledRv32i {
         code_bytes: elf_text.to_vec(),

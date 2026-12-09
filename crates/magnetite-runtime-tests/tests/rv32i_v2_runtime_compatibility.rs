@@ -932,10 +932,75 @@ fn v2_linear_memory_loop_checksum_and_64bit_casts_on_sail_and_rrs() {
     );
 }
 
-#[test]
-fn committed_rv32i_v2_bin_and_elf_match_and_run_on_both_engines() {
+fn parse_cert_u8_bytes(cert_src: &str) -> Vec<u8> {
+    let start = cert_src
+        .find("def certArtifactBytes : List UInt8 := [")
+        .expect("certArtifactBytes def missing");
+    let rest = &cert_src[start..];
+    let open = rest.find('[').unwrap() + 1;
+    let close = rest[open..].find(']').unwrap() + open;
+    let body = &rest[open..close];
+    body.split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|tok| {
+            let hex = tok
+                .strip_prefix("0x")
+                .unwrap_or_else(|| panic!("expected 0x byte literal, got {tok}"));
+            u8::from_str_radix(hex, 16).expect("valid hex byte")
+        })
+        .collect()
+}
+
+fn parse_cert_nat_def(cert_src: &str, name: &str) -> u32 {
+    let prefix = format!("def {name} : Nat := ");
+    for line in cert_src.lines() {
+        if let Some(rest) = line.trim().strip_prefix(&prefix) {
+            return rest
+                .trim()
+                .parse::<u32>()
+                .unwrap_or_else(|e| panic!("failed to parse {name} = '{rest}': {e}"));
+        }
+    }
+    panic!("certificate definition `{name}` not found");
+}
+
+fn parse_cert_plan_entry_indices(cert_src: &str) -> Vec<u32> {
+    let start = cert_src
+        .find("def certPlan : Rv32iPlan :=")
+        .expect("certPlan def missing");
+    let end = cert_src[start..]
+        .find("def certArtifactBytes")
+        .expect("certArtifactBytes after certPlan");
+    let plan_src = &cert_src[start..start + end];
+    let mut out = Vec::new();
+    for line in plan_src.lines() {
+        if let Some(pos) = line.find("entryIdx :=") {
+            let after = line[pos + "entryIdx :=".len()..].trim();
+            let num_str = after.trim_end_matches(',').trim();
+            out.push(
+                num_str
+                    .parse::<u32>()
+                    .unwrap_or_else(|e| panic!("bad entryIdx '{num_str}': {e}")),
+            );
+        }
+    }
+    out
+}
+
+/// Independently parse a committed RV32I `ET_REL` ELF32 file with `object::read::elf::ElfFile32`
+/// and cross-check header fields, `.text` bytes, `certArtifactBytes`, and every global `STT_FUNC`
+/// symbol's `st_value` against the Lean certificate's `certPlan` `entryIdx * 4` and `certEntryIdx * 4`.
+fn verify_committed_v2_elf_and_cert(
+    name: &str,
+    m: &ModuleV2,
+    cert_rel_path: &str,
+    expected_stack_bound_substr: &str,
+) -> Vec<u8> {
     use magnetite_cli::elf32::REL_TEXT_FILE_OFFSET;
-    use magnetite_cli::examples_v2::gcd_plus_one;
+    use object::elf;
+    use object::read::elf::{ElfFile32, FileHeader};
+    use object::{LittleEndian, Object, ObjectSection, ObjectSymbol, SymbolKind, SymbolSection};
     use std::path::Path;
 
     let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -944,27 +1009,179 @@ fn committed_rv32i_v2_bin_and_elf_match_and_run_on_both_engines() {
         .parent()
         .unwrap();
     let committed_bin =
-        std::fs::read(repo_root.join("artifacts/gcd_plus_one.rv32i.v2.bin")).unwrap();
+        std::fs::read(repo_root.join(format!("artifacts/{name}.rv32i.v2.bin"))).unwrap();
     let committed_elf =
-        std::fs::read(repo_root.join("artifacts/gcd_plus_one.rv32i.v2.elf")).unwrap();
+        std::fs::read(repo_root.join(format!("artifacts/{name}.rv32i.v2.elf"))).unwrap();
+    let committed_manifest =
+        std::fs::read_to_string(repo_root.join(format!("artifacts/{name}.rv32i.v2.manifest.json")))
+            .unwrap();
+    let committed_cert = std::fs::read_to_string(repo_root.join(cert_rel_path)).unwrap();
 
-    let m = gcd_plus_one();
-    let art = compile_v2_verified(&m).expect("gcd_plus_one must pass Gate 1 + Gate 2");
-    assert_eq!(committed_bin, art.code_bytes);
-    assert_eq!(&committed_elf[0..4], b"\x7FELF");
+    // 1. Fresh verified pipeline matches committed .bin and Lean certArtifactBytes byte-for-byte.
+    let art = compile_v2_verified(m).unwrap_or_else(|e| panic!("{name} must pass Gate 1+2: {e:?}"));
+    assert_eq!(committed_bin, art.code_bytes, "{name} .bin mismatch");
+    let cert_bytes = parse_cert_u8_bytes(&committed_cert);
     assert_eq!(
-        &committed_elf[REL_TEXT_FILE_OFFSET..REL_TEXT_FILE_OFFSET + art.code_bytes.len()],
-        art.code_bytes.as_slice()
+        cert_bytes, committed_bin,
+        "{name} Lean certArtifactBytes must match committed .bin byte-for-byte"
     );
-    assert!(committed_elf.windows(b"gcd".len()).any(|w| w == b"gcd"));
-    assert!(committed_elf
-        .windows(b"gcd_plus_one".len())
-        .any(|w| w == b"gcd_plus_one"));
+    assert!(
+        committed_manifest.contains(expected_stack_bound_substr),
+        "{name} manifest missing expected stack_bound `{expected_stack_bound_substr}`:\n{committed_manifest}"
+    );
 
-    for &(a, b, expected) in &[(1071u64, 462u64, 22u64), (48, 18, 7), (17, 13, 2), (9, 0, 10), (270, 192, 7)] {
-        let (checked_art, _) = cross_check_v2(&m, 1, &[a, b], &[], 200);
-        assert_eq!(checked_art.code_bytes, committed_bin);
-        let ev = eval_v2_module(&m, 1, &[a, b], &[], 200).unwrap();
+    // 2. Independent ELF32 parsing via `object` crate (zero reliance on our own ELF encoder).
+    let elf_file = ElfFile32::<LittleEndian>::parse(committed_elf.as_slice())
+        .unwrap_or_else(|e| panic!("{name}: object ELF32 parse failed: {e}"));
+    let hdr = elf_file.elf_header();
+    assert_eq!(hdr.e_type(LittleEndian), elf::ET_REL, "{name}: expected ET_REL");
+    assert_eq!(
+        hdr.e_machine(LittleEndian),
+        elf::EM_RISCV,
+        "{name}: expected EM_RISCV"
+    );
+    assert_eq!(hdr.e_entry(LittleEndian), 0, "{name}: ET_REL e_entry must be 0");
+
+    let text_sec = elf_file
+        .section_by_name(".text")
+        .unwrap_or_else(|| panic!("{name}: missing .text section"));
+    let text_data = text_sec.data().expect("read .text data");
+    assert_eq!(
+        text_data,
+        committed_bin.as_slice(),
+        "{name}: ELF .text section bytes must equal committed .bin verbatim"
+    );
+    assert_eq!(
+        &committed_elf[REL_TEXT_FILE_OFFSET..REL_TEXT_FILE_OFFSET + committed_bin.len()],
+        committed_bin.as_slice()
+    );
+
+    // 3. Parse every entryIdx from the Lean certificate's certPlan + certEntryFunc/certEntryIdx.
+    let cert_entry_func = parse_cert_nat_def(&committed_cert, "certEntryFunc") as usize;
+    let cert_entry_idx = parse_cert_nat_def(&committed_cert, "certEntryIdx");
+    let cert_plan_entries = parse_cert_plan_entry_indices(&committed_cert);
+    assert_eq!(cert_entry_func, m.entry_func as usize);
+    assert_eq!(cert_plan_entries.len(), m.functions.len());
+    assert_eq!(cert_plan_entries[cert_entry_func], cert_entry_idx);
+
+    // 4. Inspect EVERY global function symbol in `.symtab` via `object` (exact symbol list, no substring hacks).
+    let mut elf_func_syms: Vec<(String, u64, u64)> = Vec::new();
+    for sym in elf_file.symbols() {
+        let raw = sym.elf_symbol();
+        if raw.st_bind() == elf::STB_GLOBAL && raw.st_type() == elf::STT_FUNC {
+            assert_eq!(sym.kind(), SymbolKind::Text);
+            assert!(sym.is_global());
+            let sym_name = sym.name().expect("valid UTF-8 symbol name").to_string();
+            assert_eq!(
+                sym.section(),
+                SymbolSection::Section(text_sec.index()),
+                "{name}: symbol `{sym_name}` must be bound to .text"
+            );
+            elf_func_syms.push((sym_name, sym.address(), sym.size()));
+        }
+    }
+
+    assert_eq!(
+        elf_func_syms.len(),
+        m.functions.len(),
+        "{name}: expected exact {} global STT_FUNC symbols in .symtab, found {:?}",
+        m.functions.len(),
+        elf_func_syms
+    );
+
+    for (idx, ((f, &plan_entry_idx), (sym_name, sym_addr, sym_size))) in m
+        .functions
+        .iter()
+        .zip(cert_plan_entries.iter())
+        .zip(elf_func_syms.iter())
+        .enumerate()
+    {
+        let expected_name = std::str::from_utf8(&f.name).expect("ASCII fn name");
+        assert_eq!(
+            sym_name, expected_name,
+            "{name}: symbol #{idx} name mismatch"
+        );
+        let expected_offset = (plan_entry_idx as u64) * 4;
+        assert_eq!(
+            *sym_addr, expected_offset,
+            "{name}: ELF symbol `{sym_name}` st_value ({sym_addr}) != cert entryIdx*4 ({expected_offset})"
+        );
+        if idx == cert_entry_func {
+            assert_eq!(
+                *sym_addr,
+                (cert_entry_idx as u64) * 4,
+                "{name}: entry symbol `{sym_name}` st_value != certEntryIdx*4"
+            );
+        }
+        assert!(*sym_size > 0, "{name}: symbol `{sym_name}` has zero size");
+        assert!(
+            (*sym_addr as usize) + (*sym_size as usize) <= committed_bin.len(),
+            "{name}: symbol `{sym_name}` exceeds .text bounds"
+        );
+    }
+
+    committed_bin
+}
+
+#[test]
+fn committed_rv32i_v2_artifacts_elf_symbols_certs_and_both_engines() {
+    use magnetite_cli::examples_v2::{fib_rec, gcd_plus_one, u64_mem_mix};
+
+    // 1. gcd_plus_one: multi-function loop, acyclic static cert (32 bytes)
+    let m_gcd = gcd_plus_one();
+    let bin_gcd = verify_committed_v2_elf_and_cert(
+        "gcd_plus_one",
+        &m_gcd,
+        "lean/Magnetite/Certificates/SampleRv32iV2Cert.lean",
+        "\"stack_bound\": \"static\"",
+    );
+    for &(a, b, expected) in &[
+        (1071u64, 462u64, 22u64),
+        (48, 18, 7),
+        (17, 13, 2),
+        (9, 0, 10),
+        (270, 192, 7),
+    ] {
+        let (checked_art, _) = cross_check_v2(&m_gcd, 1, &[a, b], &[], 200);
+        assert_eq!(checked_art.code_bytes, bin_gcd);
+        let ev = eval_v2_module(&m_gcd, 1, &[a, b], &[], 200).unwrap();
+        assert_eq!(ev.value, expected);
+    }
+
+    // 2. u64_mem_mix: linear memory + 64-bit arithmetic/shifts/casts, acyclic static cert (32 bytes)
+    let m_mem = u64_mem_mix();
+    let bin_mem = verify_committed_v2_elf_and_cert(
+        "u64_mem_mix",
+        &m_mem,
+        "lean/Magnetite/Certificates/SampleRv32iV2MemCert.lean",
+        "\"stack_bound\": \"static\"",
+    );
+    let init_mem: Vec<u8> = vec![
+        0x78, 0x56, 0x34, 0x12, 0xEF, 0xCD, 0xAB, 0x90, // u64 LE at offset 0
+        0xFE, // i8 = -2 at offset 8 (tests sign-extension to i64)
+        0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77,
+    ];
+    for &(a, sh) in &[
+        (0x0000_0001_0000_0005u64, 3u64),
+        (0xFFFF_FFFF_FFFF_FFFFu64, 17u64),
+        (0x1234_5678_9ABC_DEF0u64, 63u64),
+    ] {
+        let (checked_art, _) = cross_check_v2(&m_mem, 0, &[a, sh], &init_mem, 200);
+        assert_eq!(checked_art.code_bytes, bin_mem);
+    }
+
+    // 3. fib_rec: recursive self-calls, depth-parameterised conditional cert (`call-depth × 16 bytes`)
+    let m_fib = fib_rec();
+    let bin_fib = verify_committed_v2_elf_and_cert(
+        "fib_rec",
+        &m_fib,
+        "lean/Magnetite/Certificates/SampleRv32iV2RecCert.lean",
+        "\"stack_bound\": \"call-depth × 16 bytes\"",
+    );
+    for &(n, expected) in &[(0u64, 0u64), (1, 1), (5, 5), (8, 21), (10, 55)] {
+        let (checked_art, _) = cross_check_v2(&m_fib, 0, &[n], &[], 2000);
+        assert_eq!(checked_art.code_bytes, bin_fib);
+        let ev = eval_v2_module(&m_fib, 0, &[n], &[], 2000).unwrap();
         assert_eq!(ev.value, expected);
     }
 }
