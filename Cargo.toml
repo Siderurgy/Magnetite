@@ -10,6 +10,9 @@ members = [
     "crates/magnetite-cli",
     "crates/magnetite-runtime-tests",
 ]
+exclude = [
+    "crates/rustc_codegen_magnetite",
+]
 
 [workspace.package]
 version = "0.1.0"
