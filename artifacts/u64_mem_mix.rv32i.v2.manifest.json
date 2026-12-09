@@ -1,0 +1,28 @@
+{
+  "schema": "magnetite-rv32i-v2-artifact-manifest-v1",
+  "artifact_name": "u64_mem_mix",
+  "entry_func": 0,
+  "entry_name": "u64_mem_mix",
+  "entry_pc_offset": 0,
+  "mini_ir_version": 2,
+  "mem_size": 16,
+  "isa_spec_revision": "RISC-V Unprivileged ISA Specification v20191213 (RV32I Base Integer ISA, ILP32 ABI)",
+  "verification_mode": "two-gate-translation-validation (Gate 1 validate_ir_opt + Gate 2 validate_rv32i_v2)",
+  "input_ir_sha256": "aa5092c87139f8f26470a133364955ce7dc60c1ab673f4fbd762fa8f6a8ceccf",
+  "opt_ir_sha256": "aa5092c87139f8f26470a133364955ce7dc60c1ab673f4fbd762fa8f6a8ceccf",
+  "code_sha256": "163f04789b067492a99fb67009eaa2a15e306c85351faae1a28759792db4edf6",
+  "code_byte_len": 240,
+  "instr_count": 60,
+  "orig_ir_instrs": 10,
+  "opt_ir_instrs": 10,
+  "stack_bound": "static",
+  "static_peak_stack_bytes": 32,
+  "max_frame_bytes": 32,
+  "elf_type": "ET_REL (linkable RV32I ELF32 relocatable object exporting all function symbols; requires caller/startup harness)",
+  "elf_sha256": "f878c3d197e370d0a4fce77ac5c7cb5958e99888448f46e981d4cb47abd8e88b",
+  "elf_byte_len": 588,
+  "functions": [
+    { "index": 0, "name": "u64_mem_mix", "entry_pc_offset": 0, "frame_bytes": 32, "spill_slots": 0, "saved_regs": [8, 9, 18, 19, 27] }
+  ],
+  "post_processing": "none (direct verified RV32I machine-code bytes; ELF wrapper carries verbatim .text)"
+}

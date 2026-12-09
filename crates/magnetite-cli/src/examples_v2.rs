@@ -275,10 +275,108 @@ pub fn u64_mem_mix() -> ModuleV2 {
     }
 }
 
+/// Recursive Fibonacci (`fib_rec(n)`): exercises recursive self-calls and conditional
+/// call-depth stack-bound certificates (`evalModuleV2CallDepth * maxFrameBytes ≤ stackBudget`).
+pub fn fib_rec() -> ModuleV2 {
+    let fib = FunctionV2 {
+        name: b"fib_rec".to_vec(),
+        value_types: vec![
+            IntTy::U32, // 0: n
+            IntTy::U32, // 1: 2
+            IntTy::U32, // 2: n < 2
+            IntTy::U32, // 3: base n
+            IntTy::U32, // 4: rec n
+            IntTy::U32, // 5: 1
+            IntTy::U32, // 6: n - 1
+            IntTy::U32, // 7: fib(n - 1)
+            IntTy::U32, // 8: 2
+            IntTy::U32, // 9: n - 2
+            IntTy::U32, // 10: fib(n - 2)
+            IntTy::U32, // 11: fib(n - 1) + fib(n - 2)
+        ],
+        param_count: 1,
+        ret_ty: IntTy::U32,
+        blocks: vec![
+            BlockV2 {
+                params: vec![0],
+                instrs: vec![
+                    InstrV2::Const { dst: 1, ty: IntTy::U32, val: 2 },
+                    InstrV2::Binary {
+                        dst: 2,
+                        op: BinOpV2::LtU,
+                        op_ty: IntTy::U32,
+                        lhs: 0,
+                        rhs: 1,
+                    },
+                ],
+                term: TermV2::BrIf {
+                    cond: 2,
+                    then_target: 1,
+                    then_args: vec![0],
+                    else_target: 2,
+                    else_args: vec![0],
+                },
+            },
+            BlockV2 {
+                params: vec![3],
+                instrs: vec![],
+                term: TermV2::Return { val: 3 },
+            },
+            BlockV2 {
+                params: vec![4],
+                instrs: vec![
+                    InstrV2::Const { dst: 5, ty: IntTy::U32, val: 1 },
+                    InstrV2::Binary {
+                        dst: 6,
+                        op: BinOpV2::Sub,
+                        op_ty: IntTy::U32,
+                        lhs: 4,
+                        rhs: 5,
+                    },
+                    InstrV2::Call {
+                        dst: 7,
+                        callee: 0,
+                        args: vec![6],
+                    },
+                    InstrV2::Const { dst: 8, ty: IntTy::U32, val: 2 },
+                    InstrV2::Binary {
+                        dst: 9,
+                        op: BinOpV2::Sub,
+                        op_ty: IntTy::U32,
+                        lhs: 4,
+                        rhs: 8,
+                    },
+                    InstrV2::Call {
+                        dst: 10,
+                        callee: 0,
+                        args: vec![9],
+                    },
+                    InstrV2::Binary {
+                        dst: 11,
+                        op: BinOpV2::Add,
+                        op_ty: IntTy::U32,
+                        lhs: 7,
+                        rhs: 10,
+                    },
+                ],
+                term: TermV2::Return { val: 11 },
+            },
+        ],
+    };
+    ModuleV2 {
+        version: MINI_IR_V2_VERSION,
+        feature_flags: 0,
+        mem_size: 0,
+        entry_func: 0,
+        functions: vec![fib],
+    }
+}
+
 pub fn all_examples_v2() -> Vec<(&'static str, ModuleV2)> {
     vec![
         ("gcd_plus_one", gcd_plus_one()),
         ("u64_mem_mix", u64_mem_mix()),
+        ("fib_rec", fib_rec()),
     ]
 }
 

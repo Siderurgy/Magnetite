@@ -360,15 +360,9 @@ fn main() {
             }
 
             if let Some(path) = out_cert {
-                let peak = static_peak.unwrap_or_else(|| {
-                    eprintln!(
-                        "ERROR: cannot emit static-stack Lean certificate for recursive example '{example_name}'"
-                    );
-                    process::exit(1);
-                });
                 ensure_parent_dir(&path);
                 let lean_cert =
-                    render_rv32i_v2_lean_certificate(&cert_ns, &module, &art, peak);
+                    render_rv32i_v2_lean_certificate(&cert_ns, &module, &art, static_peak);
                 fs::write(&path, lean_cert).expect("write RV32I v2 Lean 4 certificate");
                 println!("Wrote {}", path.display());
             }

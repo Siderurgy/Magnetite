@@ -234,6 +234,15 @@ pub fn compute_static_peak_stack(orig: &ModuleV2, plan: &Rv32iPlan, entry_func: 
     aux(orig, plan, orig.functions.len(), entry_func)
 }
 
+/// Exact Rust mirror of Lean's `planMaxFrameBytes plan`.
+pub fn compute_max_frame_bytes(plan: &Rv32iPlan) -> u32 {
+    plan.funcs
+        .iter()
+        .map(|fp| fp.frame_bytes)
+        .max()
+        .unwrap_or(0)
+}
+
 /// Escape a string for embedding in a JSON string literal.
 fn json_escape(s: &str) -> String {
     let mut out = String::new();
@@ -295,12 +304,19 @@ pub fn render_rv32i_v2_manifest_json(
         format!("  \"opt_ir_instrs\": {},", art.stats.opt_ir_instrs),
     ];
 
+    let max_frame = compute_max_frame_bytes(&art.plan);
     match static_peak_stack {
         Some(peak) => {
+            lines.push("  \"stack_bound\": \"static\",".to_string());
             lines.push(format!("  \"static_peak_stack_bytes\": {peak},"));
+            lines.push(format!("  \"max_frame_bytes\": {max_frame},"));
         }
         None => {
+            lines.push(format!(
+                "  \"stack_bound\": \"call-depth × {max_frame} bytes\","
+            ));
             lines.push("  \"static_peak_stack_bytes\": null,".to_string());
+            lines.push(format!("  \"max_frame_bytes\": {max_frame},"));
         }
     }
 
@@ -575,20 +591,25 @@ fn render_lean_plan(def_name: &str, plan: &Rv32iPlan, out: &mut String) {
     let _ = writeln!(out, "}}");
 }
 
-/// Emit a standalone Lean 4 per-output proof certificate for an acyclic `MiniIR v2` artifact,
-/// instantiating `v2_concrete_artifact_correct` purely by kernel reduction (`rfl`) on
-/// `validateIrOpt`, `validateRv32iV2`, entry index, and `staticPeakStack`.
+/// Emit a standalone Lean 4 per-output proof certificate for a `MiniIR v2` artifact:
+/// - Acyclic call graph (`static_peak_stack = Some(peak)`): instantiates
+///   `v2_concrete_artifact_correct` with a static peak stack bound (`staticPeakStack`).
+/// - Recursive call graph (`static_peak_stack = None`): instantiates
+///   `v2_concrete_recursive_artifact_correct` with a conditional call-depth bound
+///   (`evalModuleV2CallDepth * maxFrameBytes ≤ stackBudget`, dischargeable from fuel via
+///   `evalModuleV2CallDepth_le_fuel`).
 pub fn render_rv32i_v2_lean_certificate(
     namespace: &str,
     orig: &ModuleV2,
     art: &VerifiedRv32iV2Artifact,
-    static_peak_stack: u32,
+    static_peak_stack: Option<u32>,
 ) -> String {
     let orig_sha256 = sha256_hex(&encode_canonical_ir_v2(orig));
     let opt_sha256 = sha256_hex(&encode_canonical_ir_v2(&art.opt_module));
     let code_sha256 = sha256_hex(&art.code_bytes);
     let entry_func = orig.entry_func as usize;
     let entry_idx = art.plan.funcs[entry_func].entry_idx;
+    let max_frame_bytes = compute_max_frame_bytes(&art.plan);
 
     let mut code_list = String::new();
     for (i, b) in art.code_bytes.iter().enumerate() {
@@ -625,33 +646,79 @@ pub fn render_rv32i_v2_lean_certificate(
         entry_func,
         entry_idx * 4
     );
-    let _ = writeln!(
-        out,
-        "- Static peak active call stack:      {} bytes (acyclic call graph)",
-        static_peak_stack
-    );
+    match static_peak_stack {
+        Some(peak) => {
+            let _ = writeln!(
+                out,
+                "- Stack bound:                        static ({peak} bytes peak active call stack; acyclic call graph)"
+            );
+        }
+        None => {
+            let _ = writeln!(
+                out,
+                "- Stack bound:                        conditional (call-depth × {max_frame_bytes} bytes; recursive call graph)"
+            );
+        }
+    }
     let _ = writeln!(
         out,
         "- Post-processing:                    none (direct verified RV32I bytes)"
     );
     let _ = writeln!(out);
+    match static_peak_stack {
+        Some(_) => {
+            let _ = writeln!(
+                out,
+                "Instantiates `v2_concrete_artifact_correct` by pure kernel reduction (`rfl`) on"
+            );
+            let _ = writeln!(
+                out,
+                "`validateIrOpt`, `validateRv32iV2`, entry offset, and `staticPeakStack`."
+            );
+        }
+        None => {
+            let _ = writeln!(
+                out,
+                "Instantiates `v2_concrete_recursive_artifact_correct` by pure kernel reduction (`rfl`)"
+            );
+            let _ = writeln!(
+                out,
+                "on `validateIrOpt`, `validateRv32iV2`, entry offset, and `planMaxFrameBytes`."
+            );
+            let _ = writeln!(
+                out,
+                "Because the call graph is recursive, the stack guarantee is conditional on"
+            );
+            let _ = writeln!(
+                out,
+                "`evalModuleV2CallDepth orig fi args initMem fuel * certMaxFrameBytes ≤ stackBudget`"
+            );
+            let _ = writeln!(
+                out,
+                "(dischargeable from a fuel bound via `evalModuleV2CallDepth_le_fuel`), not a static bound."
+            );
+        }
+    }
     let _ = writeln!(
         out,
-        "Instantiates `v2_concrete_artifact_correct` by pure kernel reduction (`rfl`) on"
+        "Both translation validators run directly inside the Lean 4 kernel and are rechecked"
     );
     let _ = writeln!(
         out,
-        "`validateIrOpt`, `validateRv32iV2`, entry offset, and `staticPeakStack`. Both"
+        "by `lean4lean` on the rendered terms `certOrigModule` and `certArtifactBytes`, so"
     );
     let _ = writeln!(
         out,
-        "translation validators are checked directly inside the Lean 4 kernel and rechecked"
+        "the untrusted optimizer, Rust validator binary, and Charon/Aeneas drop out of the"
     );
     let _ = writeln!(
         out,
-        "by `lean4lean`, eliminating even the Rust validator binary and Charon/Aeneas from"
+        "per-artifact proof (trusting `cert_v2.rs` to faithfully print the Rust `ModuleV2`"
     );
-    let _ = writeln!(out, "the trust base for this artifact.");
+    let _ = writeln!(
+        out,
+        "and raw `.bin` bytes into these Lean definitions; ELF symbol tables are outside the theorem)."
+    );
     let _ = writeln!(out, "-/");
     let _ = writeln!(out);
     let _ = writeln!(out, "namespace {namespace}");
@@ -671,27 +738,54 @@ pub fn render_rv32i_v2_lean_certificate(
     let _ = writeln!(out);
     let _ = writeln!(out, "def certEntryFunc : Nat := {entry_func}");
     let _ = writeln!(out, "def certEntryIdx : Nat := {entry_idx}");
-    let _ = writeln!(out, "def certStaticPeakStack : Nat := {static_peak_stack}");
-    let _ = writeln!(out);
-    let _ = writeln!(out, "set_option maxRecDepth 16384 in");
-    let _ = writeln!(out, "theorem cert_artifact_verified :");
-    let _ = writeln!(
-        out,
-        "    Rv32iV2BytesCorrect certOrigModule certEntryFunc certEntryIdx certArtifactBytes certStaticPeakStack :="
-    );
-    let _ = writeln!(out, "  v2_concrete_artifact_correct");
-    let _ = writeln!(
-        out,
-        "    certOrigModule certOptModule certPlan certArtifactBytes"
-    );
-    let _ = writeln!(
-        out,
-        "    certEntryFunc certEntryIdx certStaticPeakStack"
-    );
-    let _ = writeln!(out, "    rfl");
-    let _ = writeln!(out, "    rfl");
-    let _ = writeln!(out, "    rfl");
-    let _ = writeln!(out, "    rfl");
+    match static_peak_stack {
+        Some(peak) => {
+            let _ = writeln!(out, "def certStaticPeakStack : Nat := {peak}");
+            let _ = writeln!(out);
+            let _ = writeln!(out, "set_option maxRecDepth 16384 in");
+            let _ = writeln!(out, "theorem cert_artifact_verified :");
+            let _ = writeln!(
+                out,
+                "    Rv32iV2BytesCorrect certOrigModule certEntryFunc certEntryIdx certArtifactBytes certStaticPeakStack :="
+            );
+            let _ = writeln!(out, "  v2_concrete_artifact_correct");
+            let _ = writeln!(
+                out,
+                "    certOrigModule certOptModule certPlan certArtifactBytes"
+            );
+            let _ = writeln!(
+                out,
+                "    certEntryFunc certEntryIdx certStaticPeakStack"
+            );
+            let _ = writeln!(out, "    rfl");
+            let _ = writeln!(out, "    rfl");
+            let _ = writeln!(out, "    rfl");
+            let _ = writeln!(out, "    rfl");
+        }
+        None => {
+            let _ = writeln!(out, "def certMaxFrameBytes : Nat := {max_frame_bytes}");
+            let _ = writeln!(out);
+            let _ = writeln!(out, "set_option maxRecDepth 16384 in");
+            let _ = writeln!(out, "theorem cert_artifact_verified :");
+            let _ = writeln!(
+                out,
+                "    Rv32iV2RecursiveBytesCorrect certOrigModule certEntryFunc certEntryIdx certArtifactBytes certMaxFrameBytes :="
+            );
+            let _ = writeln!(out, "  v2_concrete_recursive_artifact_correct");
+            let _ = writeln!(
+                out,
+                "    certOrigModule certOptModule certPlan certArtifactBytes"
+            );
+            let _ = writeln!(
+                out,
+                "    certEntryFunc certEntryIdx certMaxFrameBytes"
+            );
+            let _ = writeln!(out, "    rfl");
+            let _ = writeln!(out, "    rfl");
+            let _ = writeln!(out, "    rfl");
+            let _ = writeln!(out, "    rfl");
+        }
+    }
     let _ = writeln!(out);
     let _ = writeln!(
         out,

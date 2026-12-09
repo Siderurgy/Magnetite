@@ -37,6 +37,18 @@ trap 'rm -rf "$TMP_DIR"' EXIT
     --out-manifest "$TMP_DIR/gcd_plus_one.rv32i.v2.manifest.json" \
     --emit-cert "$TMP_DIR/SampleRv32iV2Cert.lean" \
     --cert-ns Magnetite.Certificates.SampleRv32iV2Cert
+  cargo run --quiet -p magnetite-cli -- compile-rv32i-v2 u64_mem_mix \
+    --out-bin "$TMP_DIR/u64_mem_mix.rv32i.v2.bin" \
+    --out-elf "$TMP_DIR/u64_mem_mix.rv32i.v2.elf" \
+    --out-manifest "$TMP_DIR/u64_mem_mix.rv32i.v2.manifest.json" \
+    --emit-cert "$TMP_DIR/SampleRv32iV2MemCert.lean" \
+    --cert-ns Magnetite.Certificates.SampleRv32iV2MemCert
+  cargo run --quiet -p magnetite-cli -- compile-rv32i-v2 fib_rec \
+    --out-bin "$TMP_DIR/fib_rec.rv32i.v2.bin" \
+    --out-elf "$TMP_DIR/fib_rec.rv32i.v2.elf" \
+    --out-manifest "$TMP_DIR/fib_rec.rv32i.v2.manifest.json" \
+    --emit-cert "$TMP_DIR/SampleRv32iV2RecCert.lean" \
+    --cert-ns Magnetite.Certificates.SampleRv32iV2RecCert
 )
 
 check_committed() {
@@ -65,6 +77,14 @@ check_committed "$TMP_DIR/gcd_plus_one.rv32i.v2.bin" "artifacts/gcd_plus_one.rv3
 check_committed "$TMP_DIR/gcd_plus_one.rv32i.v2.elf" "artifacts/gcd_plus_one.rv32i.v2.elf"
 check_committed "$TMP_DIR/gcd_plus_one.rv32i.v2.manifest.json" "artifacts/gcd_plus_one.rv32i.v2.manifest.json"
 check_committed "$TMP_DIR/SampleRv32iV2Cert.lean" "lean/Magnetite/Certificates/SampleRv32iV2Cert.lean"
+check_committed "$TMP_DIR/u64_mem_mix.rv32i.v2.bin" "artifacts/u64_mem_mix.rv32i.v2.bin"
+check_committed "$TMP_DIR/u64_mem_mix.rv32i.v2.elf" "artifacts/u64_mem_mix.rv32i.v2.elf"
+check_committed "$TMP_DIR/u64_mem_mix.rv32i.v2.manifest.json" "artifacts/u64_mem_mix.rv32i.v2.manifest.json"
+check_committed "$TMP_DIR/SampleRv32iV2MemCert.lean" "lean/Magnetite/Certificates/SampleRv32iV2MemCert.lean"
+check_committed "$TMP_DIR/fib_rec.rv32i.v2.bin" "artifacts/fib_rec.rv32i.v2.bin"
+check_committed "$TMP_DIR/fib_rec.rv32i.v2.elf" "artifacts/fib_rec.rv32i.v2.elf"
+check_committed "$TMP_DIR/fib_rec.rv32i.v2.manifest.json" "artifacts/fib_rec.rv32i.v2.manifest.json"
+check_committed "$TMP_DIR/SampleRv32iV2RecCert.lean" "lean/Magnetite/Certificates/SampleRv32iV2RecCert.lean"
 
 echo ""
 echo "==> Step 3/3: Running extraction drift check, Lean proofs, axiom audit, and lean4lean recheck..."
