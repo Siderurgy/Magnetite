@@ -1,6 +1,7 @@
 import Lean
 import Magnetite.Proofs.EndToEnd
 import Magnetite.Proofs.Rv32iEndToEnd
+import Magnetite.Proofs.Rv32iV2EndToEnd
 
 /-!
 # Programmatic Axiom Audit
@@ -61,7 +62,22 @@ private def auditedTheorems : List Name :=
     ``Magnetite.Proofs.Rv32iEndToEnd.rust_rv32i_rejects_unsupported,
     ``Magnetite.Proofs.Rv32iEndToEnd.rust_rv32i_supported_iff,
     ``Magnetite.Proofs.Rv32iEndToEnd.rust_rv32i_agrees_with_rust_evaluator,
-    ``Magnetite.Proofs.Rv32iEndToEnd.rust_rv32i_concrete_artifact_correct ]
+    ``Magnetite.Proofs.Rv32iEndToEnd.rust_rv32i_concrete_artifact_correct,
+    ``Magnetite.Proofs.V2OptValidator.validateIrOpt_sound,
+    ``Magnetite.Proofs.V2OptValidator.validateIrOpt_peak_eq,
+    ``Magnetite.Proofs.Rv32iV2Lowering.lowerIrBlockSym_sim,
+    ``Magnetite.Proofs.Rv32iV2Validator.validateRv32iV2_peakStack_le_callDepth,
+    ``Magnetite.Proofs.Rv32iV2Validator.validateRv32iV2_sound,
+    ``Magnetite.Proofs.V2EvalRefinement.validate_v2_module_spec,
+    ``Magnetite.Proofs.V2EvalRefinement.eval_v2_module_spec,
+    ``Magnetite.Proofs.V2IrOptRefinement.validate_ir_opt_refines,
+    ``Magnetite.Proofs.Rv32iV2IsaSymRefinement.decode_code_bytes_spec,
+    ``Magnetite.Proofs.Rv32iV2IsaSymRefinement.lower_ir_block_sym_refines,
+    ``Magnetite.Proofs.Rv32iV2ValRefinement.validate_rv32i_v2_refines,
+    ``Magnetite.Proofs.Rv32iV2ValRefinement.validate_v2_pipeline_refines,
+    ``Magnetite.Proofs.Rv32iV2EndToEnd.rust_v2_pipeline_bytes_correct,
+    ``Magnetite.Proofs.Rv32iV2EndToEnd.rust_v2_pipeline_bytes_correct_of_call_depth,
+    ``Magnetite.Proofs.Rv32iV2EndToEnd.rust_v2_pipeline_bytes_correct_of_rust_eval ]
 
 #eval assertStandardAxioms auditedTheorems
 

@@ -1,0 +1,455 @@
+import Magnetite.Proofs.V2OptValidator
+import Magnetite.Proofs.Rv32iV2Validator
+import Magnetite.Proofs.V2EvalRefinement
+import Magnetite.Proofs.V2IrOptRefinement
+import Magnetite.Proofs.Rv32iV2ValRefinement
+
+/-!
+# End-to-End Verification Theorems for the MiniIR v2 Two-Gate Translation-Validation RV32I Pipeline
+
+## Architecture & Trust Boundary (What is proved, what is assumed, and what is NOT claimed)
+
+Magnetite's v2 compiler pipeline separates **untrusted optimization & code generation** from
+**formally verified translation validation**:
+
+* **Untrusted (outside the TCB):**
+  - `crates/magnetite-v2-opt`: constant folding, algebraic peephole simplification, dead-code
+    elimination, linear-scan register allocation, and RV32I instruction emission. Any bug in
+    these passes can only cause Gate 1 or Gate 2 to reject the output; it can NEVER produce an
+    accepted RV32I binary that disagrees with `orig`.
+  - `crates/rustc_codegen_magnetite` (MIR → MiniIR v2 frontend): translates a `#![no_std]` pure
+    Rust subset from `rustc` MIR into `MiniIR v2`. That MIR lowering is outside these Lean
+    theorems; the theorems begin at `orig : MiniIR v2` (or its Rust `eval_v2_module` result)
+    and end at the exact raw RV32I `.text` machine-code bytes.
+* **Verified (inside the TCB, proved in Lean 4 on the Aeneas extraction):**
+  - Gate 1 (`magnetite_v2_validator::ir_opt::validate_ir_opt`): Rust `#![no_std]` `#![forbid(unsafe_code)]`
+    per-block symbolic IR equivalence validator (`Magnetite.Proofs.V2IrOptRefinement` +
+    `Magnetite.Proofs.V2OptValidator`).
+  - Gate 2 (`magnetite_v2_validator::rv32i_val::validate_rv32i_v2`): Rust `#![no_std]` `#![forbid(unsafe_code)]`
+    direct-binary RV32I `.text` register-allocation, prologue/epilogue, edge-move, and symbolic
+    machine-execution validator (`Magnetite.Proofs.Rv32iV2IsaSymRefinement` +
+    `Magnetite.Proofs.Rv32iV2ValRefinement` + `Magnetite.Proofs.Rv32iV2Validator`).
+  - Composed entry point (`magnetite_v2_validator::validate_v2_pipeline`): runs Gate 1 then Gate 2
+    on `(orig, opt, plan, code_bytes)`.
+  - Rust reference evaluator (`magnetite_ir_v2::eval_v2_module`) and structural validator
+    (`magnetite_ir_v2::validate_v2_module`) (`Magnetite.Proofs.V2EvalRefinement`).
+
+The theorems below are only as strong as the following assumptions, none of which they prove:
+
+* **Extraction.** Charon and Aeneas translate `crates/magnetite-ir-v2` and
+  `crates/magnetite-v2-validator` faithfully into `Magnetite.Extracted.MagnetiteV2Core`, and
+  the Aeneas Lean library models Rust scalars, `Vec`, and slices accurately.
+  `scripts/extract-rust.sh --check` rules out drift between the Rust sources and the extracted
+  Lean files, not bugs in Charon or Aeneas themselves.
+* **Resource exhaustion.** The extracted model has unbounded host stack and heap. Deeply nested
+  inputs or allocation failure on the host can abort the Rust validator instead of returning
+  `false`. Within the Aeneas model, `validate_v2_pipeline` returning `ok true` guarantees no panic
+  occurred along that execution.
+* **Specifications.** `Magnetite.MiniIRv2.Spec` and `Magnetite.Rv32i.{Syntax,Encode,Semantics}`
+  are hand-written models of MiniIR v2 (CFG/SSA with block parameters, `u8..u64`/`i8..i64`,
+  wrapping integer arithmetic, multi-function calls, loops, and bounded byte-addressed linear
+  memory) and the RV32I base integer ISA (RISC-V Unprivileged ISA Specification v20191213,
+  32-bit registers `x0..x31`, 4-byte aligned little-endian instruction words, unified von Neumann
+  byte-addressed little-endian memory where instruction fetch, stack accesses, and linear memory
+  loads/stores share `st.mem`). They are not mechanically derived from the official Sail
+  specification. Only the base RV32I instructions are modeled (no M/A/F/D/C extensions, CSRs,
+  interrupts, or MMIO).
+* **Preconditions on runtime memory layout & call-stack budget.** Execution theorems explicitly
+  require:
+  1. Code bytes loaded at aligned `basePc` (`basePc + codeBytes.length ≤ 2^32`);
+  2. Linear memory (when `orig.memSize > 0`) loaded at aligned `memBase` (`memBase + orig.memSize ≤ 2^32`),
+     passed in `a0`, disjoint from code and stack;
+  3. 16-byte aligned initial `sp` with disjoint stack `[sp0 - stackBudget, sp0)` covering the
+     exact peak active call-stack bytes
+     `evalFuncV2Peak (planFrameWeight (liftRv32iPlan plan)) (liftModuleV2 orig) fi args initMem fuel ≤ stackBudget`
+     (intra-function jumps and loop iterations consume zero stack, and sequential calls reuse stack
+     space via `max`; in particular the target-independent call-depth bound
+     `evalModuleV2CallDepth (liftModuleV2 orig) fi args initMem fuel * 1024 ≤ stackBudget`
+     always suffices, provided as `rust_v2_pipeline_bytes_correct_of_call_depth`);
+  4. 4-byte aligned `ra` lying outside `[basePc, basePc + codeBytes.length)`;
+  5. Entry arguments properly masked to their declared `IntTy` bit widths and placed in ILP32
+     argument registers (`a0..a7` when `memSize = 0`, `a1..a7` when `memSize > 0`).
+* **Proof checking.** The Lean 4 kernel is sound. `lean4lean` independently rechecks all
+  `Magnetite.*` modules; the Aeneas library, Mathlib, and Lean core are taken from `.olean` files.
+  `AxiomAudit.lean` verifies that every theorem depends only on the standard Lean axioms
+  `[propext, Classical.choice, Quot.sound]` (no `sorry`, no `admit`, no `bv_decide`, no
+  `Lean.ofReduceBool` / `Lean.trustCompiler`).
+* **Build & deployment.** `rustc`, LLVM, the linker, ELF packaging (`ET_REL`), startup code,
+  loaders, simulators, and physical hardware are outside the theorem. The theorem targets only
+  the exact unmodified raw `.text` byte slice `codeBytes`; any unverified post-processing
+  (linker relaxation, binary rewriting, re-assembly) invalidates the guarantee unless the final
+  bytes are re-validated. Dual-engine runtime tests against the pinned official Sail RISC-V
+  reference simulator (`sail-riscv` v0.17), `rrs-lib`, and `riscv-decode` provide compatibility
+  evidence, not proof.
+
+Not claimed:
+* **Behavior when MiniIR v2 evaluation returns `.error`:** the execution theorems only cover runs
+  where `evalModuleV2` returns `.ok (retVal, finalMem)`. If the IR traps on an out-of-bounds or
+  misaligned linear-memory access, invalid module/arity, or insufficient fuel, the machine code is
+  unconstrained (note in particular that `rustc_codegen_magnetite` lowers raw pointer dereferences
+  onto linear memory without emitting runtime bounds or alignment checks).
+* **Completeness of the translation validators:** an optimization or register plan outside the
+  validators' symbolic/plan rules may be rejected with `false`, which is fail-closed and safe.
+* **WCET on pipelined/cached hardware**, **semantic correctness of `rustc`'s frontend or
+  `rustc_codegen_magnetite` MIR lowering**, or **DO-178C certification credit**.
+
+## Structure
+
+Composes:
+1. `validate_v2_pipeline_refines` (`Magnetite.Proofs.Rv32iV2ValRefinement`): Aeneas refinement
+   of Rust `validate_v2_pipeline` to `validateIrOpt ∧ validateRv32iV2`.
+2. `validateIrOpt_sound` (`Magnetite.Proofs.V2OptValidator`): Gate 1 semantic preservation
+   (`evalModuleV2 opt = evalModuleV2 orig`).
+3. `validateRv32iV2_sound` (`Magnetite.Proofs.Rv32iV2Validator`): Gate 2 direct-binary RV32I
+   semantic preservation under unified von Neumann memory semantics `runUntilPcUnified`.
+4. `eval_v2_module_spec` (`Magnetite.Proofs.V2EvalRefinement`): Aeneas refinement of Rust
+   `magnetite_ir_v2::eval_v2_module` to `evalModuleV2`.
+
+Notice that the untrusted intermediate module `opt` disappears from all semantic conclusions:
+every execution guarantee is stated directly in terms of the original MiniIR v2 module `orig`
+and the final raw RV32I `.text` bytes `codeBytes`.
+-/
+
+namespace Magnetite.Proofs.Rv32iV2EndToEnd
+
+open Aeneas Aeneas.Std Result
+open Magnetite.MiniIRv2
+open Magnetite.MiniIRv2.OptValidator
+open Magnetite.Rv32i.Encode
+open Magnetite.Rv32i.Semantics
+open Magnetite.Rv32i.V2ValidatorSpec
+open Magnetite.Proofs.V2OptValidator
+open Magnetite.Proofs.Rv32iV2SymAlg
+open Magnetite.Proofs.Rv32iV2Lowering
+open Magnetite.Proofs.Rv32iV2Validator
+open Magnetite.Proofs.V2EvalRefinement
+open Magnetite.Proofs.V2IrOptRefinement
+open Magnetite.Proofs.Rv32iV2IsaSymRefinement
+open Magnetite.Proofs.Rv32iV2ValRefinement
+
+/-! ### Helper Lemmas Lifting `orig` Entry Signature across Gate 1 (`validateIrOpt`) -/
+
+private theorem paramTypesMatch_getElem? {f1 f2 : FunctionV2} {p1 p2 : List Nat}
+    (h : paramTypesMatch f1 p1 f2 p2 = true) :
+    p1.length = p2.length ∧
+    ∀ (j a b : Nat), p1[j]? = some a → p2[j]? = some b →
+      ∃ ty, f1.valueTypes[a]? = some ty ∧ f2.valueTypes[b]? = some ty := by
+  unfold paramTypesMatch at h
+  simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
+  rcases h with ⟨hLen, hAll⟩
+  refine ⟨hLen, fun j a b ha hb => ?_⟩
+  have hj1 : j < p1.length := (List.getElem?_eq_some_iff.mp ha).1
+  have hj2 : j < p2.length := by omega
+  have hmem : (a, b) ∈ p1.zip p2 := by
+    rw [List.mem_iff_getElem]
+    refine ⟨j, by simp; omega, ?_⟩
+    have h1 : p1[j] = a := by have := List.getElem?_eq_getElem hj1; rw [this] at ha; cases ha; rfl
+    have h2 : p2[j] = b := by have := List.getElem?_eq_getElem hj2; rw [this] at hb; cases hb; rfl
+    simp [h1, h2]
+  have hp := hAll (a, b) hmem
+  cases ht1 : f1.valueTypes[a]? with
+  | none => rw [ht1] at hp; simp at hp
+  | some t1 =>
+      cases ht2 : f2.valueTypes[b]? with
+      | none => rw [ht1, ht2] at hp; simp at hp
+      | some t2 =>
+          rw [ht1, ht2] at hp
+          simp only [beq_iff_eq] at hp; subst hp
+          exact ⟨t1, rfl, rfl⟩
+
+private theorem flattenU64Args_eq_of_paramTypesMatch {f1 f2 : FunctionV2} :
+    ∀ {p1 p2 : List Nat} (args : List UInt64),
+      paramTypesMatch f1 p1 f2 p2 = true →
+      flattenU64Args f1 p1 args = flattenU64Args f2 p2 args
+  | [], [], _, _ => rfl
+  | [], _ :: _, _, h => by simp [paramTypesMatch] at h
+  | _ :: _, [], _, h => by simp [paramTypesMatch] at h
+  | a :: ps1, b :: ps2, [], _ => rfl
+  | a :: ps1, b :: ps2, v :: vs, h => by
+      have hTail : paramTypesMatch f1 ps1 f2 ps2 = true := by
+        unfold paramTypesMatch at h ⊢
+        simp only [Bool.and_eq_true, beq_iff_eq, List.length_cons, Nat.add_right_cancel_iff,
+          List.zip_cons_cons, List.all_cons] at h ⊢
+        exact ⟨h.1, h.2.2⟩
+      have ⟨_, hGet⟩ := paramTypesMatch_getElem? h
+      rcases hGet 0 a b rfl rfl with ⟨ty, ht1, ht2⟩
+      simp only [flattenU64Args, ht1, ht2]
+      rw [flattenU64Args_eq_of_paramTypesMatch vs hTail]
+
+private theorem validateIrOpt_func_sig {orig opt : ModuleV2}
+    (hIr : validateIrOpt orig opt = true) {fi : Nat} {fOrig : FunctionV2} {b0Orig : BlockV2}
+    (hfOrig : orig.functions[fi]? = some fOrig)
+    (hb0Orig : fOrig.blocks[0]? = some b0Orig) :
+    orig.memSize = opt.memSize ∧
+    ∃ fOpt b0Opt,
+      opt.functions[fi]? = some fOpt ∧
+      fOpt.blocks[0]? = some b0Opt ∧
+      fOrig.retTy = fOpt.retTy ∧
+      paramTypesMatch fOrig b0Orig.params fOpt b0Opt.params = true := by
+  unfold validateIrOpt at hIr
+  simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at hIr
+  rcases hIr with ⟨⟨⟨⟨⟨_, _⟩, hMem⟩, _⟩, hFLen⟩, hFAll⟩
+  have hfiLt1 : fi < orig.functions.length := (List.getElem?_eq_some_iff.mp hfOrig).1
+  have hfiLt2 : fi < opt.functions.length := by omega
+  have hfOpt : opt.functions[fi]? = some (opt.functions[fi]'hfiLt2) := List.getElem?_eq_getElem hfiLt2
+  have hmemF : (fOrig, opt.functions[fi]'hfiLt2) ∈ orig.functions.zip opt.functions := by
+    rw [List.mem_iff_getElem]
+    refine ⟨fi, by simp; omega, ?_⟩
+    have h1 : orig.functions[fi] = fOrig := by
+      have := List.getElem?_eq_getElem hfiLt1; rw [this] at hfOrig; cases hfOrig; rfl
+    simp [h1]
+  have hfP := hFAll _ hmemF
+  dsimp only at hfP
+  rcases hfP with ⟨⟨⟨_, hRet⟩, hBLen⟩, hBAll⟩
+  have hb0Lt1 : 0 < fOrig.blocks.length := (List.getElem?_eq_some_iff.mp hb0Orig).1
+  have hb0Lt2 : 0 < (opt.functions[fi]'hfiLt2).blocks.length := by omega
+  have hb0Opt : (opt.functions[fi]'hfiLt2).blocks[0]? = some ((opt.functions[fi]'hfiLt2).blocks[0]'hb0Lt2) :=
+    List.getElem?_eq_getElem hb0Lt2
+  have hmemB : (b0Orig, (opt.functions[fi]'hfiLt2).blocks[0]'hb0Lt2) ∈
+      fOrig.blocks.zip (opt.functions[fi]'hfiLt2).blocks := by
+    rw [List.mem_iff_getElem]
+    refine ⟨0, by simp; omega, ?_⟩
+    have h1 : fOrig.blocks[0] = b0Orig := by
+      have := List.getElem?_eq_getElem hb0Lt1; rw [this] at hb0Orig; cases hb0Orig; rfl
+    simp [h1]
+  have hbP := hBAll _ hmemB
+  unfold validateOptBlockPair at hbP
+  have hPT : paramTypesMatch fOrig b0Orig.params (opt.functions[fi]'hfiLt2)
+      ((opt.functions[fi]'hfiLt2).blocks[0]'hb0Lt2).params = true := by
+    cases hpt : paramTypesMatch fOrig b0Orig.params (opt.functions[fi]'hfiLt2)
+        ((opt.functions[fi]'hfiLt2).blocks[0]'hb0Lt2).params with
+    | true => rfl
+    | false => simp [hpt] at hbP
+  exact ⟨hMem, opt.functions[fi]'hfiLt2, (opt.functions[fi]'hfiLt2).blocks[0]'hb0Lt2, hfOpt, hb0Opt, hRet, hPT⟩
+
+/-! ### Top-Level End-to-End Theorems on the Extracted Rust Pipeline -/
+
+/--
+**End-to-End Correctness of the Extracted Rust Two-Gate Translation-Validation Pipeline.**
+
+Suppose the Charon+Aeneas-extracted Rust validator `magnetite_v2_validator::validate_v2_pipeline`
+accepts `(orig, opt, plan, codeBytes)` — where `opt`, `plan`, and `codeBytes` may have been
+produced by ANY untrusted optimizer, register allocator, and code generator (such as
+`crates/magnetite-v2-opt`).
+
+Then for EVERY function `fi` of `orig` and EVERY input `(args, initMem)` on which
+`evalModuleV2 (liftModuleV2 orig) fi args initMem fuel = .ok (retVal, finalMem)`, executing the
+exact raw RV32I `.text` machine-code bytes `codeBytes` directly from unified von Neumann memory
+(`runUntilPcUnified`) under the standard ILP32 calling convention and disjoint code/memory/stack
+layout:
+1. Terminates cleanly at `pc = ra` within a finite step bound (no traps, no illegal instructions,
+   no unaligned accesses, no out-of-bounds memory accesses);
+2. Restores `sp` and every RV32I callee-saved register (`s0..s11`);
+3. Returns `a0 = lo32 retVal` (and `a1 = hi32 retVal` for 64-bit return types);
+4. Preserves the loaded `.text` bytes untouched in unified memory (`CodeLoaded`);
+5. Produces the exact `finalMem` in linear memory (`LinearMemLoaded`); and
+6. Leaves all memory outside the bounded stack budget `[sp0 - stackBudget, sp0)` and linear memory
+   `[memBase, memBase + orig.memSize)` byte-for-byte unchanged (`MemEqOutside2`).
+-/
+theorem rust_v2_pipeline_bytes_correct
+    (orig opt : magnetite_ir_v2.ModuleV2) (plan : RPlan) (codeBytes : Slice Std.U8)
+    {fi : Nat} {fOrig : FunctionV2} {fplan : Rv32iFuncPlan} {b0Orig : BlockV2}
+    {args : List UInt64} {initMem finalMem : List UInt8} {retVal : UInt64} {fuel : Nat}
+    {basePc memBase : UInt32} {st0 : MachineState} {stackBudget : Nat}
+    (hPipe : magnetite_ir_v2.magnetite_v2_validator.validate_v2_pipeline orig opt plan codeBytes = ok true)
+    (hfOrig : (liftModuleV2 orig).functions[fi]? = some fOrig)
+    (hfp : (liftRv32iPlan plan).funcs[fi]? = some fplan)
+    (hb0Orig : fOrig.blocks[0]? = some b0Orig)
+    (hArgsMask : ∀ (j p : Nat) (v : UInt64) (ty : IntTy),
+      b0Orig.params[j]? = some p → args[j]? = some v → fOrig.valueTypes[p]? = some ty → maskVal ty v = v)
+    (hEval : evalModuleV2 (liftModuleV2 orig) fi args initMem fuel = .ok (retVal, finalMem))
+    (hBaseAlign : basePc.toNat % 4 = 0)
+    (hBaseBound : basePc.toNat + (bytesToList codeBytes.val).length ≤ 4294967296)
+    (hMemAlign : memBase.toNat % 4 = 0)
+    (hMemBound : memBase.toNat + (liftModuleV2 orig).memSize ≤ 4294967296)
+    (hCodeMem : MemDisjoint basePc.toNat (basePc.toNat + (bytesToList codeBytes.val).length)
+      memBase.toNat (memBase.toNat + (liftModuleV2 orig).memSize))
+    (hCode : CodeLoaded st0.mem basePc (bytesToList codeBytes.val))
+    (hLin : LinearMemLoaded st0.mem memBase initMem)
+    (hPc0 : st0.pc = basePc + UInt32.ofNat fplan.entryIdx * 4)
+    (hSpAlign : (readReg st0 regSp).toNat % 16 = 0)
+    (hRaAlign : (readReg st0 regRa).toNat % 4 = 0)
+    (hRaOut : (readReg st0 regRa).toNat < basePc.toNat ∨
+      basePc.toNat + (bytesToList codeBytes.val).length ≤ (readReg st0 regRa).toNat)
+    (hBudgetLe : stackBudget ≤ (readReg st0 regSp).toNat)
+    (hBudgetPeak : evalFuncV2Peak (planFrameWeight (liftRv32iPlan plan)) (liftModuleV2 orig) fi args initMem fuel ≤ stackBudget)
+    (hCodeStack : MemDisjoint basePc.toNat (basePc.toNat + (bytesToList codeBytes.val).length)
+      ((readReg st0 regSp).toNat - stackBudget) (readReg st0 regSp).toNat)
+    (hMemStack : MemDisjoint memBase.toNat (memBase.toNat + (liftModuleV2 orig).memSize)
+      ((readReg st0 regSp).toNat - stackBudget) (readReg st0 regSp).toNat)
+    (hA0 : (liftModuleV2 orig).memSize > 0 → readReg st0 regA0 = memBase)
+    (hFlat : let flat := flattenU64Args fOrig b0Orig.params args
+             let startReg := if (liftModuleV2 orig).memSize > 0 then regA1 else regA0
+             ∀ (k : Nat) (w : UInt32), flat[k]? = some w → readReg st0 (startReg + k) = w) :
+    ∃ (steps : Nat) (stFinal : MachineState),
+      (∀ stepFuel, steps ≤ stepFuel → runUntilPcUnified (readReg st0 regRa) stepFuel st0 = .ok stFinal) ∧
+      stFinal.pc = readReg st0 regRa ∧
+      readReg stFinal regSp = readReg st0 regSp ∧
+      (∀ r, isCalleeSavedReg r = true → readReg stFinal r = readReg st0 r) ∧
+      readReg stFinal regA0 = lo32 retVal ∧
+      (fOrig.retTy.is64 = true → readReg stFinal regA1 = hi32 retVal) ∧
+      CodeLoaded stFinal.mem basePc (bytesToList codeBytes.val) ∧
+      LinearMemLoaded stFinal.mem memBase finalMem ∧
+      MemEqOutside2 stFinal.mem st0.mem
+        ((readReg st0 regSp).toNat - stackBudget) (readReg st0 regSp).toNat
+        memBase.toNat (memBase.toNat + (liftModuleV2 orig).memSize) := by
+  have ⟨hIr, hRv⟩ := validate_v2_pipeline_refines orig opt plan codeBytes hPipe
+  have hEvalOpt : evalModuleV2 (liftModuleV2 opt) fi args initMem fuel = .ok (retVal, finalMem) := by
+    rw [validateIrOpt_sound _ _ hIr fi args initMem fuel]; exact hEval
+  have hPeakOpt : evalFuncV2Peak (planFrameWeight (liftRv32iPlan plan)) (liftModuleV2 opt) fi args initMem fuel ≤ stackBudget := by
+    rw [validateIrOpt_peak_eq _ _ _ hIr fi args initMem fuel]; exact hBudgetPeak
+  rcases validateIrOpt_func_sig hIr hfOrig hb0Orig with ⟨hMemEq, fOpt, b0Opt, hfOpt, hb0Opt, hRetEq, hPT⟩
+  have ⟨hPLenEq, hPTGet⟩ := paramTypesMatch_getElem? hPT
+  have hArgsMaskOpt : ∀ (j p : Nat) (v : UInt64) (ty : IntTy),
+      b0Opt.params[j]? = some p → args[j]? = some v → fOpt.valueTypes[p]? = some ty → maskVal ty v = v := by
+    intro j p v ty hpOpt hv htyOpt
+    have hjLt : j < b0Orig.params.length := by
+      have := (List.getElem?_eq_some_iff.mp hpOpt).1; omega
+    have hpOrig : b0Orig.params[j]? = some (b0Orig.params[j]'hjLt) := List.getElem?_eq_getElem hjLt
+    rcases hPTGet j _ p hpOrig hpOpt with ⟨ty', htyOrig, htyOpt'⟩
+    rw [htyOpt] at htyOpt'; cases htyOpt'
+    exact hArgsMask j _ v ty hpOrig hv htyOrig
+  have hFlatEq : flattenU64Args fOpt b0Opt.params args = flattenU64Args fOrig b0Orig.params args :=
+    (flattenU64Args_eq_of_paramTypesMatch args hPT).symm
+  have hFlatOpt : let flat := flattenU64Args fOpt b0Opt.params args
+      let startReg := if (liftModuleV2 opt).memSize > 0 then regA1 else regA0
+      ∀ (k : Nat) (w : UInt32), flat[k]? = some w → readReg st0 (startReg + k) = w := by
+    dsimp only; rw [hFlatEq, ← hMemEq]; exact hFlat
+  have hRes := validateRv32iV2_sound hRv hfOpt hfp hb0Opt hArgsMaskOpt hEvalOpt
+    hBaseAlign hBaseBound hMemAlign (by rw [← hMemEq]; exact hMemBound)
+    (by rw [← hMemEq]; exact hCodeMem) hCode hLin hPc0 hSpAlign hRaAlign hRaOut
+    hBudgetLe hPeakOpt hCodeStack (by rw [← hMemEq]; exact hMemStack)
+    (by rw [← hMemEq]; exact hA0) hFlatOpt
+  rcases hRes with ⟨steps, stFinal, hRun, hPc, hSp, hCallee, hA0R, hA1R, hCodeF, hLinF, hOutF⟩
+  exact ⟨steps, stFinal, hRun, hPc, hSp, hCallee, hA0R,
+    by rw [hRetEq]; exact hA1R, hCodeF, hLinF, by rw [hMemEq]; exact hOutF⟩
+
+/--
+**Target-Independent Call-Depth Corollary (`rust_v2_pipeline_bytes_correct_of_call_depth`).**
+
+Every function accepted by Gate 2 has frame size `≤ 1024` bytes, so reserving
+`evalModuleV2CallDepth (liftModuleV2 orig) fi args initMem fuel * 1024` bytes of disjoint stack
+suffices regardless of how many loop iterations or branches the execution performs.
+-/
+theorem rust_v2_pipeline_bytes_correct_of_call_depth
+    (orig opt : magnetite_ir_v2.ModuleV2) (plan : RPlan) (codeBytes : Slice Std.U8)
+    {fi : Nat} {fOrig : FunctionV2} {fplan : Rv32iFuncPlan} {b0Orig : BlockV2}
+    {args : List UInt64} {initMem finalMem : List UInt8} {retVal : UInt64} {fuel : Nat}
+    {basePc memBase : UInt32} {st0 : MachineState} {stackBudget : Nat}
+    (hPipe : magnetite_ir_v2.magnetite_v2_validator.validate_v2_pipeline orig opt plan codeBytes = ok true)
+    (hfOrig : (liftModuleV2 orig).functions[fi]? = some fOrig)
+    (hfp : (liftRv32iPlan plan).funcs[fi]? = some fplan)
+    (hb0Orig : fOrig.blocks[0]? = some b0Orig)
+    (hArgsMask : ∀ (j p : Nat) (v : UInt64) (ty : IntTy),
+      b0Orig.params[j]? = some p → args[j]? = some v → fOrig.valueTypes[p]? = some ty → maskVal ty v = v)
+    (hEval : evalModuleV2 (liftModuleV2 orig) fi args initMem fuel = .ok (retVal, finalMem))
+    (hBaseAlign : basePc.toNat % 4 = 0)
+    (hBaseBound : basePc.toNat + (bytesToList codeBytes.val).length ≤ 4294967296)
+    (hMemAlign : memBase.toNat % 4 = 0)
+    (hMemBound : memBase.toNat + (liftModuleV2 orig).memSize ≤ 4294967296)
+    (hCodeMem : MemDisjoint basePc.toNat (basePc.toNat + (bytesToList codeBytes.val).length)
+      memBase.toNat (memBase.toNat + (liftModuleV2 orig).memSize))
+    (hCode : CodeLoaded st0.mem basePc (bytesToList codeBytes.val))
+    (hLin : LinearMemLoaded st0.mem memBase initMem)
+    (hPc0 : st0.pc = basePc + UInt32.ofNat fplan.entryIdx * 4)
+    (hSpAlign : (readReg st0 regSp).toNat % 16 = 0)
+    (hRaAlign : (readReg st0 regRa).toNat % 4 = 0)
+    (hRaOut : (readReg st0 regRa).toNat < basePc.toNat ∨
+      basePc.toNat + (bytesToList codeBytes.val).length ≤ (readReg st0 regRa).toNat)
+    (hBudgetLe : stackBudget ≤ (readReg st0 regSp).toNat)
+    (hBudgetDepth : evalModuleV2CallDepth (liftModuleV2 orig) fi args initMem fuel * 1024 ≤ stackBudget)
+    (hCodeStack : MemDisjoint basePc.toNat (basePc.toNat + (bytesToList codeBytes.val).length)
+      ((readReg st0 regSp).toNat - stackBudget) (readReg st0 regSp).toNat)
+    (hMemStack : MemDisjoint memBase.toNat (memBase.toNat + (liftModuleV2 orig).memSize)
+      ((readReg st0 regSp).toNat - stackBudget) (readReg st0 regSp).toNat)
+    (hA0 : (liftModuleV2 orig).memSize > 0 → readReg st0 regA0 = memBase)
+    (hFlat : let flat := flattenU64Args fOrig b0Orig.params args
+             let startReg := if (liftModuleV2 orig).memSize > 0 then regA1 else regA0
+             ∀ (k : Nat) (w : UInt32), flat[k]? = some w → readReg st0 (startReg + k) = w) :
+    ∃ (steps : Nat) (stFinal : MachineState),
+      (∀ stepFuel, steps ≤ stepFuel → runUntilPcUnified (readReg st0 regRa) stepFuel st0 = .ok stFinal) ∧
+      stFinal.pc = readReg st0 regRa ∧
+      readReg stFinal regSp = readReg st0 regSp ∧
+      (∀ r, isCalleeSavedReg r = true → readReg stFinal r = readReg st0 r) ∧
+      readReg stFinal regA0 = lo32 retVal ∧
+      (fOrig.retTy.is64 = true → readReg stFinal regA1 = hi32 retVal) ∧
+      CodeLoaded stFinal.mem basePc (bytesToList codeBytes.val) ∧
+      LinearMemLoaded stFinal.mem memBase finalMem ∧
+      MemEqOutside2 stFinal.mem st0.mem
+        ((readReg st0 regSp).toNat - stackBudget) (readReg st0 regSp).toNat
+        memBase.toNat (memBase.toNat + (liftModuleV2 orig).memSize) := by
+  have ⟨hIr, hRv⟩ := validate_v2_pipeline_refines orig opt plan codeBytes hPipe
+  have hPeakLe : evalFuncV2Peak (planFrameWeight (liftRv32iPlan plan)) (liftModuleV2 orig) fi args initMem fuel ≤ stackBudget := by
+    have hD := validateRv32iV2_peakStack_le_callDepth hRv fi args initMem fuel
+    rw [validateIrOpt_peak_eq (liftModuleV2 orig) (liftModuleV2 opt) (planFrameWeight (liftRv32iPlan plan)) hIr fi args initMem fuel] at hD
+    unfold evalModuleV2CallDepth at hD hBudgetDepth
+    rw [validateIrOpt_peak_eq (liftModuleV2 orig) (liftModuleV2 opt) (fun _ => 1) hIr fi args initMem fuel] at hD
+    exact Nat.le_trans hD hBudgetDepth
+  exact rust_v2_pipeline_bytes_correct orig opt plan codeBytes hPipe hfOrig hfp hb0Orig hArgsMask
+    hEval hBaseAlign hBaseBound hMemAlign hMemBound hCodeMem hCode hLin hPc0
+    hSpAlign hRaAlign hRaOut hBudgetLe hPeakLe hCodeStack hMemStack hA0 hFlat
+
+/--
+**End-to-End Agreement Between Rust `eval_v2_module` and Verified RV32I Machine Code.**
+
+Composes `rust_v2_pipeline_bytes_correct` with `eval_v2_module_spec`: whenever the extracted Rust
+reference evaluator `magnetite_ir_v2::eval_v2_module` produces `Ok out` on `orig` and the extracted
+Rust validator `magnetite_v2_validator::validate_v2_pipeline` accepts `(orig, opt, plan, codeBytes)`,
+executing the raw RV32I `.text` bytes `codeBytes` under unified memory semantics yields the exact
+Rust evaluator output `(out.value, out.mem)`.
+-/
+theorem rust_v2_pipeline_bytes_correct_of_rust_eval
+    (orig opt : magnetite_ir_v2.ModuleV2) (plan : RPlan) (codeBytes : Slice Std.U8)
+    (fi : Std.U32) (args : Slice Std.U64) (initMem : Slice Std.U8) (fuel : Std.U32)
+    (out : magnetite_ir_v2.EvalOutcomeV2)
+    {fOrig : FunctionV2} {fplan : Rv32iFuncPlan} {b0Orig : BlockV2}
+    {basePc memBase : UInt32} {st0 : MachineState} {stackBudget : Nat}
+    (hPipe : magnetite_ir_v2.magnetite_v2_validator.validate_v2_pipeline orig opt plan codeBytes = ok true)
+    (hRustEval : magnetite_ir_v2.eval_v2_module orig fi args initMem fuel = ok (.Ok out))
+    (hfOrig : (liftModuleV2 orig).functions[fi.val]? = some fOrig)
+    (hfp : (liftRv32iPlan plan).funcs[fi.val]? = some fplan)
+    (hb0Orig : fOrig.blocks[0]? = some b0Orig)
+    (hArgsMask : ∀ (j p : Nat) (v : UInt64) (ty : IntTy),
+      b0Orig.params[j]? = some p → (u64sToList args.val)[j]? = some v → fOrig.valueTypes[p]? = some ty → maskVal ty v = v)
+    (hBaseAlign : basePc.toNat % 4 = 0)
+    (hBaseBound : basePc.toNat + (bytesToList codeBytes.val).length ≤ 4294967296)
+    (hMemAlign : memBase.toNat % 4 = 0)
+    (hMemBound : memBase.toNat + (liftModuleV2 orig).memSize ≤ 4294967296)
+    (hCodeMem : MemDisjoint basePc.toNat (basePc.toNat + (bytesToList codeBytes.val).length)
+      memBase.toNat (memBase.toNat + (liftModuleV2 orig).memSize))
+    (hCode : CodeLoaded st0.mem basePc (bytesToList codeBytes.val))
+    (hLin : LinearMemLoaded st0.mem memBase (bytesToList initMem.val))
+    (hPc0 : st0.pc = basePc + UInt32.ofNat fplan.entryIdx * 4)
+    (hSpAlign : (readReg st0 regSp).toNat % 16 = 0)
+    (hRaAlign : (readReg st0 regRa).toNat % 4 = 0)
+    (hRaOut : (readReg st0 regRa).toNat < basePc.toNat ∨
+      basePc.toNat + (bytesToList codeBytes.val).length ≤ (readReg st0 regRa).toNat)
+    (hBudgetLe : stackBudget ≤ (readReg st0 regSp).toNat)
+    (hBudgetPeak : evalFuncV2Peak (planFrameWeight (liftRv32iPlan plan)) (liftModuleV2 orig)
+      fi.val (u64sToList args.val) (bytesToList initMem.val) fuel.val ≤ stackBudget)
+    (hCodeStack : MemDisjoint basePc.toNat (basePc.toNat + (bytesToList codeBytes.val).length)
+      ((readReg st0 regSp).toNat - stackBudget) (readReg st0 regSp).toNat)
+    (hMemStack : MemDisjoint memBase.toNat (memBase.toNat + (liftModuleV2 orig).memSize)
+      ((readReg st0 regSp).toNat - stackBudget) (readReg st0 regSp).toNat)
+    (hA0 : (liftModuleV2 orig).memSize > 0 → readReg st0 regA0 = memBase)
+    (hFlat : let flat := flattenU64Args fOrig b0Orig.params (u64sToList args.val)
+             let startReg := if (liftModuleV2 orig).memSize > 0 then regA1 else regA0
+             ∀ (k : Nat) (w : UInt32), flat[k]? = some w → readReg st0 (startReg + k) = w) :
+    ∃ (steps : Nat) (stFinal : MachineState),
+      (∀ stepFuel, steps ≤ stepFuel → runUntilPcUnified (readReg st0 regRa) stepFuel st0 = .ok stFinal) ∧
+      stFinal.pc = readReg st0 regRa ∧
+      readReg stFinal regSp = readReg st0 regSp ∧
+      (∀ r, isCalleeSavedReg r = true → readReg stFinal r = readReg st0 r) ∧
+      readReg stFinal regA0 = lo32 (u64ToUInt64 out.value) ∧
+      (fOrig.retTy.is64 = true → readReg stFinal regA1 = hi32 (u64ToUInt64 out.value)) ∧
+      CodeLoaded stFinal.mem basePc (bytesToList codeBytes.val) ∧
+      LinearMemLoaded stFinal.mem memBase (bytesToList out.mem.val) ∧
+      MemEqOutside2 stFinal.mem st0.mem
+        ((readReg st0 regSp).toNat - stackBudget) (readReg st0 regSp).toNat
+        memBase.toNat (memBase.toNat + (liftModuleV2 orig).memSize) :=
+  rust_v2_pipeline_bytes_correct orig opt plan codeBytes hPipe hfOrig hfp hb0Orig hArgsMask
+    (eval_v2_module_spec orig fi args initMem fuel out hRustEval)
+    hBaseAlign hBaseBound hMemAlign hMemBound hCodeMem hCode hLin hPc0
+    hSpAlign hRaAlign hRaOut hBudgetLe hBudgetPeak hCodeStack hMemStack hA0 hFlat
+
+end Magnetite.Proofs.Rv32iV2EndToEnd
