@@ -4,6 +4,7 @@ members = [
     "crates/magnetite-ir",
     "crates/magnetite-ir-v2",
     "crates/magnetite-v2-validator",
+    "crates/magnetite-v2-opt",
     "crates/magnetite-wasm-core",
     "crates/magnetite-rv32i-core",
     "crates/magnetite-cli",

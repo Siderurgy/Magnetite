@@ -105,7 +105,10 @@ version = "0.1.0"
 dependencies = [
  "magnetite-cli",
  "magnetite-ir",
+ "magnetite-ir-v2",
  "magnetite-rv32i-core",
+ "magnetite-v2-opt",
+ "magnetite-v2-validator",
  "magnetite-wasm-core",
  "riscv-decode",
  "rrs-lib",
@@ -119,6 +122,14 @@ name = "magnetite-rv32i-core"
 version = "0.1.0"
 dependencies = [
  "magnetite-ir",
+]
+
+[[package]]
+name = "magnetite-v2-opt"
+version = "0.1.0"
+dependencies = [
+ "magnetite-ir-v2",
+ "magnetite-v2-validator",
 ]
 
 [[package]]

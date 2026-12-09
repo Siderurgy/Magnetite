@@ -10,6 +10,9 @@ description = "Cross-engine compatibility and execution tests on pinned SpaceWas
 
 [dependencies]
 magnetite-ir = { path = "../magnetite-ir" }
+magnetite-ir-v2 = { path = "../magnetite-ir-v2" }
+magnetite-v2-validator = { path = "../magnetite-v2-validator" }
+magnetite-v2-opt = { path = "../magnetite-v2-opt" }
 magnetite-wasm-core = { path = "../magnetite-wasm-core" }
 magnetite-rv32i-core = { path = "../magnetite-rv32i-core" }
 magnetite-cli = { path = "../magnetite-cli" }
