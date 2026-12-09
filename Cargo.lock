@@ -96,6 +96,10 @@ name = "magnetite-ir"
 version = "0.1.0"
 
 [[package]]
+name = "magnetite-ir-v2"
+version = "0.1.0"
+
+[[package]]
 name = "magnetite-runtime-tests"
 version = "0.1.0"
 dependencies = [
@@ -115,6 +119,13 @@ name = "magnetite-rv32i-core"
 version = "0.1.0"
 dependencies = [
  "magnetite-ir",
+]
+
+[[package]]
+name = "magnetite-v2-validator"
+version = "0.1.0"
+dependencies = [
+ "magnetite-ir-v2",
 ]
 
 [[package]]
