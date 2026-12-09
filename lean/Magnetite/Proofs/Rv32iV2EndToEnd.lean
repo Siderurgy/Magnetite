@@ -70,7 +70,11 @@ The theorems below are only as strong as the following assumptions, none of whic
      `staticPeakStack (planFrameWeight ...) orig fi = some peakBytes` yields an exact static byte
      bound (`rust_v2_pipeline_bytes_correct_of_static_peak`), and `(staticCallDepth orig fi).isSome`
      bounds call depth statically by `orig.functions.length`
-     (`rust_v2_pipeline_bytes_correct_of_acyclic`);
+     (`rust_v2_pipeline_bytes_correct_of_acyclic`).
+     For recursive modules, per-output certificates (`v2_concrete_recursive_artifact_correct`)
+     provide a conditional call-depth bound `evalModuleV2CallDepth orig fi args initMem fuel * maxFrameBytes ≤ stackBudget`
+     using the plan's exact maximum frame size (dischargeable from a fuel bound via
+     `evalModuleV2CallDepth_le_fuel`), rather than a static stack bound;
   4. 4-byte aligned `ra` lying outside `[basePc, basePc + codeBytes.length)`;
   5. Entry arguments properly masked to their declared `IntTy` bit widths and placed in ILP32
      argument registers (`a0..a7` when `memSize = 0`, `a1..a7` when `memSize > 0`).
@@ -79,8 +83,14 @@ The theorems below are only as strong as the following assumptions, none of whic
   `AxiomAudit.lean` verifies that every theorem depends only on the standard Lean axioms
   `[propext, Classical.choice, Quot.sound]` (no `sorry`, no `admit`, no `bv_decide`, no
   `Lean.ofReduceBool` / `Lean.trustCompiler`).
-* **Build & deployment.** `rustc`, LLVM, the linker, ELF packaging (`ET_REL`), startup code,
-  loaders, simulators, and physical hardware are outside the theorem. The theorem targets only
+* **Build, certificates & deployment.** `rustc`, LLVM, the linker, ELF packaging (`ET_REL`),
+  ELF symbol names and offsets (derived from the untrusted plan and checked by independent ELF
+  parsing tests rather than proved), startup code, loaders, simulators, and physical hardware
+  are outside the theorem. For per-output Lean certificates emitted by `magnetite-cli`
+  (`crates/magnetite-cli/src/cert_v2.rs`), the Lean 4 kernel and `lean4lean` directly verify
+  `validateIrOpt`, `validateRv32iV2`, and the stack-bound predicate on the rendered Lean terms
+  `certOrigModule` and `certArtifactBytes`, while trusting that `cert_v2.rs` faithfully rendered
+  the Rust `ModuleV2` AST and raw `.bin` bytes into those Lean terms. The theorem targets only
   the exact unmodified raw `.text` byte slice `codeBytes`; any unverified post-processing
   (linker relaxation, binary rewriting, re-assembly) invalidates the guarantee unless the final
   bytes are re-validated. Dual-engine runtime tests against the pinned official Sail RISC-V
@@ -93,6 +103,11 @@ Not claimed:
   misaligned linear-memory access, invalid module/arity, or insufficient fuel, the machine code is
   unconstrained (note in particular that `rustc_codegen_magnetite` lowers raw pointer dereferences
   onto linear memory without emitting runtime bounds or alignment checks).
+* **Static stack bounds for recursive modules:** recursive modules receive a conditional
+  call-depth stack bound (`evalModuleV2CallDepth * maxFrameBytes ≤ stackBudget`, dischargeable
+  via `evalModuleV2CallDepth_le_fuel` when a fuel bound is known), not a static stack bound.
+* **ELF symbol table correctness:** `ET_REL` headers and symbol offsets (`st_value`, `st_size`)
+  are outside the Lean proofs and verified separately by independent ELF parsing tests.
 * **Completeness of the translation validators:** an optimization or register plan outside the
   validators' symbolic/plan rules may be rejected with `false`, which is fail-closed and safe.
 * **WCET on pipelined/cached hardware**, **semantic correctness of `rustc`'s frontend or
@@ -643,10 +658,12 @@ def Rv32iV2BytesCorrect (orig : ModuleV2) (fi entryIdx : Nat) (codeBytes : List 
 **Per-Output Concrete Artifact Certificate Theorem (`v2_concrete_artifact_correct`).**
 
 Instantiated by generated Lean certificates (`magnetite-cli compile-rv32i-v2 ... --emit-cert`)
-purely via Lean kernel reduction (`rfl`) on `validateIrOpt`, `validateRv32iV2`, `plan.funcs[fi]?`,
-and `staticPeakStack`. Because both translation validators and the static peak-stack check are
-executed directly inside the Lean 4 kernel (and rechecked by `lean4lean`), a certified artifact
-does not even depend on Charon, Aeneas, or the host Rust compiler binary.
+for acyclic modules purely via Lean kernel reduction (`rfl`) on `validateIrOpt`, `validateRv32iV2`,
+`plan.funcs[fi]?`, and `staticPeakStack`. Because both translation validators and the static
+peak-stack check execute directly inside the Lean 4 kernel (and are rechecked by `lean4lean`),
+the untrusted optimizer, Rust validator binary, and Charon/Aeneas drop out of the per-artifact
+proof (trusting `cert_v2.rs` to faithfully print the Rust `ModuleV2` and `.bin` bytes as Lean
+terms).
 -/
 theorem v2_concrete_artifact_correct
     (orig opt : ModuleV2) (plan : Rv32iPlan) (codeBytes : List UInt8)
@@ -706,6 +723,189 @@ theorem v2_concrete_artifact_correct
       have hPeakOpt : evalFuncV2Peak (planFrameWeight plan) opt fi args initMem fuel ≤ stackBudget := by
         rw [validateIrOpt_peak_eq _ _ _ hIr fi args initMem fuel]
         exact Nat.le_trans (evalFuncV2Peak_le_staticPeakStack hPeak args initMem fuel) hBudgetStatic
+      rcases validateIrOpt_func_sig hIr hfOrig hb0Orig with ⟨hMemEq, fOpt, b0Opt, hfOpt, hb0Opt, hRetEq, hPT⟩
+      have ⟨hPLenEq, hPTGet⟩ := paramTypesMatch_getElem? hPT
+      have hArgsMaskOpt : ∀ (j p : Nat) (v : UInt64) (ty : IntTy),
+          b0Opt.params[j]? = some p → args[j]? = some v → fOpt.valueTypes[p]? = some ty → maskVal ty v = v := by
+        intro j p v ty hpOpt hv htyOpt
+        have hjLt : j < ((orig.functions[fi]'hfiLtOrig).blocks[0]'hb0NonEmpty).params.length := by
+          have := (List.getElem?_eq_some_iff.mp hpOpt).1; omega
+        have hpOrig : ((orig.functions[fi]'hfiLtOrig).blocks[0]'hb0NonEmpty).params[j]? =
+            some (((orig.functions[fi]'hfiLtOrig).blocks[0]'hb0NonEmpty).params[j]'hjLt) :=
+          List.getElem?_eq_getElem hjLt
+        rcases hPTGet j _ p hpOrig hpOpt with ⟨ty', htyOrig, htyOpt'⟩
+        rw [htyOpt] at htyOpt'; cases htyOpt'
+        exact hArgsMask j _ v ty hpOrig hv htyOrig
+      have hFlatEq : flattenU64Args fOpt b0Opt.params args =
+          flattenU64Args (orig.functions[fi]'hfiLtOrig)
+            ((orig.functions[fi]'hfiLtOrig).blocks[0]'hb0NonEmpty).params args :=
+        (flattenU64Args_eq_of_paramTypesMatch args hPT).symm
+      have hFlatOpt : let flat := flattenU64Args fOpt b0Opt.params args
+          let startReg := if opt.memSize > 0 then regA1 else regA0
+          ∀ (k : Nat) (w : UInt32), flat[k]? = some w → readReg st0 (startReg + k) = w := by
+        dsimp only; rw [hFlatEq, ← hMemEq]; exact hFlat
+      have hRes := validateRv32iV2_sound hRv hfOpt hfp hb0Opt hArgsMaskOpt hEvalOpt
+        hBaseAlign hBaseBound hMemAlign (by rw [← hMemEq]; exact hMemBound)
+        (by rw [← hMemEq]; exact hCodeMem) hCode hLin hPc0 hSpAlign hRaAlign hRaOut
+        hBudgetLe hPeakOpt hCodeStack (by rw [← hMemEq]; exact hMemStack)
+        (by rw [← hMemEq]; exact hA0) hFlatOpt
+      rcases hRes with ⟨steps, stFinal, hRun, hPc, hSp, hCallee, hA0R, hA1R, hCodeF, hLinF, hOutF⟩
+      exact ⟨steps, stFinal, hRun, hPc, hSp, hCallee, hA0R,
+        by rw [hRetEq]; exact hA1R, hCodeF, hLinF, by rw [hMemEq]; exact hOutF⟩
+
+private theorem foldl_max_ge_init (fs : List Rv32iFuncPlan) (init : Nat) :
+    init ≤ fs.foldl (fun acc fp => max acc fp.frameBytes) init := by
+  induction fs generalizing init with
+  | nil => exact Nat.le_refl _
+  | cons fp rest ih =>
+      simp only [List.foldl_cons]
+      exact Nat.le_trans (Nat.le_max_left _ _) (ih _)
+
+private theorem foldl_max_ge_mem {fs : List Rv32iFuncPlan} {fp : Rv32iFuncPlan}
+    (hmem : fp ∈ fs) (init : Nat) :
+    fp.frameBytes ≤ fs.foldl (fun acc x => max acc x.frameBytes) init := by
+  induction fs generalizing init with
+  | nil => cases hmem
+  | cons x rest ih =>
+      simp only [List.foldl_cons]
+      rcases List.mem_cons.mp hmem with rfl | hrest
+      · exact Nat.le_trans (Nat.le_max_right _ _) (foldl_max_ge_init rest _)
+      · exact ih hrest _
+
+theorem planFrameWeight_le_planMaxFrameBytes (plan : Rv32iPlan) {fi : Nat}
+    (hfi : fi < plan.funcs.length) :
+    planFrameWeight plan fi ≤ planMaxFrameBytes plan := by
+  unfold planFrameWeight planMaxFrameBytes
+  rw [List.getElem?_eq_getElem hfi]
+  exact foldl_max_ge_mem (List.getElem_mem hfi) 0
+
+/--
+Standalone correctness predicate for a concrete emitted RV32I `.text` binary `codeBytes`
+implementing a (possibly recursive) `MiniIR v2` module `orig` at entry function `fi`
+(`entryIdx`), parameterised by runtime active call depth multiplied by the plan's exact
+maximum frame size `maxFrameBytes`.
+
+Recursive modules receive this conditional call-depth stack bound (dischargeable from a fuel
+bound via `evalModuleV2CallDepth_le_fuel`), rather than a static stack bound.
+-/
+def Rv32iV2RecursiveBytesCorrect (orig : ModuleV2) (fi entryIdx : Nat) (codeBytes : List UInt8)
+    (maxFrameBytes : Nat) : Prop :=
+  ∃ fOrig b0Orig,
+    orig.functions[fi]? = some fOrig ∧
+    fOrig.blocks[0]? = some b0Orig ∧
+    (∀ (args : List UInt64) (initMem finalMem : List UInt8) (retVal : UInt64) (fuel : Nat)
+       (basePc memBase : UInt32) (st0 : MachineState) (stackBudget : Nat),
+      (∀ (j p : Nat) (v : UInt64) (ty : IntTy),
+        b0Orig.params[j]? = some p → args[j]? = some v → fOrig.valueTypes[p]? = some ty → maskVal ty v = v) →
+      evalModuleV2 orig fi args initMem fuel = .ok (retVal, finalMem) →
+      basePc.toNat % 4 = 0 →
+      basePc.toNat + codeBytes.length ≤ 4294967296 →
+      memBase.toNat % 4 = 0 →
+      memBase.toNat + orig.memSize ≤ 4294967296 →
+      MemDisjoint basePc.toNat (basePc.toNat + codeBytes.length)
+        memBase.toNat (memBase.toNat + orig.memSize) →
+      CodeLoaded st0.mem basePc codeBytes →
+      LinearMemLoaded st0.mem memBase initMem →
+      st0.pc = basePc + UInt32.ofNat entryIdx * 4 →
+      (readReg st0 regSp).toNat % 16 = 0 →
+      (readReg st0 regRa).toNat % 4 = 0 →
+      ((readReg st0 regRa).toNat < basePc.toNat ∨
+        basePc.toNat + codeBytes.length ≤ (readReg st0 regRa).toNat) →
+      stackBudget ≤ (readReg st0 regSp).toNat →
+      evalModuleV2CallDepth orig fi args initMem fuel * maxFrameBytes ≤ stackBudget →
+      MemDisjoint basePc.toNat (basePc.toNat + codeBytes.length)
+        ((readReg st0 regSp).toNat - stackBudget) (readReg st0 regSp).toNat →
+      MemDisjoint memBase.toNat (memBase.toNat + orig.memSize)
+        ((readReg st0 regSp).toNat - stackBudget) (readReg st0 regSp).toNat →
+      (orig.memSize > 0 → readReg st0 regA0 = memBase) →
+      (let flat := flattenU64Args fOrig b0Orig.params args
+       let startReg := if orig.memSize > 0 then regA1 else regA0
+       ∀ (k : Nat) (w : UInt32), flat[k]? = some w → readReg st0 (startReg + k) = w) →
+      ∃ (steps : Nat) (stFinal : MachineState),
+        (∀ stepFuel, steps ≤ stepFuel → runUntilPcUnified (readReg st0 regRa) stepFuel st0 = .ok stFinal) ∧
+        stFinal.pc = readReg st0 regRa ∧
+        readReg stFinal regSp = readReg st0 regSp ∧
+        (∀ r, isCalleeSavedReg r = true → readReg stFinal r = readReg st0 r) ∧
+        readReg stFinal regA0 = lo32 retVal ∧
+        (fOrig.retTy.is64 = true → readReg stFinal regA1 = hi32 retVal) ∧
+        CodeLoaded stFinal.mem basePc codeBytes ∧
+        LinearMemLoaded stFinal.mem memBase finalMem ∧
+        MemEqOutside2 stFinal.mem st0.mem
+          ((readReg st0 regSp).toNat - stackBudget) (readReg st0 regSp).toNat
+          memBase.toNat (memBase.toNat + orig.memSize))
+
+/--
+**Per-Output Depth-Parameterised Certificate Theorem for Recursive Modules.**
+
+Instantiated by generated Lean certificates for recursive modules via pure kernel reduction
+(`rfl`) on `validateIrOpt`, `validateRv32iV2`, `plan.funcs[fi]?`, and `planMaxFrameBytes`.
+Uses the exact maximum frame size `maxFrameBytes` across `plan` rather than the blanket 1024-byte
+upper bound.
+-/
+theorem v2_concrete_recursive_artifact_correct
+    (orig opt : ModuleV2) (plan : Rv32iPlan) (codeBytes : List UInt8)
+    (fi entryIdx maxFrameBytes : Nat)
+    (hIr : validateIrOpt orig opt = true)
+    (hRv : validateRv32iV2 opt plan codeBytes = true)
+    (hEntry : (plan.funcs[fi]?).map (·.entryIdx) = some entryIdx)
+    (hMaxFrame : planMaxFrameBytes plan = maxFrameBytes) :
+    Rv32iV2RecursiveBytesCorrect orig fi entryIdx codeBytes maxFrameBytes := by
+  cases hfp : plan.funcs[fi]? with
+  | none => simp [hfp] at hEntry
+  | some fplan =>
+      simp only [hfp, Option.map_some, Option.some.injEq] at hEntry
+      subst hEntry
+      have hOrigVal : validateModuleV2 orig = true := by
+        unfold validateIrOpt at hIr
+        simp only [Bool.and_eq_true] at hIr
+        exact hIr.1.1.1.1.1
+      have hFLenEq : orig.functions.length = opt.functions.length := by
+        unfold validateIrOpt at hIr
+        simp only [Bool.and_eq_true, beq_iff_eq] at hIr
+        exact hIr.1.2
+      have hPlanLen : plan.funcs.length = opt.functions.length := by
+        unfold validateRv32iV2 at hRv
+        cases hvo : validateModuleV2 opt with
+        | false => simp [hvo] at hRv
+        | true =>
+            simp only [hvo, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hRv
+            by_cases hne : (plan.funcs.length != opt.functions.length) = true
+            · simp [hne] at hRv
+            · simp only [bne_iff_ne, ne_eq, Decidable.not_not] at hne
+              exact hne
+      have hfiLtPlan : fi < plan.funcs.length := (List.getElem?_eq_some_iff.mp hfp).1
+      have hfiLtOrig : fi < orig.functions.length := by omega
+      have hfOrig : orig.functions[fi]? = some (orig.functions[fi]'hfiLtOrig) :=
+        List.getElem?_eq_getElem hfiLtOrig
+      have hb0NonEmpty : 0 < (orig.functions[fi]'hfiLtOrig).blocks.length := by
+        unfold validateModuleV2 at hOrigVal
+        simp only [Bool.and_eq_true, List.all_eq_true] at hOrigVal
+        have hfVal := hOrigVal.2 _ (List.getElem_mem hfiLtOrig)
+        unfold validateFunctionV2 at hfVal
+        by_cases hEmpty : (orig.functions[fi]'hfiLtOrig).blocks.isEmpty = true
+        · simp [hEmpty] at hfVal
+        · have hne : (orig.functions[fi]'hfiLtOrig).blocks ≠ [] := by
+            intro hnil; simp [hnil] at hEmpty
+          exact List.length_pos_of_ne_nil hne
+      have hb0Orig : (orig.functions[fi]'hfiLtOrig).blocks[0]? =
+          some ((orig.functions[fi]'hfiLtOrig).blocks[0]'hb0NonEmpty) :=
+        List.getElem?_eq_getElem hb0NonEmpty
+      refine ⟨orig.functions[fi]'hfiLtOrig, (orig.functions[fi]'hfiLtOrig).blocks[0]'hb0NonEmpty,
+        hfOrig, hb0Orig, ?_⟩
+      intro args initMem finalMem retVal fuel basePc memBase st0 stackBudget
+        hArgsMask hEval hBaseAlign hBaseBound hMemAlign hMemBound hCodeMem hCode hLin hPc0
+        hSpAlign hRaAlign hRaOut hBudgetLe hBudgetDepth hCodeStack hMemStack hA0 hFlat
+      have hEvalOpt : evalModuleV2 opt fi args initMem fuel = .ok (retVal, finalMem) := by
+        rw [validateIrOpt_sound _ _ hIr fi args initMem fuel]; exact hEval
+      have hPeakOpt : evalFuncV2Peak (planFrameWeight plan) opt fi args initMem fuel ≤ stackBudget := by
+        rw [validateIrOpt_peak_eq _ _ _ hIr fi args initMem fuel]
+        have hBound : ∀ i, i < orig.functions.length → planFrameWeight plan i ≤ maxFrameBytes := by
+          intro i hi
+          rw [← hMaxFrame]
+          exact planFrameWeight_le_planMaxFrameBytes plan (by omega)
+        exact Nat.le_trans
+          (evalFuncV2Peak_le_callDepth_mul hBound fi args initMem fuel)
+          hBudgetDepth
       rcases validateIrOpt_func_sig hIr hfOrig hb0Orig with ⟨hMemEq, fOpt, b0Opt, hfOpt, hb0Opt, hRetEq, hPT⟩
       have ⟨hPLenEq, hPTGet⟩ := paramTypesMatch_getElem? hPT
       have hArgsMaskOpt : ∀ (j p : Nat) (v : UInt64) (ty : IntTy),

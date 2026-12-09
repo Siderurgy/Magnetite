@@ -1500,4 +1500,202 @@ theorem evalModuleV2CallDepth_le_funcs_len {m : ModuleV2} {fi : Nat}
         (evalModuleV2CallDepth_le_staticCallDepth hStat args mem fuel)
         (staticCallDepth_le_funcs_len hStat)
 
+private theorem evalV2CorePeak_const1_le_fuel (m : ModuleV2) :
+    ∀ (fuel : Nat),
+      (∀ fi bi rem env mem,
+        evalV2CorePeak (fun _ => 1) m fuel mem (.instrs fi bi rem env) ≤ fuel) ∧
+      (∀ fi bi env mem,
+        evalV2CorePeak (fun _ => 1) m fuel mem (.block fi bi env) ≤ fuel) := by
+  intro fuel
+  induction fuel using Nat.strongRecOn with
+  | ind fuel ihF =>
+      have hInstrs : ∀ fi bi rem env mem,
+          evalV2CorePeak (fun _ => 1) m fuel mem (.instrs fi bi rem env) ≤ fuel := by
+        intro fi bi rem
+        induction rem with
+        | nil =>
+            intro env mem
+            rw [evalV2CorePeak]
+            cases m.functions[fi]? with
+            | none => exact Nat.zero_le _
+            | some f =>
+                dsimp only
+                cases f.blocks[bi]? with
+                | none => exact Nat.zero_le _
+                | some b =>
+                    dsimp only
+                    cases b.term with
+                    | ret _ => exact Nat.zero_le _
+                    | jump target args =>
+                        cases fuel with
+                        | zero => exact Nat.zero_le _
+                        | succ fuel' =>
+                            dsimp only
+                            cases f.blocks[target]? with
+                            | none => exact Nat.zero_le _
+                            | some tb =>
+                                dsimp only
+                                cases gatherArgs env args with
+                                | error _ => exact Nat.zero_le _
+                                | ok nextArgs =>
+                                    dsimp only
+                                    cases bindParams f.valueTypes.length f.valueTypes tb.params nextArgs with
+                                    | error _ => exact Nat.zero_le _
+                                    | ok nextEnv =>
+                                        dsimp only
+                                        have h := (ihF fuel' (by omega)).2 fi target nextEnv mem
+                                        omega
+                    | brIf cond tt ta et ea =>
+                        cases fuel with
+                        | zero => exact Nat.zero_le _
+                        | succ fuel' =>
+                            dsimp only
+                            cases env[cond]? with
+                            | none => exact Nat.zero_le _
+                            | some cv =>
+                                dsimp only
+                                cases (cv != 0) <;> simp only [Bool.false_eq_true, ↓reduceIte]
+                                · cases f.blocks[et]? with
+                                  | none => exact Nat.zero_le _
+                                  | some tb =>
+                                      dsimp only
+                                      cases gatherArgs env ea with
+                                      | error _ => exact Nat.zero_le _
+                                      | ok nextArgs =>
+                                          dsimp only
+                                          cases bindParams f.valueTypes.length f.valueTypes tb.params nextArgs with
+                                          | error _ => exact Nat.zero_le _
+                                          | ok nextEnv =>
+                                              dsimp only
+                                              have h := (ihF fuel' (by omega)).2 fi et nextEnv mem
+                                              omega
+                                · cases f.blocks[tt]? with
+                                  | none => exact Nat.zero_le _
+                                  | some tb =>
+                                      dsimp only
+                                      cases gatherArgs env ta with
+                                      | error _ => exact Nat.zero_le _
+                                      | ok nextArgs =>
+                                          dsimp only
+                                          cases bindParams f.valueTypes.length f.valueTypes tb.params nextArgs with
+                                          | error _ => exact Nat.zero_le _
+                                          | ok nextEnv =>
+                                              dsimp only
+                                              have h := (ihF fuel' (by omega)).2 fi tt nextEnv mem
+                                              omega
+        | cons instr rest ihR =>
+            intro env mem
+            rw [evalV2CorePeak.eq_def]
+            dsimp only
+            cases instr with
+            | const dst ty val =>
+                dsimp only; split
+                · exact ihR _ mem
+                · exact Nat.zero_le _
+            | copy dst src =>
+                dsimp only
+                cases env[src]? with
+                | none => exact Nat.zero_le _
+                | some v =>
+                    dsimp only; split
+                    · exact ihR _ mem
+                    · exact Nat.zero_le _
+            | binary dst op opTy lhs rhs =>
+                dsimp only
+                cases env[lhs]? <;> cases env[rhs]? <;> try exact Nat.zero_le _
+                dsimp only; split
+                · exact ihR _ mem
+                · exact Nat.zero_le _
+            | cast dst op srcTy dstTy src =>
+                dsimp only
+                cases env[src]? with
+                | none => exact Nat.zero_le _
+                | some sv =>
+                    dsimp only; split
+                    · exact ihR _ mem
+                    · exact Nat.zero_le _
+            | load dst width signed dstTy addr =>
+                dsimp only
+                cases env[addr]? with
+                | none => exact Nat.zero_le _
+                | some av =>
+                    dsimp only; split
+                    · cases memLoadLE mem av.toUInt32 width with
+                      | error _ => exact Nat.zero_le _
+                      | ok raw => exact ihR _ mem
+                    · exact Nat.zero_le _
+            | store width addr val =>
+                dsimp only
+                cases env[addr]? <;> cases env[val]? <;> try exact Nat.zero_le _
+                dsimp only
+                cases memStoreLE mem _ width _ with
+                | error _ => exact Nat.zero_le _
+                | ok mem' => exact ihR env mem'
+            | call dst callee args =>
+                dsimp only; split
+                · cases gatherArgs env args with
+                  | error _ => exact Nat.zero_le _
+                  | ok callArgs =>
+                      dsimp only
+                      cases fuel with
+                      | zero => exact Nat.zero_le _
+                      | succ fuel' =>
+                          dsimp only
+                          cases m.functions[callee]? with
+                          | none => exact Nat.zero_le _
+                          | some cf =>
+                              dsimp only
+                              cases cf.blocks[0]? with
+                              | none => exact Nat.zero_le _
+                              | some cb0 =>
+                                  dsimp only
+                                  cases bindParams cf.valueTypes.length cf.valueTypes cb0.params callArgs with
+                                  | error _ => exact Nat.zero_le _
+                                  | ok cenv =>
+                                      dsimp only
+                                      cases evalV2Core m fuel' mem (.block callee 0 cenv) with
+                                      | error _ => exact Nat.zero_le _
+                                      | ok res =>
+                                          rcases res with ⟨retVal, mem2, remFuel⟩
+                                          dsimp only
+                                          have hCall := (ihF fuel' (by omega)).2 callee 0 cenv mem
+                                          have hRest := (ihF (min remFuel fuel') (by omega)).1 fi bi rest (env.set dst retVal) mem2
+                                          exact Nat.max_le.mpr ⟨by omega, by omega⟩
+                · exact Nat.zero_le _
+      refine ⟨hInstrs, fun fi bi env mem => ?_⟩
+      rw [evalV2CorePeak]
+      cases m.functions[fi]? with
+      | none => exact Nat.zero_le _
+      | some f =>
+          dsimp only
+          cases f.blocks[bi]? with
+          | none => exact Nat.zero_le _
+          | some b => exact hInstrs fi bi b.instrs env mem
+
+/-- Every function call consumes one unit of fuel, so active runtime call depth never exceeds
+    `fuel`. This provides an immediate discharge route for recursive modules whenever a fuel
+    bound is known (`fuel * maxFrameBytes ≤ stackBudget`). -/
+theorem evalModuleV2CallDepth_le_fuel (m : ModuleV2) (fi : Nat)
+    (args : List UInt64) (mem : List UInt8) (fuel : Nat) :
+    evalModuleV2CallDepth m fi args mem fuel ≤ fuel := by
+  unfold evalModuleV2CallDepth evalFuncV2Peak
+  cases fuel with
+  | zero => exact Nat.zero_le 0
+  | succ fuel' =>
+      dsimp only
+      cases m.functions[fi]? with
+      | none => exact Nat.zero_le _
+      | some f =>
+          dsimp only
+          cases f.blocks[0]? with
+          | none => exact Nat.zero_le _
+          | some b0 =>
+              dsimp only
+              cases bindParams f.valueTypes.length f.valueTypes b0.params args with
+              | error _ => exact Nat.zero_le _
+              | ok env =>
+                  dsimp only
+                  have h := (evalV2CorePeak_const1_le_fuel m fuel').2 fi 0 env mem
+                  omega
+
 end Magnetite.MiniIRv2

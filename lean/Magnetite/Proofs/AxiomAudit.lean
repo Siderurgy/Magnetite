@@ -65,6 +65,7 @@ private def auditedTheorems : List Name :=
     ``Magnetite.Proofs.Rv32iEndToEnd.rust_rv32i_concrete_artifact_correct,
     ``Magnetite.MiniIRv2.evalFuncV2Peak_le_staticPeakStack,
     ``Magnetite.MiniIRv2.evalModuleV2CallDepth_le_funcs_len,
+    ``Magnetite.MiniIRv2.evalModuleV2CallDepth_le_fuel,
     ``Magnetite.Proofs.V2OptValidator.validateIrOpt_sound,
     ``Magnetite.Proofs.V2OptValidator.validateIrOpt_peak_eq,
     ``Magnetite.Proofs.Rv32iV2Lowering.lowerIrBlockSym_sim,
@@ -82,7 +83,8 @@ private def auditedTheorems : List Name :=
     ``Magnetite.Proofs.Rv32iV2EndToEnd.rust_v2_pipeline_bytes_correct_of_static_peak,
     ``Magnetite.Proofs.Rv32iV2EndToEnd.rust_v2_pipeline_bytes_correct_of_acyclic,
     ``Magnetite.Proofs.Rv32iV2EndToEnd.rust_v2_pipeline_bytes_correct_of_rust_eval,
-    ``Magnetite.Proofs.Rv32iV2EndToEnd.v2_concrete_artifact_correct ]
+    ``Magnetite.Proofs.Rv32iV2EndToEnd.v2_concrete_artifact_correct,
+    ``Magnetite.Proofs.Rv32iV2EndToEnd.v2_concrete_recursive_artifact_correct ]
 
 #eval assertStandardAxioms auditedTheorems
 

@@ -70,6 +70,10 @@ structure Rv32iPlan where
   funcs : List Rv32iFuncPlan
   deriving Repr, DecidableEq
 
+/-- Exact maximum stack frame size (in bytes) across all functions in `plan`. -/
+def planMaxFrameBytes (plan : Rv32iPlan) : Nat :=
+  plan.funcs.foldl (fun acc fp => max acc fp.frameBytes) 0
+
 inductive RvAluOp where
   | add | sub | and | or | xor | sll | srl | sra | slt | sltu
   deriving Repr, DecidableEq
