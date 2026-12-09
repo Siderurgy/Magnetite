@@ -104,12 +104,23 @@ def evalRvAlu (op : RvAluOp) (a b : UInt32) : UInt32 :=
   | .slt  => if slt32 a b then 1 else 0
   | .sltu => if a < b then 1 else 0
 
+def findSym32Aux (target : Sym32) : List Sym32 → Nat → Option Nat
+  | [], _ => none
+  | x :: xs, i => if x == target then some i else findSym32Aux target xs (i + 1)
+
 def findSym32At (nodes : List Sym32) (target : Sym32) (i : Nat) : Option Nat :=
-  if h : i < nodes.length then
-    if nodes[i] == target then some i
-    else findSym32At nodes target (i + 1)
-  else none
-termination_by nodes.length - i
+  findSym32Aux target (nodes.drop i) i
+
+theorem findSym32At_eq (nodes : List Sym32) (target : Sym32) (i : Nat) :
+    findSym32At nodes target i =
+      if h : i < nodes.length then
+        if nodes[i] == target then some i
+        else findSym32At nodes target (i + 1)
+      else none := by
+  unfold findSym32At
+  by_cases h : i < nodes.length
+  · rw [dite_eq_left h, List.drop_eq_getElem_cons h, findSym32Aux]
+  · rw [dite_eq_right h, List.drop_of_length_le (Nat.le_of_not_lt h), findSym32Aux]
 
 def arenaIntern32 (nodes : List Sym32) (node : Sym32) : List Sym32 × Nat :=
   match findSym32At nodes node 0 with

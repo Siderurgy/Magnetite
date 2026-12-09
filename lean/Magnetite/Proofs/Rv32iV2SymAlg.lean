@@ -419,12 +419,12 @@ private theorem findSym32At_some {nodes : List Sym32} {target : Sym32} :
   induction hlen : nodes.length - i generalizing i with
   | zero =>
       intro idx hf
-      rw [findSym32At] at hf
+      rw [findSym32At_eq] at hf
       have hge : ¬(i < nodes.length) := by omega
       simp [hge] at hf
   | succ k ih =>
       intro idx hf
-      rw [findSym32At] at hf
+      rw [findSym32At_eq] at hf
       have hlt : i < nodes.length := by omega
       simp only [hlt, ↓reduceDIte] at hf
       split at hf

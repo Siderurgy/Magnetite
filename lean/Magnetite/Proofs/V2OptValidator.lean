@@ -329,7 +329,7 @@ private theorem ArenaExt.trans {a b c : List SymNode} (h1 : ArenaExt a b) (h2 : 
 private theorem findSymNodeAt_some {nodes : List SymNode} {target : SymNode} {i idx : Nat}
     (h : findSymNodeAt nodes target i = some idx) :
     idx < nodes.length ∧ nodes[idx]? = some target := by
-  rw [findSymNodeAt] at h
+  rw [findSymNodeAt_eq] at h
   split at h
   · rename_i hi
     split at h

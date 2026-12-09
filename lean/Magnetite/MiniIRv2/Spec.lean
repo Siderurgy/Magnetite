@@ -1128,4 +1128,376 @@ theorem evalFuncV2Peak_le_callDepth_mul {w : Nat → Nat} {bound : Nat} {m : Mod
   rw [evalFuncV2Peak_mul (fun _ => 1) bound] at h1
   exact h1
 
+/-! ### Static Peak-Stack and Call-Depth Bounds for Acyclic (Non-Recursive) Call Graphs -/
+
+/-- Direct static callees invoked by instructions in a basic block. -/
+def blockDirectCallees (b : BlockV2) : List Nat :=
+  b.instrs.filterMap fun
+    | .call _ callee _ => some callee
+    | _ => none
+
+/-- Direct static callees invoked anywhere in a function. -/
+def funcDirectCallees (f : FunctionV2) : List Nat :=
+  f.blocks.flatMap blockDirectCallees
+
+/-- Maximum of `f c` across a callee list, returning `none` if any callee returns `none`. -/
+def maxOptionNat (f : Nat → Option Nat) : List Nat → Option Nat
+  | [] => some 0
+  | c :: cs =>
+      match f c, maxOptionNat f cs with
+      | some d1, some d2 => some (max d1 d2)
+      | _, _ => none
+
+/-- Fuel-bounded static worst-case peak call-stack weight starting at function `fi`.
+    Returns `none` if any reachable call chain exceeds `limit` functions (in particular, if
+    a recursive cycle is reachable) or references an out-of-bounds function index. -/
+def staticPeakStackAux (w : Nat → Nat) (m : ModuleV2) : Nat → Nat → Option Nat
+  | 0, _ => none
+  | limit + 1, fi =>
+      match m.functions[fi]? with
+      | none => none
+      | some f =>
+          match maxOptionNat (staticPeakStackAux w m limit) (funcDirectCallees f) with
+          | some sub => some (w fi + sub)
+          | none => none
+
+/-- Static worst-case peak active call-stack weight for any non-recursive (acyclic) call graph
+    rooted at `fi`. Because an acyclic graph on `m.functions.length` functions has longest path
+    length at most `m.functions.length`, this succeeds for every acyclic call graph regardless of
+    function numbering order and returns `none` iff a recursive cycle (or invalid callee) is
+    statically reachable from `fi`. -/
+def staticPeakStack (w : Nat → Nat) (m : ModuleV2) (fi : Nat) : Option Nat :=
+  staticPeakStackAux w m m.functions.length fi
+
+/-- Target-independent static maximum call depth rooted at `fi` (`some d` iff the reachable
+    static call graph is acyclic and well-indexed, with `d ≤ m.functions.length`). -/
+def staticCallDepth (m : ModuleV2) (fi : Nat) : Option Nat :=
+  staticPeakStack (fun _ => 1) m fi
+
+private theorem maxOptionNat_mem {f : Nat → Option Nat} {cs : List Nat} {bound : Nat}
+    (h : maxOptionNat f cs = some bound) {c : Nat} (hc : c ∈ cs) :
+    ∃ d, f c = some d ∧ d ≤ bound := by
+  induction cs generalizing bound with
+  | nil => cases hc
+  | cons a rest ih =>
+      simp only [maxOptionNat] at h
+      cases hfa : f a with
+      | none => rw [hfa] at h; cases h
+      | some d1 =>
+          cases hfr : maxOptionNat f rest with
+          | none => rw [hfa, hfr] at h; cases h
+          | some d2 =>
+              rw [hfa, hfr] at h; cases h
+              rcases List.mem_cons.mp hc with rfl | hmem
+              · exact ⟨d1, hfa, Nat.le_max_left _ _⟩
+              · rcases ih hfr hmem with ⟨d, hfd, hle⟩
+                exact ⟨d, hfd, Nat.le_trans hle (Nat.le_max_right _ _)⟩
+
+private theorem mem_funcDirectCallees_of_call {f : FunctionV2} {bi : Nat} {b : BlockV2}
+    {dst callee : Nat} {args : List Nat}
+    (hb : f.blocks[bi]? = some b)
+    (hin : InstrV2.call dst callee args ∈ b.instrs) :
+    callee ∈ funcDirectCallees f := by
+  unfold funcDirectCallees
+  rw [List.mem_flatMap]
+  refine ⟨b, List.mem_of_getElem? hb, ?_⟩
+  unfold blockDirectCallees
+  rw [List.mem_filterMap]
+  exact ⟨.call dst callee args, hin, rfl⟩
+
+private theorem evalV2CorePeak_le_of_callees_bounded (w : Nat → Nat) (m : ModuleV2)
+    {fi sub : Nat} {f : FunctionV2}
+    (hf : m.functions[fi]? = some f)
+    (hCallees : ∀ c, c ∈ funcDirectCallees f →
+      ∀ (cargs : List UInt64) (cmem : List UInt8) (cfuel : Nat),
+        evalFuncV2Peak w m c cargs cmem cfuel ≤ sub) :
+    ∀ (fuel : Nat),
+      (∀ bi b rem env mem,
+        f.blocks[bi]? = some b →
+        (∀ ins, ins ∈ rem → ins ∈ b.instrs) →
+        evalV2CorePeak w m fuel mem (.instrs fi bi rem env) ≤ sub) ∧
+      (∀ bi env mem,
+        evalV2CorePeak w m fuel mem (.block fi bi env) ≤ sub) := by
+  intro fuel
+  induction fuel using Nat.strongRecOn with
+  | ind fuel ihF =>
+      have hInstrs : ∀ bi b rem env mem,
+          f.blocks[bi]? = some b →
+          (∀ ins, ins ∈ rem → ins ∈ b.instrs) →
+          evalV2CorePeak w m fuel mem (.instrs fi bi rem env) ≤ sub := by
+        intro bi b rem
+        induction rem with
+        | nil =>
+            intro env mem hb _
+            rw [evalV2CorePeak, hf]
+            dsimp only
+            rw [hb]
+            dsimp only
+            cases b.term with
+            | ret _ => exact Nat.zero_le sub
+            | jump target args =>
+                cases fuel with
+                | zero => exact Nat.zero_le sub
+                | succ fuel' =>
+                    dsimp only
+                    cases f.blocks[target]? with
+                    | none => exact Nat.zero_le sub
+                    | some tb =>
+                        dsimp only
+                        cases gatherArgs env args with
+                        | error _ => exact Nat.zero_le sub
+                        | ok nextArgs =>
+                            dsimp only
+                            cases bindParams f.valueTypes.length f.valueTypes tb.params nextArgs with
+                            | error _ => exact Nat.zero_le sub
+                            | ok nextEnv => exact (ihF fuel' (by omega)).2 target nextEnv mem
+            | brIf cond tt ta et ea =>
+                cases fuel with
+                | zero => exact Nat.zero_le sub
+                | succ fuel' =>
+                    dsimp only
+                    cases env[cond]? with
+                    | none => exact Nat.zero_le sub
+                    | some cv =>
+                        dsimp only
+                        cases (cv != 0) <;> simp only [Bool.false_eq_true, ↓reduceIte]
+                        · cases f.blocks[et]? with
+                          | none => exact Nat.zero_le sub
+                          | some tb =>
+                              dsimp only
+                              cases gatherArgs env ea with
+                              | error _ => exact Nat.zero_le sub
+                              | ok nextArgs =>
+                                  dsimp only
+                                  cases bindParams f.valueTypes.length f.valueTypes tb.params nextArgs with
+                                  | error _ => exact Nat.zero_le sub
+                                  | ok nextEnv => exact (ihF fuel' (by omega)).2 et nextEnv mem
+                        · cases f.blocks[tt]? with
+                          | none => exact Nat.zero_le sub
+                          | some tb =>
+                              dsimp only
+                              cases gatherArgs env ta with
+                              | error _ => exact Nat.zero_le sub
+                              | ok nextArgs =>
+                                  dsimp only
+                                  cases bindParams f.valueTypes.length f.valueTypes tb.params nextArgs with
+                                  | error _ => exact Nat.zero_le sub
+                                  | ok nextEnv => exact (ihF fuel' (by omega)).2 tt nextEnv mem
+        | cons instr rest ihR =>
+            intro env mem hb hsub
+            have hsubRest : ∀ ins, ins ∈ rest → ins ∈ b.instrs :=
+              fun ins hins => hsub ins (List.mem_cons_of_mem instr hins)
+            rw [evalV2CorePeak.eq_def]
+            dsimp only
+            cases instr with
+            | const dst ty val =>
+                dsimp only; split
+                · exact ihR _ mem hb hsubRest
+                · exact Nat.zero_le sub
+            | copy dst src =>
+                dsimp only
+                cases env[src]? with
+                | none => exact Nat.zero_le sub
+                | some v =>
+                    dsimp only; split
+                    · exact ihR _ mem hb hsubRest
+                    · exact Nat.zero_le sub
+            | binary dst op opTy lhs rhs =>
+                dsimp only
+                cases env[lhs]? <;> cases env[rhs]? <;> try exact Nat.zero_le sub
+                dsimp only; split
+                · exact ihR _ mem hb hsubRest
+                · exact Nat.zero_le sub
+            | cast dst op srcTy dstTy src =>
+                dsimp only
+                cases env[src]? with
+                | none => exact Nat.zero_le sub
+                | some sv =>
+                    dsimp only; split
+                    · exact ihR _ mem hb hsubRest
+                    · exact Nat.zero_le sub
+            | load dst width signed dstTy addr =>
+                dsimp only
+                cases env[addr]? with
+                | none => exact Nat.zero_le sub
+                | some av =>
+                    dsimp only; split
+                    · cases memLoadLE mem av.toUInt32 width with
+                      | error _ => exact Nat.zero_le sub
+                      | ok raw => exact ihR _ mem hb hsubRest
+                    · exact Nat.zero_le sub
+            | store width addr val =>
+                dsimp only
+                cases env[addr]? <;> cases env[val]? <;> try exact Nat.zero_le sub
+                dsimp only
+                cases memStoreLE mem _ width _ with
+                | error _ => exact Nat.zero_le sub
+                | ok mem' => exact ihR env mem' hb hsubRest
+            | call dst callee args =>
+                dsimp only; split
+                · cases gatherArgs env args with
+                  | error _ => exact Nat.zero_le sub
+                  | ok callArgs =>
+                      dsimp only
+                      cases fuel with
+                      | zero => exact Nat.zero_le sub
+                      | succ fuel' =>
+                          dsimp only
+                          cases hcf : m.functions[callee]? with
+                          | none => exact Nat.zero_le sub
+                          | some cf =>
+                              dsimp only
+                              cases hcb0 : cf.blocks[0]? with
+                              | none => exact Nat.zero_le sub
+                              | some cb0 =>
+                                  dsimp only
+                                  cases hbind : bindParams cf.valueTypes.length cf.valueTypes cb0.params callArgs with
+                                  | error _ => exact Nat.zero_le sub
+                                  | ok cenv =>
+                                      dsimp only
+                                      cases evalV2Core m fuel' mem (.block callee 0 cenv) with
+                                      | error _ => exact Nat.zero_le sub
+                                      | ok res =>
+                                          rcases res with ⟨retVal, mem2, remFuel⟩
+                                          dsimp only
+                                          have hMemCallee : callee ∈ funcDirectCallees f :=
+                                            mem_funcDirectCallees_of_call hb (hsub _ (List.mem_cons_self ..))
+                                          have hCallBound :
+                                              w callee + evalV2CorePeak w m fuel' mem (.block callee 0 cenv) ≤ sub := by
+                                            have hfp := hCallees callee hMemCallee callArgs mem (fuel' + 1)
+                                            unfold evalFuncV2Peak at hfp
+                                            rw [hcf] at hfp; dsimp only at hfp
+                                            rw [hcb0] at hfp; dsimp only at hfp
+                                            rw [hbind] at hfp; dsimp only at hfp
+                                            exact hfp
+                                          have hRestBound :
+                                              evalV2CorePeak w m (min remFuel fuel') mem2
+                                                (.instrs fi bi rest (env.set dst retVal)) ≤ sub :=
+                                            (ihF (min remFuel fuel') (by omega)).1 bi b rest (env.set dst retVal) mem2 hb hsubRest
+                                          exact Nat.max_le.mpr ⟨hCallBound, hRestBound⟩
+                · exact Nat.zero_le sub
+      refine ⟨hInstrs, fun bi env mem => ?_⟩
+      rw [evalV2CorePeak, hf]
+      dsimp only
+      cases hb : f.blocks[bi]? with
+      | none => exact Nat.zero_le sub
+      | some b => exact hInstrs bi b b.instrs env mem hb (fun _ h => h)
+
+private theorem evalFuncV2Peak_le_staticPeakStackAux (w : Nat → Nat) (m : ModuleV2) :
+    ∀ (limit fi p : Nat),
+      staticPeakStackAux w m limit fi = some p →
+      ∀ (args : List UInt64) (mem : List UInt8) (fuel : Nat),
+        evalFuncV2Peak w m fi args mem fuel ≤ p := by
+  intro limit
+  induction limit with
+  | zero =>
+      intro _ _ h
+      cases h
+  | succ limit ih =>
+      intro fi p hStat args mem fuel
+      simp only [staticPeakStackAux] at hStat
+      cases hf : m.functions[fi]? with
+      | none => rw [hf] at hStat; cases hStat
+      | some f =>
+          rw [hf] at hStat; dsimp only at hStat
+          cases hSub : maxOptionNat (staticPeakStackAux w m limit) (funcDirectCallees f) with
+          | none => rw [hSub] at hStat; cases hStat
+          | some sub =>
+              rw [hSub] at hStat; dsimp only at hStat; cases hStat
+              have hCallees : ∀ c, c ∈ funcDirectCallees f →
+                  ∀ cargs cmem cfuel, evalFuncV2Peak w m c cargs cmem cfuel ≤ sub := by
+                intro c hc cargs cmem cfuel
+                rcases maxOptionNat_mem hSub hc with ⟨dc, hcd, hle⟩
+                exact Nat.le_trans (ih c dc hcd cargs cmem cfuel) hle
+              unfold evalFuncV2Peak
+              cases fuel with
+              | zero => exact Nat.zero_le _
+              | succ fuel' =>
+                  dsimp only
+                  rw [hf]; dsimp only
+                  cases f.blocks[0]? with
+                  | none => exact Nat.zero_le _
+                  | some b0 =>
+                      dsimp only
+                      cases bindParams f.valueTypes.length f.valueTypes b0.params args with
+                      | error _ => exact Nat.zero_le _
+                      | ok env =>
+                          dsimp only
+                          have hCore := (evalV2CorePeak_le_of_callees_bounded w m hf hCallees fuel').2 0 env mem
+                          omega
+
+/-- Static peak active call-stack bound soundness: whenever `staticPeakStack w m fi = some p`,
+    every execution starting from `fi` (for any arguments, memory, and arbitrary fuel) uses at
+    most `p` active stack weight. -/
+theorem evalFuncV2Peak_le_staticPeakStack {w : Nat → Nat} {m : ModuleV2} {fi p : Nat}
+    (hStat : staticPeakStack w m fi = some p)
+    (args : List UInt64) (mem : List UInt8) (fuel : Nat) :
+    evalFuncV2Peak w m fi args mem fuel ≤ p :=
+  evalFuncV2Peak_le_staticPeakStackAux w m m.functions.length fi p hStat args mem fuel
+
+private theorem maxOptionNat_le {f : Nat → Option Nat} {bound : Nat}
+    (hf : ∀ c d, f c = some d → d ≤ bound) :
+    ∀ {cs : List Nat} {res : Nat}, maxOptionNat f cs = some res → res ≤ bound := by
+  intro cs
+  induction cs with
+  | nil => intro _ h; cases h; exact Nat.zero_le _
+  | cons a rest ih =>
+      intro res h
+      simp only [maxOptionNat] at h
+      cases hfa : f a with
+      | none => rw [hfa] at h; cases h
+      | some d1 =>
+          cases hfr : maxOptionNat f rest with
+          | none => rw [hfa, hfr] at h; cases h
+          | some d2 =>
+              rw [hfa, hfr] at h; cases h
+              exact Nat.max_le.mpr ⟨hf a d1 hfa, ih hfr⟩
+
+private theorem staticPeakStackAux_const1_le (m : ModuleV2) :
+    ∀ (limit fi d : Nat), staticPeakStackAux (fun _ => 1) m limit fi = some d → d ≤ limit := by
+  intro limit
+  induction limit with
+  | zero => intro _ _ h; cases h
+  | succ limit ih =>
+      intro fi d h
+      simp only [staticPeakStackAux] at h
+      cases hf : m.functions[fi]? with
+      | none => rw [hf] at h; cases h
+      | some f =>
+          rw [hf] at h; dsimp only at h
+          cases hSub : maxOptionNat (staticPeakStackAux (fun _ => 1) m limit) (funcDirectCallees f) with
+          | none => rw [hSub] at h; cases h
+          | some sub =>
+              rw [hSub] at h; dsimp only at h; cases h
+              have hSubLe : sub ≤ limit := maxOptionNat_le ih hSub
+              omega
+
+/-- For any acyclic module rooted at `fi`, `staticCallDepth m fi` is at most `m.functions.length`. -/
+theorem staticCallDepth_le_funcs_len {m : ModuleV2} {fi d : Nat}
+    (hStat : staticCallDepth m fi = some d) :
+    d ≤ m.functions.length :=
+  staticPeakStackAux_const1_le m m.functions.length fi d hStat
+
+/-- Static call-depth soundness: for any acyclic module rooted at `fi`, the runtime active call
+    depth is bounded by `staticCallDepth m fi` for all inputs and arbitrary fuel. -/
+theorem evalModuleV2CallDepth_le_staticCallDepth {m : ModuleV2} {fi d : Nat}
+    (hStat : staticCallDepth m fi = some d)
+    (args : List UInt64) (mem : List UInt8) (fuel : Nat) :
+    evalModuleV2CallDepth m fi args mem fuel ≤ d :=
+  evalFuncV2Peak_le_staticPeakStack hStat args mem fuel
+
+/-- For any non-recursive (acyclic) module rooted at `fi`, active runtime call depth never
+    exceeds the number of functions in the module (`m.functions.length`), regardless of loops
+    or fuel. -/
+theorem evalModuleV2CallDepth_le_funcs_len {m : ModuleV2} {fi : Nat}
+    (hAcyclic : (staticCallDepth m fi).isSome = true)
+    (args : List UInt64) (mem : List UInt8) (fuel : Nat) :
+    evalModuleV2CallDepth m fi args mem fuel ≤ m.functions.length := by
+  cases hStat : staticCallDepth m fi with
+  | none => simp [hStat] at hAcyclic
+  | some d =>
+      exact Nat.le_trans
+        (evalModuleV2CallDepth_le_staticCallDepth hStat args mem fuel)
+        (staticCallDepth_le_funcs_len hStat)
+
 end Magnetite.MiniIRv2

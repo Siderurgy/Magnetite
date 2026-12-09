@@ -301,7 +301,7 @@ private theorem find_sym_node_at_spec (nodes : Slice magnetite_ir_v2.magnetite_v
       rw [magnetite_ir_v2.magnetite_v2_validator.ir_opt.find_sym_node_at] at h
       have hge : i ≥ Slice.len nodes := by show (Slice.len nodes).val ≤ i.val; rw [slice_len_val]; omega
       simp only [hge, ↓reduceIte, ok.injEq] at h; subst h
-      unfold findSymNodeAt
+      rw [findSymNodeAt_eq]
       have hnot : ¬(i.val < (nodes.val.map liftSymNode).length) := by simp; omega
       simp only [hnot, ↓reduceDIte]; rfl
   | n + 1, i, res, hn, h => by
@@ -311,7 +311,7 @@ private theorem find_sym_node_at_spec (nodes : Slice magnetite_ir_v2.magnetite_v
       rcases ok_bind_elim h with ⟨sn, hsn, h1⟩
       have ⟨hlti, hgsn⟩ := slice_index_ok hsn
       rw [sym_node_eq_spec] at h1; simp only [bind_ok] at h1
-      unfold findSymNodeAt
+      rw [findSymNodeAt_eq]
       have hltM : i.val < (nodes.val.map liftSymNode).length := by simpa using hlti
       simp only [hltM, ↓reduceDIte]
       have hGet : (nodes.val.map liftSymNode)[i.val] = liftSymNode sn := by

@@ -34,13 +34,23 @@ inductive CanonTerm where
   | ret  (val : Nat)
   deriving Repr, DecidableEq
 
-def findSymNodeAt (nodes : List SymNode) (target : SymNode) : Nat → Option Nat
-  | i =>
+def findSymNodeAux (target : SymNode) : List SymNode → Nat → Option Nat
+  | [], _ => none
+  | x :: xs, i => if x == target then some i else findSymNodeAux target xs (i + 1)
+
+def findSymNodeAt (nodes : List SymNode) (target : SymNode) (i : Nat) : Option Nat :=
+  findSymNodeAux target (nodes.drop i) i
+
+theorem findSymNodeAt_eq (nodes : List SymNode) (target : SymNode) (i : Nat) :
+    findSymNodeAt nodes target i =
       if h : i < nodes.length then
         if nodes[i] == target then some i else findSymNodeAt nodes target (i + 1)
       else
-        none
-termination_by i => nodes.length - i
+        none := by
+  unfold findSymNodeAt
+  by_cases h : i < nodes.length
+  · rw [dite_eq_left h, List.drop_eq_getElem_cons h, findSymNodeAux]
+  · rw [dite_eq_right h, List.drop_of_length_le (Nat.le_of_not_lt h), findSymNodeAux]
 
 def arenaIntern (nodes : List SymNode) (node : SymNode) : List SymNode × Nat :=
   match findSymNodeAt nodes node 0 with

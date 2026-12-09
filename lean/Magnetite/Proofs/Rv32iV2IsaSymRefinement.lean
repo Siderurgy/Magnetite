@@ -1375,7 +1375,7 @@ theorem find_sym32_at_spec (nodes : Slice RSym32) (target : RSym32)
       have hge : i ≥ Slice.len nodes := by
         change (Slice.len nodes).val ≤ i.val; rw [slice_len_val]; omega
       simp only [hge, ↓reduceIte, ok.injEq] at h; subst h
-      rw [findSym32At]
+      rw [findSym32At_eq]
       have hnot : ¬(i.val < (nodes.val.map liftSym32).length) := by simp; omega
       simp only [hnot, ↓reduceDIte]; rfl
   | succ k ih =>
@@ -1388,7 +1388,7 @@ theorem find_sym32_at_spec (nodes : Slice RSym32) (target : RSym32)
       rcases ok_bind_elim h with ⟨s, hs, h⟩
       have ⟨_, hgs⟩ := slice_index_ok hs
       rw [sym32_eq_spec, bind_ok] at h
-      rw [findSym32At]
+      rw [findSym32At_eq]
       have hltM : i.val < (nodes.val.map liftSym32).length := by simp [hlt]
       simp only [hltM, ↓reduceDIte]
       have hgetM : (nodes.val.map liftSym32)[i.val]'hltM = liftSym32 s := by
@@ -1454,11 +1454,11 @@ theorem intern32_spec {a a' : RSymArena} {nd : RSym32} {id : Std.U32}
           intro nodes t i
           induction hrem : nodes.length - i generalizing i with
           | zero =>
-              intro k hk; rw [findSym32At] at hk
+              intro k hk; rw [findSym32At_eq] at hk
               have hni : ¬(i < nodes.length) := by omega
               simp [hni] at hk
           | succ m ihm =>
-              intro k hk; rw [findSym32At] at hk
+              intro k hk; rw [findSym32At_eq] at hk
               have hlt' : i < nodes.length := by omega
               simp only [hlt', ↓reduceDIte] at hk
               split at hk
