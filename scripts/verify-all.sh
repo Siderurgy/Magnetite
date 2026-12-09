@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Full verification pipeline:
-#   1. Rust workspace tests (unit tests + SpaceWasm / Wasmi / wasmparser runtime tests)
+#   1. Rust workspace tests (unit tests, SpaceWasm/Wasmi, Sail v0.17/rrs-lib, rustc_codegen_magnetite)
 #   2. Committed artifact, manifest, and Lean certificate match fresh CLI output byte-for-byte
 #   3. Extraction drift check, Lean proof build, axiom audit, lean4lean recheck
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-export PATH="$HOME/.elan/bin:$PATH"
+export PATH="$HOME/.elan/bin:$HOME/.cargo/bin:$PATH"
 
 echo "==> Step 1/3: Running Rust workspace tests..."
 (

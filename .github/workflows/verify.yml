@@ -40,7 +40,8 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: cargo-${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}
+            crates/rustc_codegen_magnetite/target
+          key: cargo-${{ matrix.os }}-${{ hashFiles('Cargo.lock', 'crates/rustc_codegen_magnetite/Cargo.lock') }}
 
       - run: ./scripts/setup-tools.sh
       - run: ./scripts/verify-all.sh
