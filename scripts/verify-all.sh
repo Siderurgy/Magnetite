@@ -31,6 +31,12 @@ trap 'rm -rf "$TMP_DIR"' EXIT
     --out-manifest "$TMP_DIR/clamp_u32.rv32i.manifest.json" \
     --emit-cert "$TMP_DIR/SampleRv32iCert.lean" \
     --cert-ns Magnetite.Certificates.SampleRv32iCert
+  cargo run --quiet -p magnetite-cli -- compile-rv32i-v2 gcd_plus_one \
+    --out-bin "$TMP_DIR/gcd_plus_one.rv32i.v2.bin" \
+    --out-elf "$TMP_DIR/gcd_plus_one.rv32i.v2.elf" \
+    --out-manifest "$TMP_DIR/gcd_plus_one.rv32i.v2.manifest.json" \
+    --emit-cert "$TMP_DIR/SampleRv32iV2Cert.lean" \
+    --cert-ns Magnetite.Certificates.SampleRv32iV2Cert
 )
 
 check_committed() {
@@ -55,6 +61,10 @@ check_committed "$TMP_DIR/clamp_u32.rv32i.bin" "artifacts/clamp_u32.rv32i.bin"
 check_committed "$TMP_DIR/clamp_u32.rv32i.elf" "artifacts/clamp_u32.rv32i.elf"
 check_committed "$TMP_DIR/clamp_u32.rv32i.manifest.json" "artifacts/clamp_u32.rv32i.manifest.json"
 check_committed "$TMP_DIR/SampleRv32iCert.lean" "lean/Magnetite/Certificates/SampleRv32iCert.lean"
+check_committed "$TMP_DIR/gcd_plus_one.rv32i.v2.bin" "artifacts/gcd_plus_one.rv32i.v2.bin"
+check_committed "$TMP_DIR/gcd_plus_one.rv32i.v2.elf" "artifacts/gcd_plus_one.rv32i.v2.elf"
+check_committed "$TMP_DIR/gcd_plus_one.rv32i.v2.manifest.json" "artifacts/gcd_plus_one.rv32i.v2.manifest.json"
+check_committed "$TMP_DIR/SampleRv32iV2Cert.lean" "lean/Magnetite/Certificates/SampleRv32iV2Cert.lean"
 
 echo ""
 echo "==> Step 3/3: Running extraction drift check, Lean proofs, axiom audit, and lean4lean recheck..."

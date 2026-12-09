@@ -87,7 +87,10 @@ name = "magnetite-cli"
 version = "0.1.0"
 dependencies = [
  "magnetite-ir",
+ "magnetite-ir-v2",
  "magnetite-rv32i-core",
+ "magnetite-v2-opt",
+ "magnetite-v2-validator",
  "magnetite-wasm-core",
 ]
 

@@ -1,0 +1,27 @@
+{
+  "schema": "magnetite-rv32i-v2-artifact-manifest-v1",
+  "artifact_name": "gcd_plus_one",
+  "entry_func": 1,
+  "entry_name": "gcd_plus_one",
+  "entry_pc_offset": 96,
+  "mini_ir_version": 2,
+  "mem_size": 0,
+  "isa_spec_revision": "RISC-V Unprivileged ISA Specification v20191213 (RV32I Base Integer ISA, ILP32 ABI)",
+  "verification_mode": "two-gate-translation-validation (Gate 1 validate_ir_opt + Gate 2 validate_rv32i_v2)",
+  "input_ir_sha256": "60d5ce901d9aaf4b9da53eb7501b2953367d2745afc70b0752748e6146afe79b",
+  "opt_ir_sha256": "1d241add4751c1eecdb62ffaa14438283925144c74241bf555bf97cd7f183f6c",
+  "code_sha256": "aa78547b134a0bfa324b83554626612f8dbf883585d6e39998412bc5ed619eaf",
+  "code_byte_len": 164,
+  "instr_count": 41,
+  "orig_ir_instrs": 13,
+  "opt_ir_instrs": 8,
+  "static_peak_stack_bytes": 32,
+  "elf_type": "ET_REL (linkable RV32I ELF32 relocatable object exporting all function symbols; requires caller/startup harness)",
+  "elf_sha256": "f017a60aeb3b9aba83ff054ece3d318053de7dfbe3289e8272f0a9822da88d26",
+  "elf_byte_len": 532,
+  "functions": [
+    { "index": 0, "name": "gcd", "entry_pc_offset": 0, "frame_bytes": 16, "spill_slots": 0, "saved_regs": [8, 9] },
+    { "index": 1, "name": "gcd_plus_one", "entry_pc_offset": 96, "frame_bytes": 16, "spill_slots": 0, "saved_regs": [8, 9] }
+  ],
+  "post_processing": "none (direct verified RV32I machine-code bytes; ELF wrapper carries verbatim .text)"
+}

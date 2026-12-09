@@ -931,3 +931,40 @@ fn v2_linear_memory_loop_checksum_and_64bit_casts_on_sail_and_rrs() {
         base.stats.rv32i_bytes, art.stats.rv32i_bytes, base_steps, steps
     );
 }
+
+#[test]
+fn committed_rv32i_v2_bin_and_elf_match_and_run_on_both_engines() {
+    use magnetite_cli::elf32::REL_TEXT_FILE_OFFSET;
+    use magnetite_cli::examples_v2::gcd_plus_one;
+    use std::path::Path;
+
+    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap();
+    let committed_bin =
+        std::fs::read(repo_root.join("artifacts/gcd_plus_one.rv32i.v2.bin")).unwrap();
+    let committed_elf =
+        std::fs::read(repo_root.join("artifacts/gcd_plus_one.rv32i.v2.elf")).unwrap();
+
+    let m = gcd_plus_one();
+    let art = compile_v2_verified(&m).expect("gcd_plus_one must pass Gate 1 + Gate 2");
+    assert_eq!(committed_bin, art.code_bytes);
+    assert_eq!(&committed_elf[0..4], b"\x7FELF");
+    assert_eq!(
+        &committed_elf[REL_TEXT_FILE_OFFSET..REL_TEXT_FILE_OFFSET + art.code_bytes.len()],
+        art.code_bytes.as_slice()
+    );
+    assert!(committed_elf.windows(b"gcd".len()).any(|w| w == b"gcd"));
+    assert!(committed_elf
+        .windows(b"gcd_plus_one".len())
+        .any(|w| w == b"gcd_plus_one"));
+
+    for &(a, b, expected) in &[(1071u64, 462u64, 22u64), (48, 18, 7), (17, 13, 2), (9, 0, 10), (270, 192, 7)] {
+        let (checked_art, _) = cross_check_v2(&m, 1, &[a, b], &[], 200);
+        assert_eq!(checked_art.code_bytes, committed_bin);
+        let ev = eval_v2_module(&m, 1, &[a, b], &[], 200).unwrap();
+        assert_eq!(ev.value, expected);
+    }
+}

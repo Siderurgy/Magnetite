@@ -23,19 +23,35 @@ const REL_SHSTRTAB: &[u8] = b"\0.text\0.symtab\0.strtab\0.shstrtab\0";
 /// are byte-for-byte identical to `code_bytes`, and `symbol_name` is exported as a global
 /// `STT_FUNC` symbol at offset 0 of `.text`.
 pub fn wrap_rv32i_relocatable_elf32(code_bytes: &[u8], symbol_name: &[u8]) -> Vec<u8> {
+    wrap_rv32i_multi_func_relocatable_elf32(code_bytes, &[(symbol_name, 0, code_bytes.len() as u32)])
+}
+
+/// Wrap raw verified multi-function RV32I `.text` bytes in a minimal linkable ELF32 relocatable
+/// object (`ET_REL`), exporting each `(symbol_name, byte_offset, byte_size)` as a global
+/// `STT_FUNC` symbol inside `.text`.
+///
+/// The emitted bytes in `[REL_TEXT_FILE_OFFSET .. REL_TEXT_FILE_OFFSET + code_bytes.len()]`
+/// are byte-for-byte identical to `code_bytes`.
+pub fn wrap_rv32i_multi_func_relocatable_elf32(
+    code_bytes: &[u8],
+    symbols: &[(&[u8], u32, u32)],
+) -> Vec<u8> {
     let code_len = code_bytes.len() as u32;
     let text_off = REL_TEXT_FILE_OFFSET as u32;
 
-    // 3 Elf32_Sym entries (16 bytes each): STN_UNDEF, .text section symbol, exported function.
+    // Elf32_Sym entries (16 bytes each): STN_UNDEF, .text section symbol, plus each exported function.
     let symtab_off = align4(text_off + code_len);
-    let symtab_len = 3 * 16u32;
+    let symtab_len = (2 + symbols.len() as u32) * 16;
 
-    // .strtab: "\0<symbol_name>\0"
+    // .strtab: "\0<sym0>\0<sym1>\0..."
     let strtab_off = symtab_off + symtab_len;
-    let mut strtab = Vec::with_capacity(symbol_name.len() + 2);
-    strtab.push(0);
-    strtab.extend_from_slice(symbol_name);
-    strtab.push(0);
+    let mut strtab = vec![0u8];
+    let mut name_offsets = Vec::with_capacity(symbols.len());
+    for (name, _, _) in symbols {
+        name_offsets.push(strtab.len() as u32);
+        strtab.extend_from_slice(name);
+        strtab.push(0);
+    }
     let strtab_len = strtab.len() as u32;
 
     let shstrtab_off = strtab_off + strtab_len;
@@ -73,13 +89,15 @@ pub fn wrap_rv32i_relocatable_elf32(code_bytes: &[u8], symbol_name: &[u8]) -> Ve
     out.extend_from_slice(code_bytes);
     pad_to(&mut out, symtab_off as usize);
 
-    // --- Section 2 payload: .symtab (3 x 16 bytes) ---
+    // --- Section 2 payload: .symtab ---
     // [0] STN_UNDEF
     push_sym(&mut out, 0, 0, 0, 0, 0, 0);
     // [1] local section symbol for .text (STB_LOCAL=0, STT_SECTION=3)
     push_sym(&mut out, 0, 0, 0, 0x03, 0, 1);
-    // [2] global exported function symbol (STB_GLOBAL=1, STT_FUNC=2 -> 0x12)
-    push_sym(&mut out, 1, 0, code_len, 0x12, 0, 1);
+    // [2..] global exported function symbols (STB_GLOBAL=1, STT_FUNC=2 -> 0x12)
+    for ((_, offset, size), name_off) in symbols.iter().zip(name_offsets.iter()) {
+        push_sym(&mut out, *name_off, *offset, *size, 0x12, 0, 1);
+    }
 
     // --- Section 3 payload: .strtab ---
     out.extend_from_slice(&strtab);
@@ -176,5 +194,25 @@ mod tests {
         );
         // Exported symbol name appears in .strtab
         assert!(elf.windows(b"clamp_u32".len()).any(|w| w == b"clamp_u32"));
+    }
+
+    #[test]
+    fn elf32_multi_func_exports_multiple_symbols_at_offsets() {
+        let code = [
+            0x13, 0x05, 0x00, 0x00, 0x67, 0x80, 0x00, 0x00, // fn0 at offset 0, len 8
+            0x13, 0x05, 0x10, 0x00, 0x67, 0x80, 0x00, 0x00, // fn1 at offset 8, len 8
+        ];
+        let elf = wrap_rv32i_multi_func_relocatable_elf32(
+            &code,
+            &[(b"gcd", 0, 8), (b"gcd_plus_one", 8, 8)],
+        );
+        assert_eq!(
+            &elf[REL_TEXT_FILE_OFFSET..REL_TEXT_FILE_OFFSET + code.len()],
+            &code
+        );
+        assert!(elf.windows(b"gcd".len()).any(|w| w == b"gcd"));
+        assert!(elf
+            .windows(b"gcd_plus_one".len())
+            .any(|w| w == b"gcd_plus_one"));
     }
 }
