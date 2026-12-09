@@ -73,6 +73,35 @@ echo "==> [3/4] Building Lean 4 proofs and running programmatic AxiomAudit..."
   lake build Magnetite "${ALL_MODULES[@]}"
 )
 
+echo "==> [3b/4] Enforcing zero Lean warnings outside lean/Magnetite/Extracted/..."
+python3 - "$ROOT_DIR/lean/.lake/build/lib/lean" Magnetite "${ALL_MODULES[@]}" <<'PY'
+import json, pathlib, sys
+build_dir = pathlib.Path(sys.argv[1])
+modules = sys.argv[2:]
+bad = []
+checked = 0
+for mod in modules:
+    if mod.startswith("Magnetite.Extracted."):
+        continue
+    checked += 1
+    trace_path = build_dir / (mod.replace(".", "/") + ".trace")
+    if not trace_path.is_file():
+        bad.append(f"{mod}: missing Lake build trace {trace_path}")
+        continue
+    data = json.loads(trace_path.read_text())
+    for entry in data.get("log", []):
+        lvl = entry.get("level", "")
+        msg = entry.get("message", "")
+        if lvl in ("warning", "error") or "warning:" in msg:
+            bad.append(f"{mod}: [{lvl}] {msg}")
+if bad:
+    print("ERROR: Lean warnings detected outside lean/Magnetite/Extracted/:", file=sys.stderr)
+    for b in bad:
+        print("  " + b, file=sys.stderr)
+    sys.exit(1)
+print(f"    0 warnings across {checked} non-extracted Magnetite modules.")
+PY
+
 echo "==> [4/4] Independently rechecking every Magnetite module with lean4lean..."
 (
   cd "$ROOT_DIR/lean"

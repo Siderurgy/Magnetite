@@ -58,7 +58,8 @@ for root in "${ROOTS[@]}"; do
 done
 (
   cd "$ROOT_DIR"
-  "$CHARON" cargo --preset=aeneas --merge-crates "${START_FROM[@]}" \
+  # Use rustc's distributed sysroot explicitly (avoids harmless `cargo miri setup` fallback warning).
+  "$CHARON" cargo --preset=aeneas --sysroot default --merge-crates "${START_FROM[@]}" \
     --dest-file "$LLBC_FILE" \
     -- -p magnetite-ir -p magnetite-wasm-core -p magnetite-rv32i-core
 )
@@ -124,7 +125,7 @@ for root in "${V2_ROOTS[@]}"; do
 done
 (
   cd "$ROOT_DIR"
-  "$CHARON" cargo --preset=aeneas --merge-crates "${V2_START_FROM[@]}" \
+  "$CHARON" cargo --preset=aeneas --sysroot default --merge-crates "${V2_START_FROM[@]}" \
     --dest-file "$LLBC_V2_FILE" \
     -- -p magnetite-ir-v2 -p magnetite-v2-validator
 )
