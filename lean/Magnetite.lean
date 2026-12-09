@@ -1,4 +1,6 @@
 import Magnetite.MiniIR.Spec
+import Magnetite.MiniIRv2.Spec
+import Magnetite.MiniIRv2.OptValidatorSpec
 import Magnetite.Wasm.Syntax
 import Magnetite.Wasm.Binary
 import Magnetite.Wasm.Validate
@@ -8,6 +10,7 @@ import Magnetite.Rv32i.Syntax
 import Magnetite.Rv32i.Encode
 import Magnetite.Rv32i.Semantics
 import Magnetite.Rv32i.CompilerSpec
+import Magnetite.Rv32i.V2ValidatorSpec
 import Magnetite.Extracted.MagnetiteCore
 import Magnetite.Extracted.MagnetiteV2Core
 import Magnetite.Proofs.Leb128

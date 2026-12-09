@@ -778,14 +778,60 @@ theorem decodeInstr_encodeInstr (i : Instr) (hwf : i.wf) :
       rcases hwf with ⟨hrd, hrs1, himm⟩; unfold encodeInstr decodeInstr; dsimp only
       rcases decode_i_case f3And opImm rd rs1 imm (by decide) (by decide) hrd hrs1 himm with ⟨h1, h2, h3, h4, h5⟩
       rw [h1, h2, h3, h4, h5]; rfl
+  | slli rd rs1 shamt =>
+      rcases hwf with ⟨hrd, hrs1, hsh⟩; unfold encodeInstr decodeInstr; dsimp only
+      rcases decode_encodeR f7Base (UInt32.ofNat shamt) (UInt32.ofNat rs1) f3Sll (UInt32.ofNat rd) opImm
+        (by decide) (reg_ofNat_lt hsh) (reg_ofNat_lt hrs1) (by decide) (reg_ofNat_lt hrd) (by decide)
+        with ⟨hop, hf3, hf7, hrd', hrs1', hrs2'⟩
+      rw [hop, hf3, hf7, hrd', hrs1', hrs2', reg_ofNat_toNat hrd, reg_ofNat_toNat hrs1, reg_ofNat_toNat hsh]; rfl
+  | srli rd rs1 shamt =>
+      rcases hwf with ⟨hrd, hrs1, hsh⟩; unfold encodeInstr decodeInstr; dsimp only
+      rcases decode_encodeR f7Base (UInt32.ofNat shamt) (UInt32.ofNat rs1) f3SrlSra (UInt32.ofNat rd) opImm
+        (by decide) (reg_ofNat_lt hsh) (reg_ofNat_lt hrs1) (by decide) (reg_ofNat_lt hrd) (by decide)
+        with ⟨hop, hf3, hf7, hrd', hrs1', hrs2'⟩
+      rw [hop, hf3, hf7, hrd', hrs1', hrs2', reg_ofNat_toNat hrd, reg_ofNat_toNat hrs1, reg_ofNat_toNat hsh]; rfl
+  | srai rd rs1 shamt =>
+      rcases hwf with ⟨hrd, hrs1, hsh⟩; unfold encodeInstr decodeInstr; dsimp only
+      rcases decode_encodeR f7Alt (UInt32.ofNat shamt) (UInt32.ofNat rs1) f3SrlSra (UInt32.ofNat rd) opImm
+        (by decide) (reg_ofNat_lt hsh) (reg_ofNat_lt hrs1) (by decide) (reg_ofNat_lt hrd) (by decide)
+        with ⟨hop, hf3, hf7, hrd', hrs1', hrs2'⟩
+      rw [hop, hf3, hf7, hrd', hrs1', hrs2', reg_ofNat_toNat hrd, reg_ofNat_toNat hrs1, reg_ofNat_toNat hsh]; rfl
+  | lb rd rs1 imm =>
+      rcases hwf with ⟨hrd, hrs1, himm⟩; unfold encodeInstr decodeInstr; dsimp only
+      rcases decode_i_case f3Byte opLoad rd rs1 imm (by decide) (by decide) hrd hrs1 himm with ⟨h1, h2, h3, h4, h5⟩
+      rw [h1, h2, h3, h4, h5]; rfl
+  | lh rd rs1 imm =>
+      rcases hwf with ⟨hrd, hrs1, himm⟩; unfold encodeInstr decodeInstr; dsimp only
+      rcases decode_i_case f3Half opLoad rd rs1 imm (by decide) (by decide) hrd hrs1 himm with ⟨h1, h2, h3, h4, h5⟩
+      rw [h1, h2, h3, h4, h5]; rfl
   | lw rd rs1 imm =>
       rcases hwf with ⟨hrd, hrs1, himm⟩; unfold encodeInstr decodeInstr; dsimp only
       rcases decode_i_case f3Word opLoad rd rs1 imm (by decide) (by decide) hrd hrs1 himm with ⟨h1, h2, h3, h4, h5⟩
+      rw [h1, h2, h3, h4, h5]; rfl
+  | lbu rd rs1 imm =>
+      rcases hwf with ⟨hrd, hrs1, himm⟩; unfold encodeInstr decodeInstr; dsimp only
+      rcases decode_i_case f3ByteU opLoad rd rs1 imm (by decide) (by decide) hrd hrs1 himm with ⟨h1, h2, h3, h4, h5⟩
+      rw [h1, h2, h3, h4, h5]; rfl
+  | lhu rd rs1 imm =>
+      rcases hwf with ⟨hrd, hrs1, himm⟩; unfold encodeInstr decodeInstr; dsimp only
+      rcases decode_i_case f3HalfU opLoad rd rs1 imm (by decide) (by decide) hrd hrs1 himm with ⟨h1, h2, h3, h4, h5⟩
       rw [h1, h2, h3, h4, h5]; rfl
   | jalr rd rs1 imm =>
       rcases hwf with ⟨hrd, hrs1, himm⟩; unfold encodeInstr decodeInstr; dsimp only
       rcases decode_i_case f3Jalr opJalr rd rs1 imm (by decide) (by decide) hrd hrs1 himm with ⟨h1, h2, h3, h4, h5⟩
       rw [h1, h2, h3, h4, h5]; rfl
+  | sb rs1 rs2 imm =>
+      rcases hwf with ⟨hrs1, hrs2, himm⟩; unfold encodeInstr decodeInstr; dsimp only
+      rcases decode_encodeS imm (UInt32.ofNat rs2) (UInt32.ofNat rs1) f3Byte opStore
+        himm (reg_ofNat_lt hrs2) (reg_ofNat_lt hrs1) (by decide) (by decide)
+        with ⟨hop, hf3, hrs1', hrs2', himm'⟩
+      rw [hop, hf3, hrs1', hrs2', himm', reg_ofNat_toNat hrs1, reg_ofNat_toNat hrs2]; rfl
+  | sh rs1 rs2 imm =>
+      rcases hwf with ⟨hrs1, hrs2, himm⟩; unfold encodeInstr decodeInstr; dsimp only
+      rcases decode_encodeS imm (UInt32.ofNat rs2) (UInt32.ofNat rs1) f3Half opStore
+        himm (reg_ofNat_lt hrs2) (reg_ofNat_lt hrs1) (by decide) (by decide)
+        with ⟨hop, hf3, hrs1', hrs2', himm'⟩
+      rw [hop, hf3, hrs1', hrs2', himm', reg_ofNat_toNat hrs1, reg_ofNat_toNat hrs2]; rfl
   | sw rs1 rs2 imm =>
       rcases hwf with ⟨hrs1, hrs2, himm⟩; unfold encodeInstr decodeInstr; dsimp only
       rcases decode_encodeS imm (UInt32.ofNat rs2) (UInt32.ofNat rs1) f3Word opStore

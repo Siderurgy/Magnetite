@@ -2393,7 +2393,10 @@ private def SafeBodyInstr (fb bodyEnd idx : Nat) : Instr → Prop
   | .jal rd imm =>
       rd ≠ regSp ∧ rd ≠ regRa ∧
       (sext21 imm).toNat % 4 = 0 ∧ 4 ≤ (sext21 imm).toNat ∧ idx + (sext21 imm).toNat / 4 ≤ bodyEnd
-  | .jalr _ _ _ | .bne _ _ _ | .blt _ _ _ | .bge _ _ _ | .bltu _ _ _ | .bgeu _ _ _ => False
+  | .jalr _ _ _ | .bne _ _ _ | .blt _ _ _ | .bge _ _ _ | .bltu _ _ _ | .bgeu _ _ _
+  | .slli _ _ _ | .srli _ _ _ | .srai _ _ _
+  | .lb _ _ _ | .lh _ _ _ | .lbu _ _ _ | .lhu _ _ _
+  | .sb _ _ _ | .sh _ _ _ => False
   | .add rd _ _ | .sub rd _ _ | .sll rd _ _ | .slt rd _ _ | .sltu rd _ _
   | .xor rd _ _ | .srl rd _ _ | .sra rd _ _ | .or rd _ _ | .and rd _ _
   | .addi rd _ _ | .slti rd _ _ | .sltiu rd _ _ | .xori rd _ _ | .ori rd _ _ | .andi rd _ _
@@ -2670,7 +2673,10 @@ private theorem stepInstr_safe_preserves
           exact ⟨by rw [readReg_writeReg_ne _ rd regSp _ hneSp.symm]; exact hsp,
                  by rw [readReg_writeReg_ne _ rd regRa _ hneRa.symm]; exact hra,
                  hload, idx + 1, by omega, by omega, hpcPlus4⟩
-  | jalr _ _ _ | bne _ _ _ | blt _ _ _ | bge _ _ _ | bltu _ _ _ | bgeu _ _ _ =>
+  | jalr _ _ _ | bne _ _ _ | blt _ _ _ | bge _ _ _ | bltu _ _ _ | bgeu _ _ _
+  | slli _ _ _ | srli _ _ _ | srai _ _ _
+  | lb _ _ _ | lh _ _ _ | lbu _ _ _ | lhu _ _ _
+  | sb _ _ _ | sh _ _ _ =>
       exact False.elim hsafe
   | add rd _ _ | sub rd _ _ | sll rd _ _ | slt rd _ _ | sltu rd _ _
   | xor rd _ _ | srl rd _ _ | sra rd _ _ | or rd _ _ | and rd _ _
