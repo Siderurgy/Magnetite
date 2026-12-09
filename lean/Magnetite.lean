@@ -9,6 +9,7 @@ import Magnetite.Rv32i.Encode
 import Magnetite.Rv32i.Semantics
 import Magnetite.Rv32i.CompilerSpec
 import Magnetite.Extracted.MagnetiteCore
+import Magnetite.Extracted.MagnetiteV2Core
 import Magnetite.Proofs.Leb128
 import Magnetite.Proofs.BinaryRoundTrip
 import Magnetite.Proofs.SemanticPreservation
