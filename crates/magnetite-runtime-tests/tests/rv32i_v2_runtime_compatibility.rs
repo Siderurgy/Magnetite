@@ -1185,3 +1185,560 @@ fn committed_rv32i_v2_artifacts_elf_symbols_certs_and_both_engines() {
         assert_eq!(ev.value, expected);
     }
 }
+
+// ============================================================================
+// Standalone Bootable RV32I Flat Images — Zero-Harness Reset-to-Halt Boot Tests
+// ============================================================================
+
+struct BasedRecordingRam {
+    base_addr: u32,
+    data: Vec<u8>,
+    writes: Vec<(u32, usize)>,
+}
+
+impl BasedRecordingRam {
+    fn new_with_canaries(base_addr: u32, size: usize) -> Self {
+        Self {
+            base_addr,
+            data: (0..size as u32)
+                .map(|i| canary_byte(base_addr.wrapping_add(i)))
+                .collect(),
+            writes: Vec::new(),
+        }
+    }
+
+    fn load_bytes_untracked(&mut self, addr: u32, bytes: &[u8]) {
+        let off = addr
+            .checked_sub(self.base_addr)
+            .expect("address below RAM base") as usize;
+        self.data[off..off + bytes.len()].copy_from_slice(bytes);
+    }
+
+    fn slice(&self, addr: u32, len: usize) -> &[u8] {
+        let off = addr
+            .checked_sub(self.base_addr)
+            .expect("address below RAM base") as usize;
+        &self.data[off..off + len]
+    }
+}
+
+impl Memory for BasedRecordingRam {
+    fn read_mem(&mut self, addr: u32, size: MemAccessSize) -> Option<u32> {
+        let width = match size {
+            MemAccessSize::Byte => 1,
+            MemAccessSize::HalfWord => 2,
+            MemAccessSize::Word => 4,
+        };
+        if (addr as usize) % width != 0 {
+            return None;
+        }
+        let off = addr.checked_sub(self.base_addr)? as usize;
+        if off + width > self.data.len() {
+            return None;
+        }
+        let mut buf = [0u8; 4];
+        buf[..width].copy_from_slice(&self.data[off..off + width]);
+        Some(u32::from_le_bytes(buf))
+    }
+
+    fn write_mem(&mut self, addr: u32, size: MemAccessSize, store_data: u32) -> bool {
+        let width = match size {
+            MemAccessSize::Byte => 1,
+            MemAccessSize::HalfWord => 2,
+            MemAccessSize::Word => 4,
+        };
+        if (addr as usize) % width != 0 {
+            return false;
+        }
+        let Some(off) = addr.checked_sub(self.base_addr).map(|x| x as usize) else {
+            return false;
+        };
+        if off + width > self.data.len() {
+            return false;
+        }
+        let bytes = store_data.to_le_bytes();
+        self.data[off..off + width].copy_from_slice(&bytes[..width]);
+        self.writes.push((addr, width));
+        true
+    }
+}
+
+fn flatten_entry_args_le(m: &ModuleV2, args: &[u64]) -> Vec<u8> {
+    let f = &m.functions[m.entry_func as usize];
+    let mut out = Vec::new();
+    for (&p, &val) in f.blocks[0].params.iter().zip(args.iter()) {
+        let ty = f.value_types[p as usize];
+        let masked = magnetite_ir_v2::mask_val(ty, val);
+        out.extend_from_slice(&(masked as u32).to_le_bytes());
+        if ty.is_64() {
+            out.extend_from_slice(&((masked >> 32) as u32).to_le_bytes());
+        }
+    }
+    out
+}
+
+/// Boot a standalone flat image on `rrs-lib` directly from `pc = cfg.image_base` with ZERO
+/// register setup (in fact, every GPR `x1..x31` is pre-filled with non-zero reset garbage!).
+fn boot_image_on_rrs(
+    m: &ModuleV2,
+    cfg: magnetite_v2_validator::BootImageConfig,
+    image_bytes: &[u8],
+    halt_offset: u32,
+    args: &[u64],
+    init_mem: &[u8],
+) -> (u64, Vec<u8>, usize) {
+    const RAM_SIZE: usize = 0xC000;
+    let halt_pc = cfg.image_base.wrapping_add(halt_offset);
+    let args_bytes = flatten_entry_args_le(m, args);
+
+    let mut ram = BasedRecordingRam::new_with_canaries(cfg.image_base, RAM_SIZE);
+    ram.load_bytes_untracked(cfg.image_base, image_bytes);
+    if !args_bytes.is_empty() {
+        ram.load_bytes_untracked(cfg.args_base, &args_bytes);
+    }
+    if m.mem_size > 0 {
+        ram.load_bytes_untracked(cfg.mem_base, init_mem);
+    }
+
+    // Zero register setup beyond pc = cfg.image_base; deliberately fill x1..x31 with garbage.
+    let mut hart = HartState::new();
+    hart.pc = cfg.image_base;
+    for r in 1..32 {
+        hart.registers[r] = 0xDEAD_0000u32 | (r as u32);
+    }
+
+    let mut steps = 0usize;
+    let max_steps = 200_000usize;
+    while hart.pc != halt_pc {
+        assert!(
+            steps < max_steps,
+            "rrs-lib boot exceeded step limit at pc=0x{:08X}",
+            hart.pc
+        );
+        let mut exec = InstructionExecutor {
+            hart_state: &mut hart,
+            mem: &mut ram,
+        };
+        exec.step()
+            .unwrap_or_else(|e| panic!("rrs-lib boot trapped at pc=0x{:08X}: {e:?}", hart.pc));
+        steps += 1;
+    }
+
+    let parked_regs = hart.registers;
+    let writes_at_halt = ram.writes.len();
+    // Verify `jal x0, 0` parks cleanly at halt_pc forever without mutating regs or memory.
+    for _ in 0..3 {
+        let mut exec = InstructionExecutor {
+            hart_state: &mut hart,
+            mem: &mut ram,
+        };
+        exec.step().expect("halt jal x0, 0 must never trap");
+        assert_eq!(hart.pc, halt_pc, "halt instruction must park at halt_pc");
+        assert_eq!(hart.registers, parked_regs, "halt must not modify registers");
+        assert_eq!(ram.writes.len(), writes_at_halt, "halt must not write memory");
+    }
+
+    assert_eq!(hart.registers[0], 0);
+    assert_eq!(hart.registers[1], halt_pc, "rrs-lib boot: ra != halt_pc");
+    assert_eq!(
+        hart.registers[2], cfg.stack_top,
+        "rrs-lib boot: sp != stack_top"
+    );
+
+    let stack_low = cfg.stack_top - cfg.stack_budget;
+    let mem_end = cfg.mem_base + m.mem_size;
+    for &(addr, width) in &ram.writes {
+        for b in 0..width as u32 {
+            let ba = addr + b;
+            let in_stack = ba >= stack_low && ba < cfg.stack_top;
+            let in_mem = m.mem_size > 0 && ba >= cfg.mem_base && ba < mem_end;
+            assert!(
+                in_stack || in_mem,
+                "rrs-lib boot: illegal write at 0x{ba:08X} outside stack/linear-mem"
+            );
+        }
+    }
+
+    assert_eq!(
+        ram.slice(cfg.image_base, image_bytes.len()),
+        image_bytes,
+        "rrs-lib boot: flat image modified in RAM"
+    );
+    if !args_bytes.is_empty() {
+        assert_eq!(
+            ram.slice(cfg.args_base, args_bytes.len()),
+            args_bytes.as_slice(),
+            "rrs-lib boot: args block modified in RAM"
+        );
+    }
+
+    let f = &m.functions[m.entry_func as usize];
+    let ret_val = if f.ret_ty.is_64() {
+        (hart.registers[10] as u64) | ((hart.registers[11] as u64) << 32)
+    } else {
+        magnetite_ir_v2::mask_val(f.ret_ty, hart.registers[10] as u64)
+    };
+    let final_mem = if m.mem_size > 0 {
+        ram.slice(cfg.mem_base, m.mem_size as usize).to_vec()
+    } else {
+        Vec::new()
+    };
+    (ret_val, final_mem, steps)
+}
+
+/// Boot a standalone flat image on pinned official Sail RISC-V v0.17 (`sail_riscv_sim --rv32`)
+/// directly from `e_entry = cfg.image_base` with ZERO test-harness instructions in RAM.
+fn boot_image_on_sail(
+    m: &ModuleV2,
+    cfg: magnetite_v2_validator::BootImageConfig,
+    image_bytes: &[u8],
+    halt_offset: u32,
+    args: &[u64],
+    init_mem: &[u8],
+) -> (u64, Vec<u8>) {
+    const RAM_SIZE: usize = 0xC000;
+    let halt_pc = cfg.image_base.wrapping_add(halt_offset);
+    let args_bytes = flatten_entry_args_le(m, args);
+
+    let mut ram = vec![0u8; RAM_SIZE];
+    ram[0..image_bytes.len()].copy_from_slice(image_bytes);
+    let args_off = (cfg.args_base - cfg.image_base) as usize;
+    if !args_bytes.is_empty() {
+        ram[args_off..args_off + args_bytes.len()].copy_from_slice(&args_bytes);
+    }
+    let mem_off = (cfg.mem_base - cfg.image_base) as usize;
+    if m.mem_size > 0 {
+        ram[mem_off..mem_off + init_mem.len()].copy_from_slice(init_mem);
+    }
+
+    let mem_aligned = ((m.mem_size + 3) / 4) * 4;
+    let sig_start = cfg.image_base;
+    let sig_end = cfg.mem_base + mem_aligned.max(4);
+    let elf_bytes = build_sail_exec_elf32(
+        cfg.image_base,
+        cfg.image_base, // e_entry = image_base (zero harness instructions!)
+        &ram,
+        sig_start,
+        sig_end,
+    );
+
+    let uid = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let tmp_dir = std::env::temp_dir().join(format!("magnetite-v2-boot-sail-{pid}-{uid}"));
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+    let elf_path = tmp_dir.join("boot.elf");
+    let sig_path = tmp_dir.join("sig.txt");
+    let trace_path = tmp_dir.join("trace.txt");
+    std::fs::write(&elf_path, &elf_bytes).unwrap();
+
+    let out = Command::new(sail_sim_path())
+        .args([
+            "--rv32",
+            "--stop-at-pc",
+            &format!("0x{halt_pc:08x}"),
+            "--inst-limit",
+            "500000",
+            "--test-signature",
+            sig_path.to_str().unwrap(),
+            "--signature-granularity",
+            "4",
+            "--trace-gpr",
+            "--trace-exception",
+            "--trace-output",
+            trace_path.to_str().unwrap(),
+            elf_path.to_str().unwrap(),
+        ])
+        .output()
+        .expect("failed to invoke sail_riscv_sim");
+
+    let trace = std::fs::read_to_string(&trace_path).unwrap_or_default();
+    let sig_txt = std::fs::read_to_string(&sig_path).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+
+    assert!(
+        out.status.success(),
+        "Sail boot failed: status={:?}\nstdout={}\nstderr={}",
+        out.status,
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    // Every trace line must be a GPR write `x<N> <- 0xHHHHHHHH`; any exception line fails.
+    let mut regs = [0u32; 32];
+    let mut gpr_writes = 0usize;
+    for raw_line in trace.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let Some((lhs, rhs)) = line.split_once(" <- ") else {
+            panic!("Sail boot raised unexpected exception / non-GPR trace line:\n{line}\nFull trace:\n{trace}");
+        };
+        let Some(reg_str) = lhs.strip_prefix('x') else {
+            panic!("Sail boot unexpected trace LHS:\n{line}");
+        };
+        let reg_idx: usize = reg_str
+            .parse()
+            .unwrap_or_else(|_| panic!("invalid reg index in Sail trace: {line}"));
+        let hex_str = rhs
+            .strip_prefix("0x")
+            .unwrap_or_else(|| panic!("invalid hex value in Sail trace: {line}"));
+        let val = u32::from_str_radix(hex_str, 16)
+            .unwrap_or_else(|_| panic!("invalid hex digits in Sail trace: {line}"));
+        if reg_idx != 0 {
+            regs[reg_idx] = val;
+        }
+        gpr_writes += 1;
+    }
+    assert!(gpr_writes > 0, "Sail boot executed zero GPR writes");
+    assert_eq!(regs[2], cfg.stack_top, "Sail boot: sp != stack_top");
+    assert_eq!(regs[1], halt_pc, "Sail boot: ra != halt_pc");
+
+    // Reconstruct RAM bytes from `--test-signature` to verify image, args, and linear memory.
+    let mut sig_bytes = Vec::new();
+    for line in sig_txt.lines() {
+        let t = line.trim();
+        if !t.is_empty() {
+            let w = u32::from_str_radix(t, 16).unwrap();
+            sig_bytes.extend_from_slice(&w.to_le_bytes());
+        }
+    }
+    assert!(sig_bytes.len() >= mem_off + m.mem_size as usize);
+    assert_eq!(
+        &sig_bytes[0..image_bytes.len()],
+        image_bytes,
+        "Sail boot: flat image bytes modified in RAM"
+    );
+    if !args_bytes.is_empty() {
+        assert_eq!(
+            &sig_bytes[args_off..args_off + args_bytes.len()],
+            args_bytes.as_slice(),
+            "Sail boot: args block modified in RAM"
+        );
+    }
+
+    let f = &m.functions[m.entry_func as usize];
+    let ret_val = if f.ret_ty.is_64() {
+        (regs[10] as u64) | ((regs[11] as u64) << 32)
+    } else {
+        magnetite_ir_v2::mask_val(f.ret_ty, regs[10] as u64)
+    };
+    let final_mem = if m.mem_size > 0 {
+        sig_bytes[mem_off..mem_off + m.mem_size as usize].to_vec()
+    } else {
+        Vec::new()
+    };
+    (ret_val, final_mem)
+}
+
+fn parse_cert_hex_byte_list(cert: &str, def_name: &str) -> Vec<u8> {
+    let prefix = format!("def {def_name} : List UInt8 := [");
+    let start = cert
+        .find(&prefix)
+        .unwrap_or_else(|| panic!("missing `{prefix}` in certificate"))
+        + prefix.len();
+    let end = cert[start..]
+        .find(']')
+        .unwrap_or_else(|| panic!("unterminated byte list for `{def_name}`"));
+    cert[start..start + end]
+        .split(',')
+        .filter_map(|tok| {
+            let t = tok.trim();
+            if t.is_empty() {
+                None
+            } else {
+                let hex = t
+                    .strip_prefix("0x")
+                    .unwrap_or_else(|| panic!("expected 0x byte literal, got `{t}`"));
+                Some(u8::from_str_radix(hex, 16).unwrap())
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn committed_bootable_flat_image_boots_from_reset_on_sail_and_rrs() {
+    use magnetite_cli::cert_v2::DEFAULT_BOOT_IMAGE_CONFIG;
+    use magnetite_cli::examples_v2::gcd_plus_one;
+    use magnetite_v2_validator::build_rv32i_v2_boot_image;
+
+    let root = repo_root();
+    let committed_img =
+        std::fs::read(root.join("artifacts/gcd_plus_one.rv32i.v2.boot.bin"))
+            .expect("committed gcd_plus_one boot image");
+    let committed_manifest =
+        std::fs::read_to_string(root.join("artifacts/gcd_plus_one.rv32i.v2.boot.manifest.json"))
+            .expect("committed gcd_plus_one boot manifest");
+    let committed_cert =
+        std::fs::read_to_string(root.join("lean/Magnetite/Certificates/SampleRv32iV2BootCert.lean"))
+            .expect("committed SampleRv32iV2BootCert.lean");
+
+    assert!(committed_manifest.contains("\"schema\": \"magnetite-rv32i-v2-boot-image-manifest-v1\""));
+    assert!(committed_manifest.contains("\"halt_offset\": 28"));
+
+    let cert_img_bytes = parse_cert_hex_byte_list(&committed_cert, "certImageBytes");
+    let cert_halt_offset = parse_cert_nat_def(&committed_cert, "certHaltOffset");
+    assert_eq!(
+        cert_img_bytes, committed_img,
+        "committed boot .bin must match certImageBytes in SampleRv32iV2BootCert.lean byte-for-byte"
+    );
+
+    let m = gcd_plus_one();
+    let art = compile_v2_verified(&m).expect("gcd_plus_one compiles");
+    let cfg = DEFAULT_BOOT_IMAGE_CONFIG;
+    let built = build_rv32i_v2_boot_image(&m, &art.opt_module, &art.plan, &art.code_bytes, cfg)
+        .expect("verified boot builder must accept gcd_plus_one");
+    assert_eq!(built.image_bytes, committed_img);
+    assert_eq!(built.halt_offset, cert_halt_offset);
+    assert_eq!(
+        &committed_img[built.halt_offset as usize..built.halt_offset as usize + 4],
+        &0x0000_006Fu32.to_le_bytes(),
+        "halt instruction must be jal x0, 0 (0x0000006F)"
+    );
+    assert_eq!(
+        &committed_img[built.stub_bytes_len as usize..],
+        art.code_bytes.as_slice(),
+        "flat image must carry verified .text verbatim after startup stub"
+    );
+    validate_disassembly_v2(&committed_img);
+
+    for &(a, b, expected) in &[
+        (1071u64, 462u64, 22u64),
+        (48, 18, 7),
+        (17, 13, 2),
+        (9, 0, 10),
+        (270, 192, 7),
+    ] {
+        let ev = eval_v2_module(&m, m.entry_func, &[a, b], &[], 200).unwrap();
+        assert_eq!(ev.value, expected);
+
+        let (rrs_val, rrs_mem, rrs_steps) =
+            boot_image_on_rrs(&m, cfg, &committed_img, built.halt_offset, &[a, b], &[]);
+        assert_eq!(rrs_val, expected, "rrs-lib boot mismatch for ({a}, {b})");
+        assert!(rrs_mem.is_empty());
+        assert!(rrs_steps >= 7);
+
+        let (sail_val, sail_mem) =
+            boot_image_on_sail(&m, cfg, &committed_img, built.halt_offset, &[a, b], &[]);
+        assert_eq!(sail_val, expected, "Sail boot mismatch for ({a}, {b})");
+        assert!(sail_mem.is_empty());
+    }
+}
+
+#[test]
+fn bootable_flat_image_u64_linear_memory_boots_from_reset_on_sail_and_rrs() {
+    use magnetite_cli::cert_v2::DEFAULT_BOOT_IMAGE_CONFIG;
+    use magnetite_cli::examples_v2::u64_mem_mix;
+    use magnetite_v2_validator::build_rv32i_v2_boot_image;
+
+    let m = u64_mem_mix();
+    let art = compile_v2_verified(&m).expect("u64_mem_mix compiles");
+    let cfg = DEFAULT_BOOT_IMAGE_CONFIG;
+    let built = build_rv32i_v2_boot_image(&m, &art.opt_module, &art.plan, &art.code_bytes, cfg)
+        .expect("verified boot builder must accept u64_mem_mix");
+    validate_disassembly_v2(&built.image_bytes);
+
+    let init_mem: Vec<u8> = vec![
+        0x78, 0x56, 0x34, 0x12, 0xEF, 0xCD, 0xAB, 0x90,
+        0xFE,
+        0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77,
+    ];
+    for &(a, sh) in &[
+        (0x0000_0001_0000_0005u64, 3u64),
+        (0xFFFF_FFFF_FFFF_FFFFu64, 17u64),
+        (0x1234_5678_9ABC_DEF0u64, 63u64),
+    ] {
+        let expected = eval_v2_module(&m, m.entry_func, &[a, sh], &init_mem, 200).unwrap();
+
+        let (rrs_val, rrs_mem, _) = boot_image_on_rrs(
+            &m,
+            cfg,
+            &built.image_bytes,
+            built.halt_offset,
+            &[a, sh],
+            &init_mem,
+        );
+        assert_eq!(rrs_val, expected.value, "rrs-lib boot 64-bit return mismatch");
+        assert_eq!(rrs_mem, expected.mem, "rrs-lib boot linear memory mismatch");
+
+        let (sail_val, sail_mem) = boot_image_on_sail(
+            &m,
+            cfg,
+            &built.image_bytes,
+            built.halt_offset,
+            &[a, sh],
+            &init_mem,
+        );
+        assert_eq!(sail_val, expected.value, "Sail boot 64-bit return mismatch");
+        assert_eq!(sail_mem, expected.mem, "Sail boot linear memory mismatch");
+    }
+}
+
+#[test]
+fn boot_image_builder_rejects_invalid_configs_and_recursive_modules() {
+    use magnetite_cli::cert_v2::DEFAULT_BOOT_IMAGE_CONFIG;
+    use magnetite_cli::examples_v2::{fib_rec, gcd_plus_one, u64_mem_mix};
+    use magnetite_v2_validator::{build_rv32i_v2_boot_image, BootImageConfig};
+
+    let m_gcd = gcd_plus_one();
+    let art_gcd = compile_v2_verified(&m_gcd).unwrap();
+    let ok_cfg = DEFAULT_BOOT_IMAGE_CONFIG;
+    assert!(build_rv32i_v2_boot_image(&m_gcd, &art_gcd.opt_module, &art_gcd.plan, &art_gcd.code_bytes, ok_cfg).is_some());
+
+    // 1. Misaligned regions
+    for bad in [
+        BootImageConfig { image_base: ok_cfg.image_base + 2, ..ok_cfg },
+        BootImageConfig { stack_top: ok_cfg.stack_top + 8, ..ok_cfg },
+        BootImageConfig { mem_base: ok_cfg.mem_base + 2, ..ok_cfg },
+        BootImageConfig { args_base: ok_cfg.args_base + 2, ..ok_cfg },
+    ] {
+        assert!(build_rv32i_v2_boot_image(&m_gcd, &art_gcd.opt_module, &art_gcd.plan, &art_gcd.code_bytes, bad).is_none());
+    }
+
+    // 2. Insufficient stack budget (< static_peak_stack = 32) or budget > stack_top
+    assert!(build_rv32i_v2_boot_image(
+        &m_gcd, &art_gcd.opt_module, &art_gcd.plan, &art_gcd.code_bytes,
+        BootImageConfig { stack_budget: 16, ..ok_cfg }
+    ).is_none());
+    assert!(build_rv32i_v2_boot_image(
+        &m_gcd, &art_gcd.opt_module, &art_gcd.plan, &art_gcd.code_bytes,
+        BootImageConfig { stack_top: 0x100, stack_budget: 0x200, ..ok_cfg }
+    ).is_none());
+
+    // 3. Pairwise region overlaps (test with u64_mem_mix so mem_size = 16 > 0)
+    let m_mem = u64_mem_mix();
+    let art_mem = compile_v2_verified(&m_mem).unwrap();
+    for bad in [
+        // image overlaps stack
+        BootImageConfig { stack_top: ok_cfg.image_base + 0x1000, stack_budget: 0x1000, ..ok_cfg },
+        // image overlaps linear memory
+        BootImageConfig { mem_base: ok_cfg.image_base + 16, ..ok_cfg },
+        // stack overlaps linear memory
+        BootImageConfig { mem_base: ok_cfg.stack_top - 16, ..ok_cfg },
+        // args overlaps image
+        BootImageConfig { args_base: ok_cfg.image_base + 16, ..ok_cfg },
+        // args overlaps stack
+        BootImageConfig { args_base: ok_cfg.stack_top - 16, ..ok_cfg },
+        // args overlaps linear memory
+        BootImageConfig { args_base: ok_cfg.mem_base, ..ok_cfg },
+        // 32-bit wraparound
+        BootImageConfig { image_base: 0xFFFF_FFF0, ..ok_cfg },
+        BootImageConfig { mem_base: 0xFFFF_FFF8, ..ok_cfg },
+        BootImageConfig { args_base: 0xFFFF_FFFC, ..ok_cfg },
+    ] {
+        assert!(
+            build_rv32i_v2_boot_image(&m_mem, &art_mem.opt_module, &art_mem.plan, &art_mem.code_bytes, bad).is_none(),
+            "expected rejection for overlapping/wraparound config {bad:?}"
+        );
+    }
+
+    // 4. Recursive module rejected fail-closed (no static peak stack bound)
+    let m_fib = fib_rec();
+    let art_fib = compile_v2_verified(&m_fib).unwrap();
+    assert!(build_rv32i_v2_boot_image(&m_fib, &art_fib.opt_module, &art_fib.plan, &art_fib.code_bytes, ok_cfg).is_none());
+
+    // 5. Corrupted .text byte rejected fail-closed
+    let mut bad_code = art_gcd.code_bytes.clone();
+    bad_code[0] ^= 0x01;
+    assert!(build_rv32i_v2_boot_image(&m_gcd, &art_gcd.opt_module, &art_gcd.plan, &bad_code, ok_cfg).is_none());
+}

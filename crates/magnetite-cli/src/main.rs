@@ -9,7 +9,9 @@ use magnetite_cli::cert::{
     render_rv32i_manifest_json,
 };
 use magnetite_cli::cert_v2::{
-    compute_static_peak_stack, render_rv32i_v2_lean_certificate, render_rv32i_v2_manifest_json,
+    compute_static_peak_stack, render_rv32i_v2_boot_lean_certificate,
+    render_rv32i_v2_boot_manifest_json, render_rv32i_v2_lean_certificate,
+    render_rv32i_v2_manifest_json, DEFAULT_BOOT_IMAGE_CONFIG,
 };
 use magnetite_cli::elf32::{
     wrap_rv32i_multi_func_relocatable_elf32, wrap_rv32i_relocatable_elf32,
@@ -20,7 +22,20 @@ use magnetite_rv32i_core::{
     compile_module_with_config as compile_rv32i_with_config, Rv32iConfig,
 };
 use magnetite_v2_opt::compile_v2_verified;
+use magnetite_v2_validator::build_rv32i_v2_boot_image;
 use magnetite_wasm_core::{compile_module_with_config, CompileConfig};
+
+fn parse_u32_flag(flag: &str, s: &str) -> u32 {
+    let res = if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+        u32::from_str_radix(hex, 16)
+    } else {
+        s.parse::<u32>()
+    };
+    res.unwrap_or_else(|_| {
+        eprintln!("ERROR: invalid u32 value '{s}' for {flag}");
+        process::exit(2);
+    })
+}
 
 fn usage() -> ! {
     eprintln!(
@@ -31,7 +46,7 @@ fn usage() -> ! {
            magnetite-cli list-v2\n\
            magnetite-cli compile <example-name> --out-wasm <file.wasm> [--out-manifest <file.json>] [--emit-cert <file.lean> --cert-ns <Lean.Namespace>]\n\
            magnetite-cli compile-rv32i <example-name> [--out-bin <file.bin>] [--out-elf <file.elf>] [--out-manifest <file.json>] [--emit-cert <file.lean> --cert-ns <Lean.Namespace>]\n\
-           magnetite-cli compile-rv32i-v2 <example-name> [--out-bin <file.bin>] [--out-elf <file.elf>] [--out-manifest <file.json>] [--emit-cert <file.lean> --cert-ns <Lean.Namespace>]\n"
+           magnetite-cli compile-rv32i-v2 <example-name> [--out-bin <file.bin>] [--out-elf <file.elf>] [--out-manifest <file.json>] [--emit-cert <file.lean> --cert-ns <Lean.Namespace>] [--out-boot-img <file.bin>] [--out-boot-manifest <file.json>] [--emit-boot-cert <file.lean> --boot-cert-ns <Lean.Namespace>] [--image-base <u32>] [--stack-top <u32>] [--stack-budget <u32>] [--mem-base <u32>] [--args-base <u32>]\n"
     );
     process::exit(2);
 }
@@ -261,6 +276,11 @@ fn main() {
             let mut out_manifest: Option<PathBuf> = None;
             let mut out_cert: Option<PathBuf> = None;
             let mut cert_ns = String::from("Magnetite.Certificates.SampleRv32iV2Cert");
+            let mut out_boot_img: Option<PathBuf> = None;
+            let mut out_boot_manifest: Option<PathBuf> = None;
+            let mut out_boot_cert: Option<PathBuf> = None;
+            let mut boot_cert_ns = String::from("Magnetite.Certificates.SampleRv32iV2BootCert");
+            let mut boot_cfg = DEFAULT_BOOT_IMAGE_CONFIG;
 
             let mut i = 2;
             while i < args.len() {
@@ -284,6 +304,50 @@ fn main() {
                     "--cert-ns" => {
                         i += 1;
                         cert_ns = args.get(i).unwrap_or_else(|| usage()).clone();
+                    }
+                    "--out-boot-img" => {
+                        i += 1;
+                        out_boot_img = Some(PathBuf::from(args.get(i).unwrap_or_else(|| usage())));
+                    }
+                    "--out-boot-manifest" => {
+                        i += 1;
+                        out_boot_manifest =
+                            Some(PathBuf::from(args.get(i).unwrap_or_else(|| usage())));
+                    }
+                    "--emit-boot-cert" => {
+                        i += 1;
+                        out_boot_cert = Some(PathBuf::from(args.get(i).unwrap_or_else(|| usage())));
+                    }
+                    "--boot-cert-ns" => {
+                        i += 1;
+                        boot_cert_ns = args.get(i).unwrap_or_else(|| usage()).clone();
+                    }
+                    "--image-base" => {
+                        i += 1;
+                        boot_cfg.image_base =
+                            parse_u32_flag("--image-base", args.get(i).unwrap_or_else(|| usage()));
+                    }
+                    "--stack-top" => {
+                        i += 1;
+                        boot_cfg.stack_top =
+                            parse_u32_flag("--stack-top", args.get(i).unwrap_or_else(|| usage()));
+                    }
+                    "--stack-budget" => {
+                        i += 1;
+                        boot_cfg.stack_budget = parse_u32_flag(
+                            "--stack-budget",
+                            args.get(i).unwrap_or_else(|| usage()),
+                        );
+                    }
+                    "--mem-base" => {
+                        i += 1;
+                        boot_cfg.mem_base =
+                            parse_u32_flag("--mem-base", args.get(i).unwrap_or_else(|| usage()));
+                    }
+                    "--args-base" => {
+                        i += 1;
+                        boot_cfg.args_base =
+                            parse_u32_flag("--args-base", args.get(i).unwrap_or_else(|| usage()));
                     }
                     other => {
                         eprintln!("ERROR: unrecognized argument '{other}'");
@@ -365,6 +429,63 @@ fn main() {
                     render_rv32i_v2_lean_certificate(&cert_ns, &module, &art, static_peak);
                 fs::write(&path, lean_cert).expect("write RV32I v2 Lean 4 certificate");
                 println!("Wrote {}", path.display());
+            }
+
+            if out_boot_img.is_some() || out_boot_manifest.is_some() || out_boot_cert.is_some() {
+                let boot_img = build_rv32i_v2_boot_image(
+                    &module,
+                    &art.opt_module,
+                    &art.plan,
+                    &art.code_bytes,
+                    boot_cfg,
+                )
+                .unwrap_or_else(|| {
+                    eprintln!(
+                        "ERROR: verified boot-image builder rejected '{example_name}' under {boot_cfg:?}"
+                    );
+                    process::exit(1);
+                });
+
+                if let Some(path) = out_boot_img {
+                    ensure_parent_dir(&path);
+                    fs::write(&path, &boot_img.image_bytes).expect("write boot image .bin");
+                    println!(
+                        "Wrote {} ({} bytes = {} stub + {} code, halt_pc=0x{:08x}, static_peak={} bytes, sha256={})",
+                        path.display(),
+                        boot_img.image_bytes.len(),
+                        boot_img.stub_bytes_len,
+                        art.code_bytes.len(),
+                        boot_cfg.image_base.wrapping_add(boot_img.halt_offset),
+                        boot_img.static_peak_stack,
+                        magnetite_cli::sha256::sha256_hex(&boot_img.image_bytes)
+                    );
+                }
+
+                if let Some(path) = out_boot_manifest {
+                    ensure_parent_dir(&path);
+                    let manifest = render_rv32i_v2_boot_manifest_json(
+                        example_name,
+                        &module,
+                        &art,
+                        boot_cfg,
+                        &boot_img,
+                    );
+                    fs::write(&path, manifest).expect("write boot-image manifest");
+                    println!("Wrote {}", path.display());
+                }
+
+                if let Some(path) = out_boot_cert {
+                    ensure_parent_dir(&path);
+                    let lean_cert = render_rv32i_v2_boot_lean_certificate(
+                        &boot_cert_ns,
+                        &module,
+                        &art,
+                        boot_cfg,
+                        &boot_img,
+                    );
+                    fs::write(&path, lean_cert).expect("write boot-image Lean 4 certificate");
+                    println!("Wrote {}", path.display());
+                }
             }
         }
         _ => usage(),

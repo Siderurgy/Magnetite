@@ -11,6 +11,7 @@ import Magnetite.Rv32i.Encode
 import Magnetite.Rv32i.Semantics
 import Magnetite.Rv32i.CompilerSpec
 import Magnetite.Rv32i.V2ValidatorSpec
+import Magnetite.Rv32i.V2BootImageSpec
 import Magnetite.Extracted.MagnetiteCore
 import Magnetite.Extracted.MagnetiteV2Core
 import Magnetite.Proofs.Leb128
@@ -32,4 +33,7 @@ import Magnetite.Proofs.V2IrOptRefinement
 import Magnetite.Proofs.Rv32iV2IsaSymRefinement
 import Magnetite.Proofs.Rv32iV2ValRefinement
 import Magnetite.Proofs.Rv32iV2EndToEnd
+import Magnetite.Proofs.Rv32iV2BootImage
+import Magnetite.Proofs.Rv32iV2BootRefinement
+import Magnetite.Proofs.Rv32iV2BootEndToEnd
 import Magnetite.Proofs.AxiomAudit

@@ -36,7 +36,11 @@ trap 'rm -rf "$TMP_DIR"' EXIT
     --out-elf "$TMP_DIR/gcd_plus_one.rv32i.v2.elf" \
     --out-manifest "$TMP_DIR/gcd_plus_one.rv32i.v2.manifest.json" \
     --emit-cert "$TMP_DIR/SampleRv32iV2Cert.lean" \
-    --cert-ns Magnetite.Certificates.SampleRv32iV2Cert
+    --cert-ns Magnetite.Certificates.SampleRv32iV2Cert \
+    --out-boot-img "$TMP_DIR/gcd_plus_one.rv32i.v2.boot.bin" \
+    --out-boot-manifest "$TMP_DIR/gcd_plus_one.rv32i.v2.boot.manifest.json" \
+    --emit-boot-cert "$TMP_DIR/SampleRv32iV2BootCert.lean" \
+    --boot-cert-ns Magnetite.Certificates.SampleRv32iV2BootCert
   cargo run --quiet -p magnetite-cli -- compile-rv32i-v2 u64_mem_mix \
     --out-bin "$TMP_DIR/u64_mem_mix.rv32i.v2.bin" \
     --out-elf "$TMP_DIR/u64_mem_mix.rv32i.v2.elf" \
@@ -77,6 +81,9 @@ check_committed "$TMP_DIR/gcd_plus_one.rv32i.v2.bin" "artifacts/gcd_plus_one.rv3
 check_committed "$TMP_DIR/gcd_plus_one.rv32i.v2.elf" "artifacts/gcd_plus_one.rv32i.v2.elf"
 check_committed "$TMP_DIR/gcd_plus_one.rv32i.v2.manifest.json" "artifacts/gcd_plus_one.rv32i.v2.manifest.json"
 check_committed "$TMP_DIR/SampleRv32iV2Cert.lean" "lean/Magnetite/Certificates/SampleRv32iV2Cert.lean"
+check_committed "$TMP_DIR/gcd_plus_one.rv32i.v2.boot.bin" "artifacts/gcd_plus_one.rv32i.v2.boot.bin"
+check_committed "$TMP_DIR/gcd_plus_one.rv32i.v2.boot.manifest.json" "artifacts/gcd_plus_one.rv32i.v2.boot.manifest.json"
+check_committed "$TMP_DIR/SampleRv32iV2BootCert.lean" "lean/Magnetite/Certificates/SampleRv32iV2BootCert.lean"
 check_committed "$TMP_DIR/u64_mem_mix.rv32i.v2.bin" "artifacts/u64_mem_mix.rv32i.v2.bin"
 check_committed "$TMP_DIR/u64_mem_mix.rv32i.v2.elf" "artifacts/u64_mem_mix.rv32i.v2.elf"
 check_committed "$TMP_DIR/u64_mem_mix.rv32i.v2.manifest.json" "artifacts/u64_mem_mix.rv32i.v2.manifest.json"

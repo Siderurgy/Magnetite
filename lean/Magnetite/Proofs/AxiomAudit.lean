@@ -2,6 +2,7 @@ import Lean
 import Magnetite.Proofs.EndToEnd
 import Magnetite.Proofs.Rv32iEndToEnd
 import Magnetite.Proofs.Rv32iV2EndToEnd
+import Magnetite.Proofs.Rv32iV2BootEndToEnd
 
 /-!
 # Programmatic Axiom Audit
@@ -84,7 +85,12 @@ private def auditedTheorems : List Name :=
     ``Magnetite.Proofs.Rv32iV2EndToEnd.rust_v2_pipeline_bytes_correct_of_acyclic,
     ``Magnetite.Proofs.Rv32iV2EndToEnd.rust_v2_pipeline_bytes_correct_of_rust_eval,
     ``Magnetite.Proofs.Rv32iV2EndToEnd.v2_concrete_artifact_correct,
-    ``Magnetite.Proofs.Rv32iV2EndToEnd.v2_concrete_recursive_artifact_correct ]
+    ``Magnetite.Proofs.Rv32iV2EndToEnd.v2_concrete_recursive_artifact_correct,
+    ``Magnetite.Proofs.Rv32iV2BootImage.buildRv32iV2BootImage_sound,
+    ``Magnetite.Proofs.Rv32iV2BootRefinement.build_rv32i_v2_boot_image_refines,
+    ``Magnetite.Proofs.Rv32iV2BootEndToEnd.rust_v2_boot_image_correct,
+    ``Magnetite.Proofs.Rv32iV2BootEndToEnd.rust_v2_boot_image_correct_of_rust_eval,
+    ``Magnetite.Proofs.Rv32iV2BootEndToEnd.v2_concrete_boot_image_correct ]
 
 #eval assertStandardAxioms auditedTheorems
 

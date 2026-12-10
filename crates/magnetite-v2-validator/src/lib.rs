@@ -4,12 +4,17 @@
 extern crate alloc;
 
 pub mod ir_opt;
+pub mod rv32i_image;
 pub mod rv32i_isa;
 pub mod rv32i_val;
 
 use magnetite_ir_v2::ModuleV2;
 
 pub use ir_opt::validate_ir_opt;
+pub use rv32i_image::{
+    build_rv32i_v2_boot_image, emit_boot_stub_bytes, func_entry_arg_words, static_peak_stack_v2,
+    BootImage, BootImageConfig,
+};
 pub use rv32i_isa::{
     decode_code_bytes, decode_instr_word, encode_instr, is_callee_saved_reg, is_caller_saved_reg,
     sext12, sext13, sext21, Rv32iInstr, REG_A0, REG_A1, REG_A2, REG_A3, REG_A4, REG_A5, REG_A6,

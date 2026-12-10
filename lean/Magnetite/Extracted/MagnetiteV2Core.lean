@@ -10898,7 +10898,7 @@ def magnetite_v2_validator.rv32i_val.validate_rv32i_v2
   else ok false
 
 /-- [magnetite_v2_validator::validate_v2_pipeline]:
-    Source: 'crates/magnetite-v2-validator/src/lib.rs', lines 30:0-37:1
+    Source: 'crates/magnetite-v2-validator/src/lib.rs', lines 35:0-42:1
     Visibility: public -/
 def magnetite_v2_validator.validate_v2_pipeline
   (orig : ModuleV2) (opt : ModuleV2)
@@ -10910,5 +10910,530 @@ def magnetite_v2_validator.validate_v2_pipeline
   if b
   then magnetite_v2_validator.rv32i_val.validate_rv32i_v2 opt plan code_bytes
   else ok false
+
+/-- [magnetite_v2_validator::rv32i_image::BootImageConfig]
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 14:0-26:1
+    Visibility: public -/
+structure magnetite_v2_validator.rv32i_image.BootImageConfig where
+  image_base : Std.U32
+  stack_top : Std.U32
+  stack_budget : Std.U32
+  mem_base : Std.U32
+  args_base : Std.U32
+
+/-- [magnetite_v2_validator::rv32i_image::BootImage]
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 30:0-41:1
+    Visibility: public -/
+structure magnetite_v2_validator.rv32i_image.BootImage where
+  image_bytes : alloc.vec.Vec Std.U8
+  stub_bytes_len : Std.U32
+  halt_offset : Std.U32
+  static_peak_stack : Std.U32
+  arg_words : Std.U32
+
+/-- [magnetite_v2_validator::rv32i_image::count_arg_words_at]:
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 43:0-64:1 -/
+def magnetite_v2_validator.rv32i_image.count_arg_words_at
+  (value_types : Slice IntTy) (params : Slice Std.U32) (i : Std.Usize) :
+  Result (Option Std.U32)
+  := do
+  let i1 := Slice.len params
+  if i >= i1
+  then ok (some 0#u32)
+  else
+    let i2 ← Slice.index_usize params i
+    let p ← lift (UScalar.cast .Usize i2)
+    let i3 := Slice.len value_types
+    if p >= i3
+    then ok none
+    else
+      let it ← Slice.index_usize value_types p
+      let b ← IntTy.is_64 it
+      let w ← if b
+                then ok 2#u32
+                else ok 1#u32
+      let i4 ← i + 1#usize
+      let o ←
+        magnetite_v2_validator.rv32i_image.count_arg_words_at value_types
+          params i4
+      match o with
+      | none => ok none
+      | some rest =>
+        if rest > 8#u32
+        then ok none
+        else let i5 ← w + rest
+             ok (some i5)
+partial_fixpoint
+
+/-- [magnetite_v2_validator::rv32i_image::func_entry_arg_words]:
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 67:0-78:1
+    Visibility: public -/
+def magnetite_v2_validator.rv32i_image.func_entry_arg_words
+  (orig : ModuleV2) (fi : Std.Usize) : Result (Option Std.U32) := do
+  let i := alloc.vec.Vec.len orig.functions
+  if fi >= i
+  then ok none
+  else
+    let f ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice FunctionV2)
+        orig.functions fi
+    let b ← alloc.vec.Vec.is_empty f.blocks
+    if b
+    then ok none
+    else
+      let s := alloc.vec.Vec.deref f.value_types
+      let bv ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice BlockV2)
+          f.blocks 0#usize
+      let s1 := alloc.vec.Vec.deref bv.params
+      magnetite_v2_validator.rv32i_image.count_arg_words_at s s1 0#usize
+
+/-- [magnetite_v2_validator::rv32i_image::max_u32]:
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 80:0-86:1 -/
+def magnetite_v2_validator.rv32i_image.max_u32
+  (a : Std.U32) (b : Std.U32) : Result Std.U32 := do
+  if a >= b
+  then ok a
+  else ok b
+
+mutual
+
+/-- [magnetite_v2_validator::rv32i_image::static_peak_instrs_at]:
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 88:0-111:1 -/
+def magnetite_v2_validator.rv32i_image.static_peak_instrs_at
+  (orig : ModuleV2) (plan : magnetite_v2_validator.rv32i_val.Rv32iPlan)
+  (limit : Std.Usize) (instrs : Slice InstrV2) (i : Std.Usize) :
+  Result (Option Std.U32)
+  := do
+  let i1 := Slice.len instrs
+  if i >= i1
+  then ok (some 0#u32)
+  else
+    let i2 ← i + 1#usize
+    let o ←
+      magnetite_v2_validator.rv32i_image.static_peak_instrs_at orig plan limit
+        instrs i2
+    match o with
+    | none => ok none
+    | some rest_max =>
+      let iv ← Slice.index_usize instrs i
+      match iv with
+      | InstrV2.Const _ _ _ => ok o
+      | InstrV2.Copy _ _ => ok o
+      | InstrV2.Binary _ _ _ _ _ => ok o
+      | InstrV2.Cast _ _ _ _ _ => ok o
+      | InstrV2.Load _ _ _ _ _ => ok o
+      | InstrV2.Store _ _ _ => ok o
+      | InstrV2.Call _ callee _ =>
+        let i3 ← lift (UScalar.cast .Usize callee)
+        let o1 ←
+          magnetite_v2_validator.rv32i_image.static_peak_stack_aux orig plan
+            limit i3
+        match o1 with
+        | none => ok none
+        | some c_peak =>
+          let i4 ← magnetite_v2_validator.rv32i_image.max_u32 c_peak rest_max
+          ok (some i4)
+partial_fixpoint
+
+/-- [magnetite_v2_validator::rv32i_image::static_peak_blocks_at]:
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 113:0-131:1 -/
+def magnetite_v2_validator.rv32i_image.static_peak_blocks_at
+  (orig : ModuleV2) (plan : magnetite_v2_validator.rv32i_val.Rv32iPlan)
+  (limit : Std.Usize) (blocks : Slice BlockV2) (bi : Std.Usize) :
+  Result (Option Std.U32)
+  := do
+  let i := Slice.len blocks
+  if bi >= i
+  then ok (some 0#u32)
+  else
+    let bv ← Slice.index_usize blocks bi
+    let s := alloc.vec.Vec.deref bv.instrs
+    let o ←
+      magnetite_v2_validator.rv32i_image.static_peak_instrs_at orig plan limit
+        s 0#usize
+    match o with
+    | none => ok none
+    | some b_max =>
+      let i1 ← bi + 1#usize
+      let o1 ←
+        magnetite_v2_validator.rv32i_image.static_peak_blocks_at orig plan
+          limit blocks i1
+      match o1 with
+      | none => ok none
+      | some rest_max =>
+        let i2 ← magnetite_v2_validator.rv32i_image.max_u32 b_max rest_max
+        ok (some i2)
+partial_fixpoint
+
+/-- [magnetite_v2_validator::rv32i_image::static_peak_stack_aux]:
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 133:0-157:1 -/
+def magnetite_v2_validator.rv32i_image.static_peak_stack_aux
+  (orig : ModuleV2) (plan : magnetite_v2_validator.rv32i_val.Rv32iPlan)
+  (limit : Std.Usize) (fi : Std.Usize) :
+  Result (Option Std.U32)
+  := do
+  if limit = 0#usize
+  then ok none
+  else
+    let i := alloc.vec.Vec.len orig.functions
+    if fi >= i
+    then ok none
+    else
+      let i1 := alloc.vec.Vec.len plan.funcs
+      if fi >= i1
+      then ok none
+      else
+        let f ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+            FunctionV2) orig.functions fi
+        let rifp ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+            magnetite_v2_validator.rv32i_val.Rv32iFuncPlan) plan.funcs fi
+        let i2 ← limit - 1#usize
+        let s := alloc.vec.Vec.deref f.blocks
+        let o ←
+          magnetite_v2_validator.rv32i_image.static_peak_blocks_at orig plan i2
+            s 0#usize
+        match o with
+        | none => ok none
+        | some sub =>
+          let i3 ← core.num.U32.MAX - rifp.frame_bytes
+          if sub > i3
+          then ok none
+          else let i4 ← rifp.frame_bytes + sub
+               ok (some i4)
+partial_fixpoint
+
+end
+
+/-- [magnetite_v2_validator::rv32i_image::static_peak_stack_v2]:
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 161:0-163:1
+    Visibility: public -/
+def magnetite_v2_validator.rv32i_image.static_peak_stack_v2
+  (orig : ModuleV2) (plan : magnetite_v2_validator.rv32i_val.Rv32iPlan)
+  (fi : Std.Usize) :
+  Result (Option Std.U32)
+  := do
+  let i := alloc.vec.Vec.len orig.functions
+  magnetite_v2_validator.rv32i_image.static_peak_stack_aux orig plan i fi
+
+/-- [magnetite_v2_validator::rv32i_image::regions_disjoint]:
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 165:0-167:1 -/
+def magnetite_v2_validator.rv32i_image.regions_disjoint
+  (lo1 : Std.U64) (hi1 : Std.U64) (lo2 : Std.U64) (hi2 : Std.U64) :
+  Result Bool
+  := do
+  if lo1 = hi1
+  then ok true
+  else
+    if lo2 = hi2
+    then ok true
+    else if hi1 <= lo2
+         then ok true
+         else ok (hi2 <= lo1)
+
+/-- [magnetite_v2_validator::rv32i_image::emit_word_le]:
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 169:0-174:1 -/
+def magnetite_v2_validator.rv32i_image.emit_word_le
+  (out : alloc.vec.Vec Std.U8) (w : Std.U32) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  let i ← lift (w &&& 255#u32)
+  let i1 ← lift (UScalar.cast .U8 i)
+  let out1 ← alloc.vec.Vec.push out i1
+  let i2 ← w >>> 8#i32
+  let i3 ← lift (i2 &&& 255#u32)
+  let i4 ← lift (UScalar.cast .U8 i3)
+  let out2 ← alloc.vec.Vec.push out1 i4
+  let i5 ← w >>> 16#i32
+  let i6 ← lift (i5 &&& 255#u32)
+  let i7 ← lift (UScalar.cast .U8 i6)
+  let out3 ← alloc.vec.Vec.push out2 i7
+  let i8 ← w >>> 24#i32
+  let i9 ← lift (i8 &&& 255#u32)
+  let i10 ← lift (UScalar.cast .U8 i9)
+  alloc.vec.Vec.push out3 i10
+
+/-- [magnetite_v2_validator::rv32i_image::emit_instr_bytes]:
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 176:0-179:1 -/
+def magnetite_v2_validator.rv32i_image.emit_instr_bytes
+  (out : alloc.vec.Vec Std.U8)
+  (ins : magnetite_v2_validator.rv32i_isa.Rv32iInstr) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  let w ← magnetite_v2_validator.rv32i_isa.encode_instr ins
+  magnetite_v2_validator.rv32i_image.emit_word_le out w
+
+/-- [magnetite_v2_validator::rv32i_image::emit_const32]:
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 181:0-193:1 -/
+def magnetite_v2_validator.rv32i_image.emit_const32
+  (out : alloc.vec.Vec Std.U8) (rd : Std.U8) (val : Std.U32) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  let lo12 ← lift (val &&& 4095#u32)
+  let i ← lift (core.num.U32.wrapping_add val 2048#u32)
+  let hi20 ← lift (i &&& 4294963200#u32)
+  let out1 ←
+    magnetite_v2_validator.rv32i_image.emit_instr_bytes out
+      (magnetite_v2_validator.rv32i_isa.Rv32iInstr.Lui rd hi20)
+  magnetite_v2_validator.rv32i_image.emit_instr_bytes out1
+    (magnetite_v2_validator.rv32i_isa.Rv32iInstr.Addi rd rd lo12)
+
+/-- [magnetite_v2_validator::rv32i_image::emit_load_args_at]:
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 195:0-207:1 -/
+def magnetite_v2_validator.rv32i_image.emit_load_args_at
+  (out : alloc.vec.Vec Std.U8) (start_reg : Std.U8) (k : Std.U32)
+  (arg_words : Std.U32) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  if k < arg_words
+  then
+    let i ← lift (UScalar.cast .U8 k)
+    let i1 ← start_reg + i
+    let i2 ← k * 4#u32
+    let out1 ←
+      magnetite_v2_validator.rv32i_image.emit_instr_bytes out
+        (magnetite_v2_validator.rv32i_isa.Rv32iInstr.Lw i1
+        magnetite_v2_validator.rv32i_isa.REG_T0 i2)
+    let i3 ← k + 1#u32
+    magnetite_v2_validator.rv32i_image.emit_load_args_at out1 start_reg i3
+      arg_words
+  else ok out
+partial_fixpoint
+
+/-- [magnetite_v2_validator::rv32i_image::append_bytes_at]:
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 209:0-214:1 -/
+def magnetite_v2_validator.rv32i_image.append_bytes_at
+  (out : alloc.vec.Vec Std.U8) (src : Slice Std.U8) (i : Std.Usize) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  let i1 := Slice.len src
+  if i < i1
+  then
+    let i2 ← Slice.index_usize src i
+    let out1 ← alloc.vec.Vec.push out i2
+    let i3 ← i + 1#usize
+    magnetite_v2_validator.rv32i_image.append_bytes_at out1 src i3
+  else ok out
+partial_fixpoint
+
+/-- [magnetite_v2_validator::rv32i_image::boot_setup_instr_count]:
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 216:0-220:1 -/
+def magnetite_v2_validator.rv32i_image.boot_setup_instr_count
+  (has_mem : Bool) (arg_words : Std.U32) : Result Std.U32 := do
+  let arg_instrs ← if arg_words > 0#u32
+                     then 2#u32 + arg_words
+                     else ok 0#u32
+  let mem_instrs ← if has_mem
+                     then ok 2#u32
+                     else ok 0#u32
+  let i ← 2#u32 + arg_instrs
+  i + mem_instrs
+
+/-- [magnetite_v2_validator::rv32i_image::emit_boot_stub_bytes]:
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 228:0-260:1
+    Visibility: public -/
+def magnetite_v2_validator.rv32i_image.emit_boot_stub_bytes
+  (cfg : magnetite_v2_validator.rv32i_image.BootImageConfig)
+  (entry_idx : Std.U32) (has_mem : Bool) (arg_words : Std.U32) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  let out ←
+    magnetite_v2_validator.rv32i_image.emit_const32 (alloc.vec.Vec.new Std.U8)
+      magnetite_v2_validator.rv32i_isa.REG_SP cfg.stack_top
+  let out1 ←
+    if arg_words > 0#u32
+    then
+      do
+      let out2 ←
+        magnetite_v2_validator.rv32i_image.emit_const32 out
+          magnetite_v2_validator.rv32i_isa.REG_T0 cfg.args_base
+      let start_reg ←
+        if has_mem
+        then ok magnetite_v2_validator.rv32i_isa.REG_A1
+        else ok magnetite_v2_validator.rv32i_isa.REG_A0
+      magnetite_v2_validator.rv32i_image.emit_load_args_at out2 start_reg 0#u32
+        arg_words
+    else ok out
+  let out2 ←
+    if has_mem
+    then
+      magnetite_v2_validator.rv32i_image.emit_const32 out1
+        magnetite_v2_validator.rv32i_isa.REG_A0 cfg.mem_base
+    else ok out1
+  let i ← 2#u32 + entry_idx
+  let rel_bytes ← i * 4#u32
+  let out3 ←
+    magnetite_v2_validator.rv32i_image.emit_instr_bytes out2
+      (magnetite_v2_validator.rv32i_isa.Rv32iInstr.Jal
+      magnetite_v2_validator.rv32i_isa.REG_RA rel_bytes)
+  magnetite_v2_validator.rv32i_image.emit_instr_bytes out3
+    (magnetite_v2_validator.rv32i_isa.Rv32iInstr.Jal
+    magnetite_v2_validator.rv32i_isa.REG_ZERO 0#u32)
+
+/-- [magnetite_v2_validator::rv32i_image::build_rv32i_v2_boot_image]:
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 268:0-350:1
+    Visibility: public -/
+def magnetite_v2_validator.rv32i_image.build_rv32i_v2_boot_image
+  (orig : ModuleV2) (opt : ModuleV2)
+  (plan : magnetite_v2_validator.rv32i_val.Rv32iPlan)
+  (code_bytes : Slice Std.U8)
+  (cfg : magnetite_v2_validator.rv32i_image.BootImageConfig) :
+  Result (Option magnetite_v2_validator.rv32i_image.BootImage)
+  := do
+  let b ←
+    magnetite_v2_validator.validate_v2_pipeline orig opt plan code_bytes
+  if b
+  then
+    let fi ← lift (UScalar.cast .Usize orig.entry_func)
+    let i := alloc.vec.Vec.len orig.functions
+    if fi >= i
+    then ok none
+    else
+      let i1 := alloc.vec.Vec.len plan.funcs
+      if fi >= i1
+      then ok none
+      else
+        let rifp ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+            magnetite_v2_validator.rv32i_val.Rv32iFuncPlan) plan.funcs fi
+        let i2 ← lift (UScalar.cast .U64 rifp.entry_idx)
+        let i3 ← i2 * 4#u64
+        let i4 := Slice.len code_bytes
+        let i5 ← lift (UScalar.cast .U64 i4)
+        if i3 >= i5
+        then ok none
+        else
+          let o ←
+            magnetite_v2_validator.rv32i_image.func_entry_arg_words orig fi
+          match o with
+          | none => ok none
+          | some w =>
+            let max_arg_words ←
+              if orig.mem_size > 0#u32
+              then ok 7#u32
+              else ok 8#u32
+            if w > max_arg_words
+            then ok none
+            else
+              let o1 ←
+                magnetite_v2_validator.rv32i_image.static_peak_stack_v2 orig
+                  plan fi
+              match o1 with
+              | none => ok none
+              | some p =>
+                if p > cfg.stack_budget
+                then ok none
+                else
+                  let i6 ← cfg.image_base % 4#u32
+                  if i6 != 0#u32
+                  then ok none
+                  else
+                    let i7 ← cfg.stack_top % 16#u32
+                    if i7 != 0#u32
+                    then ok none
+                    else
+                      let i8 ← cfg.mem_base % 4#u32
+                      if i8 != 0#u32
+                      then ok none
+                      else
+                        let i9 ← cfg.args_base % 4#u32
+                        if i9 != 0#u32
+                        then ok none
+                        else
+                          if cfg.stack_budget > cfg.stack_top
+                          then ok none
+                          else
+                            let setup_instrs ←
+                              magnetite_v2_validator.rv32i_image.boot_setup_instr_count
+                                (orig.mem_size > 0#u32) w
+                            let i10 ← setup_instrs + 1#u32
+                            let halt_offset ← i10 * 4#u32
+                            let i11 ← setup_instrs + 2#u32
+                            let stub_bytes_len ← i11 * 4#u32
+                            let img_lo ←
+                              lift (UScalar.cast .U64 cfg.image_base)
+                            let i12 ← lift (UScalar.cast .U64 stub_bytes_len)
+                            let i13 ← img_lo + i12
+                            let i14 := Slice.len code_bytes
+                            let i15 ← lift (UScalar.cast .U64 i14)
+                            let img_hi ← i13 + i15
+                            let stk_hi ←
+                              lift (UScalar.cast .U64 cfg.stack_top)
+                            let i16 ←
+                              lift (UScalar.cast .U64 cfg.stack_budget)
+                            let stk_lo ← stk_hi - i16
+                            let mem_lo ←
+                              lift (UScalar.cast .U64 cfg.mem_base)
+                            let i17 ← lift (UScalar.cast .U64 orig.mem_size)
+                            let mem_hi ← mem_lo + i17
+                            let arg_lo ←
+                              lift (UScalar.cast .U64 cfg.args_base)
+                            let i18 ← lift (UScalar.cast .U64 w)
+                            let i19 ← i18 * 4#u64
+                            let arg_hi ← arg_lo + i19
+                            if img_hi > 4294967296#u64
+                            then ok none
+                            else
+                              if mem_hi > 4294967296#u64
+                              then ok none
+                              else
+                                if arg_hi > 4294967296#u64
+                                then ok none
+                                else
+                                  let b1 ←
+                                    magnetite_v2_validator.rv32i_image.regions_disjoint
+                                      img_lo img_hi stk_lo stk_hi
+                                  if b1
+                                  then
+                                    let b2 ←
+                                      magnetite_v2_validator.rv32i_image.regions_disjoint
+                                        img_lo img_hi mem_lo mem_hi
+                                    if b2
+                                    then
+                                      let b3 ←
+                                        magnetite_v2_validator.rv32i_image.regions_disjoint
+                                          mem_lo mem_hi stk_lo stk_hi
+                                      if b3
+                                      then
+                                        let b4 ←
+                                          magnetite_v2_validator.rv32i_image.regions_disjoint
+                                            arg_lo arg_hi img_lo img_hi
+                                        if b4
+                                        then
+                                          let b5 ←
+                                            magnetite_v2_validator.rv32i_image.regions_disjoint
+                                              arg_lo arg_hi stk_lo stk_hi
+                                          if b5
+                                          then
+                                            let b6 ←
+                                              magnetite_v2_validator.rv32i_image.regions_disjoint
+                                                arg_lo arg_hi mem_lo mem_hi
+                                            if b6
+                                            then
+                                              let image_bytes ←
+                                                magnetite_v2_validator.rv32i_image.emit_boot_stub_bytes
+                                                  cfg rifp.entry_idx
+                                                  (orig.mem_size > 0#u32) w
+                                              let image_bytes1 ←
+                                                magnetite_v2_validator.rv32i_image.append_bytes_at
+                                                  image_bytes code_bytes
+                                                  0#usize
+                                              ok (some
+                                                {
+                                                  image_bytes := image_bytes1,
+                                                  stub_bytes_len,
+                                                  halt_offset,
+                                                  static_peak_stack := p,
+                                                  arg_words := w
+                                                })
+                                            else ok none
+                                          else ok none
+                                        else ok none
+                                      else ok none
+                                    else ok none
+                                  else ok none
+  else ok none
 
 end magnetite_ir_v2

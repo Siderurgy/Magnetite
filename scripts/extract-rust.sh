@@ -118,6 +118,7 @@ V2_ROOTS=(
   magnetite_v2_validator::ir_opt::validate_ir_opt
   magnetite_v2_validator::rv32i_val::validate_rv32i_v2
   magnetite_v2_validator::validate_v2_pipeline
+  magnetite_v2_validator::rv32i_image::build_rv32i_v2_boot_image
 )
 V2_START_FROM=()
 for root in "${V2_ROOTS[@]}"; do

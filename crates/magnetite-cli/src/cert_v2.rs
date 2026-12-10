@@ -7,9 +7,26 @@ use magnetite_ir_v2::{
     BinOpV2, BlockV2, CastOp, FunctionV2, InstrV2, IntTy, MemWidth, ModuleV2, TermV2,
 };
 use magnetite_v2_opt::VerifiedRv32iV2Artifact;
-use magnetite_v2_validator::{Rv32iBlockPlan, Rv32iFuncPlan, Rv32iPlan, ValLoc};
+use magnetite_v2_validator::{
+    BootImage, BootImageConfig, Rv32iBlockPlan, Rv32iFuncPlan, Rv32iPlan, ValLoc,
+};
 
 use crate::sha256::sha256_hex;
+
+/// Default Sail-compatible memory-map configuration for standalone bootable RV32I flat images.
+///
+/// Layout in the standard RV32I RAM region starting at `0x8000_0000`:
+/// - Flat image (`startup_stub ++ verified_text`): `[0x8000_0000, 0x8000_0000 + image_len)`
+/// - Bounded call stack (`4 KiB`): `[0x8000_7000, 0x8000_8000)` (`sp = 0x8000_8000`)
+/// - Entry arguments block (`<= 32 B`): `[0x8000_9000, 0x8000_9000 + 4 * arg_words)`
+/// - Linear memory (when `mem_size > 0`): `[0x8000_A000, 0x8000_A000 + mem_size)`
+pub const DEFAULT_BOOT_IMAGE_CONFIG: BootImageConfig = BootImageConfig {
+    image_base: 0x8000_0000,
+    stack_top: 0x8000_8000,
+    stack_budget: 0x1000,
+    mem_base: 0x8000_A000,
+    args_base: 0x8000_9000,
+};
 
 fn encode_int_ty(ty: IntTy) -> u8 {
     match ty {
@@ -790,6 +807,249 @@ pub fn render_rv32i_v2_lean_certificate(
     let _ = writeln!(
         out,
         "#eval Magnetite.Proofs.AxiomAudit.assertStandardAxioms [``cert_artifact_verified]"
+    );
+    let _ = writeln!(out);
+    let _ = writeln!(out, "end {namespace}");
+    out
+}
+
+/// Deterministic JSON manifest for a standalone bootable RV32I flat image
+/// (`startup_stub ++ verified_text`) emitted by the verified builder `build_rv32i_v2_boot_image`.
+pub fn render_rv32i_v2_boot_manifest_json(
+    artifact_name: &str,
+    orig: &ModuleV2,
+    art: &VerifiedRv32iV2Artifact,
+    cfg: BootImageConfig,
+    boot_img: &BootImage,
+) -> String {
+    let orig_sha256 = sha256_hex(&encode_canonical_ir_v2(orig));
+    let opt_sha256 = sha256_hex(&encode_canonical_ir_v2(&art.opt_module));
+    let code_sha256 = sha256_hex(&art.code_bytes);
+    let image_sha256 = sha256_hex(&boot_img.image_bytes);
+    let entry_func = orig.entry_func as usize;
+    let entry_name = orig
+        .functions
+        .get(entry_func)
+        .and_then(|f| core::str::from_utf8(&f.name).ok())
+        .unwrap_or("");
+    let code_base = cfg.image_base.wrapping_add(boot_img.stub_bytes_len);
+    let halt_pc = cfg.image_base.wrapping_add(boot_img.halt_offset);
+    let stack_lo = cfg.stack_top.wrapping_sub(cfg.stack_budget);
+
+    let lines = vec![
+        "{".to_string(),
+        "  \"schema\": \"magnetite-rv32i-v2-boot-image-manifest-v1\",".to_string(),
+        format!("  \"artifact_name\": \"{}\",", json_escape(artifact_name)),
+        format!("  \"entry_func\": {},", orig.entry_func),
+        format!("  \"entry_name\": \"{}\",", json_escape(entry_name)),
+        format!("  \"mini_ir_version\": {},", orig.version),
+        format!("  \"mem_size\": {},", orig.mem_size),
+        "  \"isa_spec_revision\": \"RISC-V Unprivileged ISA Specification v20191213 (RV32I Base Integer ISA, ILP32 ABI)\",".to_string(),
+        "  \"verification_mode\": \"bootable-flat-image (build_rv32i_v2_boot_image = startup_stub ++ Gate 1/Gate 2 verified .text)\",".to_string(),
+        "  \"entry_args_abi\": \"fixed-memory-args-block (little-endian 32-bit flattened ILP32 words at args_base)\",".to_string(),
+        "  \"halt_convention\": \"jal x0, 0 (0x0000006F) at halt_pc = image_base + halt_offset\",".to_string(),
+        "  \"layout\": {".to_string(),
+        format!("    \"image_base\": \"0x{:08x}\",", cfg.image_base),
+        format!("    \"code_base\": \"0x{:08x}\",", code_base),
+        format!("    \"halt_pc\": \"0x{:08x}\",", halt_pc),
+        format!("    \"halt_offset\": {},", boot_img.halt_offset),
+        format!("    \"stub_byte_len\": {},", boot_img.stub_bytes_len),
+        format!("    \"code_byte_len\": {},", art.code_bytes.len()),
+        format!("    \"image_byte_len\": {},", boot_img.image_bytes.len()),
+        format!("    \"stack_top\": \"0x{:08x}\",", cfg.stack_top),
+        format!("    \"stack_lo\": \"0x{:08x}\",", stack_lo),
+        format!("    \"stack_budget\": {},", cfg.stack_budget),
+        format!("    \"args_base\": \"0x{:08x}\",", cfg.args_base),
+        format!("    \"arg_words\": {},", boot_img.arg_words),
+        format!("    \"mem_base\": \"0x{:08x}\",", cfg.mem_base),
+        format!("    \"mem_size\": {}", orig.mem_size),
+        "  },".to_string(),
+        format!("  \"input_ir_sha256\": \"{orig_sha256}\","),
+        format!("  \"opt_ir_sha256\": \"{opt_sha256}\","),
+        format!("  \"code_sha256\": \"{code_sha256}\","),
+        format!("  \"boot_image_sha256\": \"{image_sha256}\","),
+        "  \"stack_bound\": \"static (discharged inside verified config check)\",".to_string(),
+        format!("  \"static_peak_stack_bytes\": {},", boot_img.static_peak_stack),
+        "  \"post_processing\": \"none (flat image = startup_stub ++ verified .text verbatim; no linker or relocations)\"".to_string(),
+        "}".to_string(),
+    ];
+
+    let mut out = lines.join("\n");
+    out.push('\n');
+    out
+}
+
+fn fmt_byte_lines(bytes: &[u8]) -> String {
+    let mut s = String::new();
+    for (i, b) in bytes.iter().enumerate() {
+        if i > 0 {
+            s.push(',');
+        }
+        s.push_str(if i % 12 == 0 { "\n  " } else { " " });
+        let _ = write!(&mut s, "0x{b:02X}");
+    }
+    s
+}
+
+/// Emit a standalone Lean 4 per-output proof certificate for a bootable RV32I flat image.
+///
+/// Instantiates `v2_concrete_boot_image_correct` purely via Lean kernel reduction (`rfl`) on
+/// `buildRv32iV2BootImage`, yielding `Rv32iV2BootImageCorrect` directly from reset
+/// (`st0.pc = certBootConfig.imageBase`, arbitrary reset registers) to `haltPc`.
+pub fn render_rv32i_v2_boot_lean_certificate(
+    namespace: &str,
+    orig: &ModuleV2,
+    art: &VerifiedRv32iV2Artifact,
+    cfg: BootImageConfig,
+    boot_img: &BootImage,
+) -> String {
+    let orig_sha256 = sha256_hex(&encode_canonical_ir_v2(orig));
+    let opt_sha256 = sha256_hex(&encode_canonical_ir_v2(&art.opt_module));
+    let code_sha256 = sha256_hex(&art.code_bytes);
+    let image_sha256 = sha256_hex(&boot_img.image_bytes);
+    let halt_pc = cfg.image_base.wrapping_add(boot_img.halt_offset);
+
+    let code_list = fmt_byte_lines(&art.code_bytes);
+    let image_list = fmt_byte_lines(&boot_img.image_bytes);
+
+    let mut out = String::new();
+    let _ = writeln!(out, "import Magnetite.Proofs.AxiomAudit");
+    let _ = writeln!(out);
+    let _ = writeln!(out, "/-!");
+    let _ = writeln!(
+        out,
+        "# Per-Output MiniIR v2 Bootable RV32I Flat Image Proof Certificate"
+    );
+    let _ = writeln!(out);
+    let _ = writeln!(
+        out,
+        "Generated by `magnetite-cli compile-rv32i-v2` and bound to:"
+    );
+    let _ = writeln!(
+        out,
+        "- Input MiniIR v{} canonical SHA-256: `{orig_sha256}`",
+        orig.version
+    );
+    let _ = writeln!(out, "- Gate 1 optimized IR SHA-256:        `{opt_sha256}`");
+    let _ = writeln!(out, "- Verified RV32I `.text` SHA-256:     `{code_sha256}`");
+    let _ = writeln!(out, "- Bootable flat image SHA-256:        `{image_sha256}`");
+    let _ = writeln!(
+        out,
+        "- Flat image length / stub / `.text`: {} / {} / {} bytes",
+        boot_img.image_bytes.len(),
+        boot_img.stub_bytes_len,
+        art.code_bytes.len()
+    );
+    let _ = writeln!(
+        out,
+        "- Reset PC (`imageBase`) / `haltPc`:  `0x{:08x}` / `0x{:08x}` (offset {})",
+        cfg.image_base, halt_pc, boot_img.halt_offset
+    );
+    let _ = writeln!(
+        out,
+        "- Stack `[stackTop - budget, top)`:   `[0x{:08x}, 0x{:08x})` (static peak = {} bytes <= {} budget)",
+        cfg.stack_top.wrapping_sub(cfg.stack_budget),
+        cfg.stack_top,
+        boot_img.static_peak_stack,
+        cfg.stack_budget
+    );
+    let _ = writeln!(
+        out,
+        "- Entry args block (`argsBase`):      `0x{:08x}` ({} 32-bit words)",
+        cfg.args_base, boot_img.arg_words
+    );
+    let _ = writeln!(
+        out,
+        "- Linear memory (`memBase`):          `0x{:08x}` ({} bytes)",
+        cfg.mem_base, orig.mem_size
+    );
+    let _ = writeln!(
+        out,
+        "- Post-processing:                    none (`startup_stub ++ code_bytes` verbatim)"
+    );
+    let _ = writeln!(out);
+    let _ = writeln!(
+        out,
+        "Instantiates `v2_concrete_boot_image_correct` by pure kernel reduction (`rfl`) on"
+    );
+    let _ = writeln!(
+        out,
+        "`buildRv32iV2BootImage` (covering Gate 1, Gate 2, static peak-stack check, config"
+    );
+    let _ = writeln!(
+        out,
+        "alignment/disjointness checks, and exact startup-stub emission). Trusting `cert_v2.rs`"
+    );
+    let _ = writeln!(
+        out,
+        "to faithfully render `certOrigModule`, `certBootConfig`, and `certImageBytes`, the"
+    );
+    let _ = writeln!(
+        out,
+        "Lean 4 kernel and `lean4lean` directly verify reset-to-halt correctness on the final"
+    );
+    let _ = writeln!(
+        out,
+        "flat image bytes (hardware reset sequencing, loader, and anything before `pc = imageBase`"
+    );
+    let _ = writeln!(out, "remain outside the theorem).");
+    let _ = writeln!(out, "-/");
+    let _ = writeln!(out);
+    let _ = writeln!(out, "namespace {namespace}");
+    let _ = writeln!(out);
+    let _ = writeln!(out, "open Magnetite.MiniIRv2");
+    let _ = writeln!(out, "open Magnetite.Rv32i.V2ValidatorSpec");
+    let _ = writeln!(out, "open Magnetite.Rv32i.V2BootImageSpec");
+    let _ = writeln!(out, "open Magnetite.Proofs.Rv32iV2BootImage");
+    let _ = writeln!(out, "open Magnetite.Proofs.Rv32iV2BootEndToEnd");
+    let _ = writeln!(out);
+    render_lean_module_v2("certOrigModule", orig, &mut out);
+    let _ = writeln!(out);
+    render_lean_module_v2("certOptModule", &art.opt_module, &mut out);
+    let _ = writeln!(out);
+    render_lean_plan("certPlan", &art.plan, &mut out);
+    let _ = writeln!(out);
+    let _ = writeln!(out, "def certCodeBytes : List UInt8 := [{code_list}");
+    let _ = writeln!(out, "]");
+    let _ = writeln!(out);
+    let _ = writeln!(out, "def certBootConfig : BootImageConfig := {{");
+    let _ = writeln!(out, "  imageBase := 0x{:08X},", cfg.image_base);
+    let _ = writeln!(out, "  stackTop := 0x{:08X},", cfg.stack_top);
+    let _ = writeln!(out, "  stackBudget := 0x{:08X},", cfg.stack_budget);
+    let _ = writeln!(out, "  memBase := 0x{:08X},", cfg.mem_base);
+    let _ = writeln!(out, "  argsBase := 0x{:08X}", cfg.args_base);
+    let _ = writeln!(out, "}}");
+    let _ = writeln!(out);
+    let _ = writeln!(out, "def certImageBytes : List UInt8 := [{image_list}");
+    let _ = writeln!(out, "]");
+    let _ = writeln!(out);
+    let _ = writeln!(out, "def certHaltOffset : Nat := {}", boot_img.halt_offset);
+    let _ = writeln!(out);
+    let _ = writeln!(out, "def certBootImage : BootImage := {{");
+    let _ = writeln!(out, "  imageBytes := certImageBytes,");
+    let _ = writeln!(out, "  stubBytesLen := {},", boot_img.stub_bytes_len);
+    let _ = writeln!(out, "  haltOffset := certHaltOffset,");
+    let _ = writeln!(out, "  staticPeakStack := {},", boot_img.static_peak_stack);
+    let _ = writeln!(out, "  argWords := {}", boot_img.arg_words);
+    let _ = writeln!(out, "}}");
+    let _ = writeln!(out);
+    let _ = writeln!(out, "set_option maxRecDepth 16384 in");
+    let _ = writeln!(out, "theorem cert_boot_image_verified :");
+    let _ = writeln!(
+        out,
+        "    Rv32iV2BootImageCorrect certOrigModule certBootConfig certImageBytes certHaltOffset :="
+    );
+    let _ = writeln!(out, "  v2_concrete_boot_image_correct");
+    let _ = writeln!(
+        out,
+        "    certOrigModule certOptModule certPlan certCodeBytes"
+    );
+    let _ = writeln!(out, "    certBootConfig certBootImage");
+    let _ = writeln!(out, "    rfl");
+    let _ = writeln!(out);
+    let _ = writeln!(
+        out,
+        "#eval Magnetite.Proofs.AxiomAudit.assertStandardAxioms [``cert_boot_image_verified]"
     );
     let _ = writeln!(out);
     let _ = writeln!(out, "end {namespace}");
