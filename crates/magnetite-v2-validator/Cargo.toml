@@ -1,0 +1,11 @@
+[package]
+name = "magnetite-v2-validator"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Verified translation validators (IR optimizer + RV32I register allocation & peephole) for MiniIR v2"
+
+[dependencies]
+magnetite-ir-v2 = { path = "../magnetite-ir-v2" }

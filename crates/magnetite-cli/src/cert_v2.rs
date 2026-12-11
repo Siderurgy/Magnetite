@@ -1,0 +1,797 @@
+//! Deterministic canonical `MiniIR v2` hashing, static peak call-stack computation,
+//! JSON artifact manifest emission, and per-output Lean 4 proof certificate generation
+//! for the MiniIR v2 two-gate translation-validated RV32I pipeline.
+
+use core::fmt::Write;
+use magnetite_ir_v2::{
+    BinOpV2, BlockV2, CastOp, FunctionV2, InstrV2, IntTy, MemWidth, ModuleV2, TermV2,
+};
+use magnetite_v2_opt::VerifiedRv32iV2Artifact;
+use magnetite_v2_validator::{Rv32iBlockPlan, Rv32iFuncPlan, Rv32iPlan, ValLoc};
+
+use crate::sha256::sha256_hex;
+
+fn encode_int_ty(ty: IntTy) -> u8 {
+    match ty {
+        IntTy::U8 => 0,
+        IntTy::I8 => 1,
+        IntTy::U16 => 2,
+        IntTy::I16 => 3,
+        IntTy::U32 => 4,
+        IntTy::I32 => 5,
+        IntTy::U64 => 6,
+        IntTy::I64 => 7,
+    }
+}
+
+fn encode_binop_v2(op: BinOpV2) -> u8 {
+    match op {
+        BinOpV2::Add => 0,
+        BinOpV2::Sub => 1,
+        BinOpV2::And => 2,
+        BinOpV2::Or => 3,
+        BinOpV2::Xor => 4,
+        BinOpV2::Shl => 5,
+        BinOpV2::ShrU => 6,
+        BinOpV2::ShrS => 7,
+        BinOpV2::Eq => 8,
+        BinOpV2::Ne => 9,
+        BinOpV2::LtU => 10,
+        BinOpV2::LeU => 11,
+        BinOpV2::GtU => 12,
+        BinOpV2::GeU => 13,
+        BinOpV2::LtS => 14,
+        BinOpV2::LeS => 15,
+        BinOpV2::GtS => 16,
+        BinOpV2::GeS => 17,
+    }
+}
+
+fn encode_cast_op(op: CastOp) -> u8 {
+    match op {
+        CastOp::ZExt => 0,
+        CastOp::SExt => 1,
+        CastOp::Trunc => 2,
+        CastOp::Bitcast => 3,
+    }
+}
+
+fn encode_mem_width(w: MemWidth) -> u8 {
+    match w {
+        MemWidth::Byte => 0,
+        MemWidth::Half => 1,
+        MemWidth::Word => 2,
+        MemWidth::DWord => 3,
+    }
+}
+
+/// Canonical deterministic binary encoding of a `MiniIR v2` module for input/opt SHA-256 hashing.
+pub fn encode_canonical_ir_v2(module: &ModuleV2) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(b"MAGNETITE-MINIIR-V2");
+    out.extend_from_slice(&module.version.to_le_bytes());
+    out.extend_from_slice(&module.feature_flags.to_le_bytes());
+    out.extend_from_slice(&module.mem_size.to_le_bytes());
+    out.extend_from_slice(&module.entry_func.to_le_bytes());
+    out.extend_from_slice(&(module.functions.len() as u32).to_le_bytes());
+    for f in &module.functions {
+        encode_canonical_fn_v2(f, &mut out);
+    }
+    out
+}
+
+fn encode_canonical_fn_v2(f: &FunctionV2, out: &mut Vec<u8>) {
+    out.extend_from_slice(&(f.name.len() as u32).to_le_bytes());
+    out.extend_from_slice(&f.name);
+    out.extend_from_slice(&(f.value_types.len() as u32).to_le_bytes());
+    for &ty in &f.value_types {
+        out.push(encode_int_ty(ty));
+    }
+    out.extend_from_slice(&f.param_count.to_le_bytes());
+    out.push(encode_int_ty(f.ret_ty));
+    out.extend_from_slice(&(f.blocks.len() as u32).to_le_bytes());
+    for b in &f.blocks {
+        encode_canonical_block_v2(b, out);
+    }
+}
+
+fn encode_canonical_block_v2(b: &BlockV2, out: &mut Vec<u8>) {
+    out.extend_from_slice(&(b.params.len() as u32).to_le_bytes());
+    for &p in &b.params {
+        out.extend_from_slice(&p.to_le_bytes());
+    }
+    out.extend_from_slice(&(b.instrs.len() as u32).to_le_bytes());
+    for ins in &b.instrs {
+        match ins {
+            InstrV2::Const { dst, ty, val } => {
+                out.push(0x01);
+                out.extend_from_slice(&dst.to_le_bytes());
+                out.push(encode_int_ty(*ty));
+                out.extend_from_slice(&val.to_le_bytes());
+            }
+            InstrV2::Copy { dst, src } => {
+                out.push(0x02);
+                out.extend_from_slice(&dst.to_le_bytes());
+                out.extend_from_slice(&src.to_le_bytes());
+            }
+            InstrV2::Binary {
+                dst,
+                op,
+                op_ty,
+                lhs,
+                rhs,
+            } => {
+                out.push(0x03);
+                out.extend_from_slice(&dst.to_le_bytes());
+                out.push(encode_binop_v2(*op));
+                out.push(encode_int_ty(*op_ty));
+                out.extend_from_slice(&lhs.to_le_bytes());
+                out.extend_from_slice(&rhs.to_le_bytes());
+            }
+            InstrV2::Cast {
+                dst,
+                op,
+                src_ty,
+                dst_ty,
+                src,
+            } => {
+                out.push(0x04);
+                out.extend_from_slice(&dst.to_le_bytes());
+                out.push(encode_cast_op(*op));
+                out.push(encode_int_ty(*src_ty));
+                out.push(encode_int_ty(*dst_ty));
+                out.extend_from_slice(&src.to_le_bytes());
+            }
+            InstrV2::Load {
+                dst,
+                width,
+                signed,
+                dst_ty,
+                addr,
+            } => {
+                out.push(0x05);
+                out.extend_from_slice(&dst.to_le_bytes());
+                out.push(encode_mem_width(*width));
+                out.push(u8::from(*signed));
+                out.push(encode_int_ty(*dst_ty));
+                out.extend_from_slice(&addr.to_le_bytes());
+            }
+            InstrV2::Store { width, addr, val } => {
+                out.push(0x06);
+                out.push(encode_mem_width(*width));
+                out.extend_from_slice(&addr.to_le_bytes());
+                out.extend_from_slice(&val.to_le_bytes());
+            }
+            InstrV2::Call { dst, callee, args } => {
+                out.push(0x07);
+                out.extend_from_slice(&dst.to_le_bytes());
+                out.extend_from_slice(&callee.to_le_bytes());
+                out.extend_from_slice(&(args.len() as u32).to_le_bytes());
+                for &a in args {
+                    out.extend_from_slice(&a.to_le_bytes());
+                }
+            }
+        }
+    }
+    match &b.term {
+        TermV2::Jump { target, args } => {
+            out.push(0x10);
+            out.extend_from_slice(&target.to_le_bytes());
+            out.extend_from_slice(&(args.len() as u32).to_le_bytes());
+            for &a in args {
+                out.extend_from_slice(&a.to_le_bytes());
+            }
+        }
+        TermV2::BrIf {
+            cond,
+            then_target,
+            then_args,
+            else_target,
+            else_args,
+        } => {
+            out.push(0x11);
+            out.extend_from_slice(&cond.to_le_bytes());
+            out.extend_from_slice(&then_target.to_le_bytes());
+            out.extend_from_slice(&(then_args.len() as u32).to_le_bytes());
+            for &a in then_args {
+                out.extend_from_slice(&a.to_le_bytes());
+            }
+            out.extend_from_slice(&else_target.to_le_bytes());
+            out.extend_from_slice(&(else_args.len() as u32).to_le_bytes());
+            for &a in else_args {
+                out.extend_from_slice(&a.to_le_bytes());
+            }
+        }
+        TermV2::Return { val } => {
+            out.push(0x12);
+            out.extend_from_slice(&val.to_le_bytes());
+        }
+    }
+}
+
+/// Exact Rust mirror of Lean's `staticPeakStack (planFrameWeight plan) orig entry_func`.
+/// Returns `Some(peak_bytes)` iff the static call graph rooted at `entry_func` is acyclic.
+pub fn compute_static_peak_stack(orig: &ModuleV2, plan: &Rv32iPlan, entry_func: usize) -> Option<u32> {
+    fn aux(orig: &ModuleV2, plan: &Rv32iPlan, limit: usize, fi: usize) -> Option<u32> {
+        if limit == 0 {
+            return None;
+        }
+        let f = orig.functions.get(fi)?;
+        let frame = plan.funcs.get(fi).map(|fp| fp.frame_bytes).unwrap_or(0);
+        let mut sub_max = 0u32;
+        for b in &f.blocks {
+            for ins in &b.instrs {
+                if let InstrV2::Call { callee, .. } = ins {
+                    let sub = aux(orig, plan, limit - 1, *callee as usize)?;
+                    if sub > sub_max {
+                        sub_max = sub;
+                    }
+                }
+            }
+        }
+        frame.checked_add(sub_max)
+    }
+    aux(orig, plan, orig.functions.len(), entry_func)
+}
+
+/// Exact Rust mirror of Lean's `planMaxFrameBytes plan`.
+pub fn compute_max_frame_bytes(plan: &Rv32iPlan) -> u32 {
+    plan.funcs
+        .iter()
+        .map(|fp| fp.frame_bytes)
+        .max()
+        .unwrap_or(0)
+}
+
+/// Escape a string for embedding in a JSON string literal.
+fn json_escape(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if (c as u32) < 0x20 => {
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// Deterministic JSON artifact manifest tying input `MiniIR v2`, Gate 1 optimized IR,
+/// Gate 2 RV32I plan, static peak stack bound, raw `.text` bytes, and optional ELF32 wrapper.
+pub fn render_rv32i_v2_manifest_json(
+    artifact_name: &str,
+    orig: &ModuleV2,
+    art: &VerifiedRv32iV2Artifact,
+    static_peak_stack: Option<u32>,
+    elf_bytes: Option<&[u8]>,
+) -> String {
+    let orig_sha256 = sha256_hex(&encode_canonical_ir_v2(orig));
+    let opt_sha256 = sha256_hex(&encode_canonical_ir_v2(&art.opt_module));
+    let code_sha256 = sha256_hex(&art.code_bytes);
+    let entry_func = orig.entry_func as usize;
+    let entry_name = orig
+        .functions
+        .get(entry_func)
+        .and_then(|f| core::str::from_utf8(&f.name).ok())
+        .unwrap_or("");
+    let entry_pc_offset = art
+        .plan
+        .funcs
+        .get(entry_func)
+        .map(|fp| fp.entry_idx * 4)
+        .unwrap_or(0);
+
+    let mut lines = vec![
+        "{".to_string(),
+        "  \"schema\": \"magnetite-rv32i-v2-artifact-manifest-v1\",".to_string(),
+        format!("  \"artifact_name\": \"{}\",", json_escape(artifact_name)),
+        format!("  \"entry_func\": {},", orig.entry_func),
+        format!("  \"entry_name\": \"{}\",", json_escape(entry_name)),
+        format!("  \"entry_pc_offset\": {entry_pc_offset},"),
+        format!("  \"mini_ir_version\": {},", orig.version),
+        format!("  \"mem_size\": {},", orig.mem_size),
+        "  \"isa_spec_revision\": \"RISC-V Unprivileged ISA Specification v20191213 (RV32I Base Integer ISA, ILP32 ABI)\",".to_string(),
+        "  \"verification_mode\": \"two-gate-translation-validation (Gate 1 validate_ir_opt + Gate 2 validate_rv32i_v2)\",".to_string(),
+        format!("  \"input_ir_sha256\": \"{orig_sha256}\","),
+        format!("  \"opt_ir_sha256\": \"{opt_sha256}\","),
+        format!("  \"code_sha256\": \"{code_sha256}\","),
+        format!("  \"code_byte_len\": {},", art.code_bytes.len()),
+        format!("  \"instr_count\": {},", art.stats.rv32i_instrs),
+        format!("  \"orig_ir_instrs\": {},", art.stats.orig_ir_instrs),
+        format!("  \"opt_ir_instrs\": {},", art.stats.opt_ir_instrs),
+    ];
+
+    let max_frame = compute_max_frame_bytes(&art.plan);
+    match static_peak_stack {
+        Some(peak) => {
+            lines.push("  \"stack_bound\": \"static\",".to_string());
+            lines.push(format!("  \"static_peak_stack_bytes\": {peak},"));
+            lines.push(format!("  \"max_frame_bytes\": {max_frame},"));
+        }
+        None => {
+            lines.push(format!(
+                "  \"stack_bound\": \"call-depth × {max_frame} bytes\","
+            ));
+            lines.push("  \"static_peak_stack_bytes\": null,".to_string());
+            lines.push(format!("  \"max_frame_bytes\": {max_frame},"));
+        }
+    }
+
+    if let Some(elf) = elf_bytes {
+        let elf_sha256 = sha256_hex(elf);
+        lines.push("  \"elf_type\": \"ET_REL (linkable RV32I ELF32 relocatable object exporting all function symbols; requires caller/startup harness)\",".to_string());
+        lines.push(format!("  \"elf_sha256\": \"{elf_sha256}\","));
+        lines.push(format!("  \"elf_byte_len\": {},", elf.len()));
+    }
+
+    lines.push("  \"functions\": [".to_string());
+    for (idx, (f, fp)) in orig.functions.iter().zip(art.plan.funcs.iter()).enumerate() {
+        let fname = core::str::from_utf8(&f.name).unwrap_or("");
+        let saved: Vec<String> = fp.saved_regs.iter().map(|r| r.to_string()).collect();
+        let comma = if idx + 1 < orig.functions.len() { "," } else { "" };
+        lines.push(format!(
+            "    {{ \"index\": {idx}, \"name\": \"{}\", \"entry_pc_offset\": {}, \"frame_bytes\": {}, \"spill_slots\": {}, \"saved_regs\": [{}] }}{comma}",
+            json_escape(fname),
+            fp.entry_idx * 4,
+            fp.frame_bytes,
+            fp.spill_slots,
+            saved.join(", ")
+        ));
+    }
+    lines.push("  ],".to_string());
+    lines.push(
+        "  \"post_processing\": \"none (direct verified RV32I machine-code bytes; ELF wrapper carries verbatim .text)\""
+            .to_string(),
+    );
+    lines.push("}".to_string());
+
+    let mut out = lines.join("\n");
+    out.push('\n');
+    out
+}
+
+fn lean_int_ty(ty: IntTy) -> &'static str {
+    match ty {
+        IntTy::U8 => ".u8",
+        IntTy::I8 => ".i8",
+        IntTy::U16 => ".u16",
+        IntTy::I16 => ".i16",
+        IntTy::U32 => ".u32",
+        IntTy::I32 => ".i32",
+        IntTy::U64 => ".u64",
+        IntTy::I64 => ".i64",
+    }
+}
+
+fn lean_binop_v2(op: BinOpV2) -> &'static str {
+    match op {
+        BinOpV2::Add => ".add",
+        BinOpV2::Sub => ".sub",
+        BinOpV2::And => ".and",
+        BinOpV2::Or => ".or",
+        BinOpV2::Xor => ".xor",
+        BinOpV2::Shl => ".shl",
+        BinOpV2::ShrU => ".shrU",
+        BinOpV2::ShrS => ".shrS",
+        BinOpV2::Eq => ".eq",
+        BinOpV2::Ne => ".ne",
+        BinOpV2::LtU => ".ltU",
+        BinOpV2::LeU => ".leU",
+        BinOpV2::GtU => ".gtU",
+        BinOpV2::GeU => ".geU",
+        BinOpV2::LtS => ".ltS",
+        BinOpV2::LeS => ".leS",
+        BinOpV2::GtS => ".gtS",
+        BinOpV2::GeS => ".geS",
+    }
+}
+
+fn lean_cast_op(op: CastOp) -> &'static str {
+    match op {
+        CastOp::ZExt => ".zext",
+        CastOp::SExt => ".sext",
+        CastOp::Trunc => ".trunc",
+        CastOp::Bitcast => ".bitcast",
+    }
+}
+
+fn lean_mem_width(w: MemWidth) -> &'static str {
+    match w {
+        MemWidth::Byte => ".byte",
+        MemWidth::Half => ".half",
+        MemWidth::Word => ".word",
+        MemWidth::DWord => ".dword",
+    }
+}
+
+fn fmt_nat_list_u32(xs: &[u32]) -> String {
+    let parts: Vec<String> = xs.iter().map(|x| x.to_string()).collect();
+    format!("[{}]", parts.join(", "))
+}
+
+fn fmt_nat_list_u8(xs: &[u8]) -> String {
+    let parts: Vec<String> = xs.iter().map(|x| x.to_string()).collect();
+    format!("[{}]", parts.join(", "))
+}
+
+fn fmt_u8_hex_list(xs: &[u8]) -> String {
+    let parts: Vec<String> = xs.iter().map(|x| format!("0x{x:02X}")).collect();
+    format!("[{}]", parts.join(", "))
+}
+
+fn render_lean_instr_v2(ins: &InstrV2) -> String {
+    match ins {
+        InstrV2::Const { dst, ty, val } => {
+            format!(".const {dst} {} {val}", lean_int_ty(*ty))
+        }
+        InstrV2::Copy { dst, src } => format!(".copy {dst} {src}"),
+        InstrV2::Binary {
+            dst,
+            op,
+            op_ty,
+            lhs,
+            rhs,
+        } => format!(
+            ".binary {dst} {} {} {lhs} {rhs}",
+            lean_binop_v2(*op),
+            lean_int_ty(*op_ty)
+        ),
+        InstrV2::Cast {
+            dst,
+            op,
+            src_ty,
+            dst_ty,
+            src,
+        } => format!(
+            ".cast {dst} {} {} {} {src}",
+            lean_cast_op(*op),
+            lean_int_ty(*src_ty),
+            lean_int_ty(*dst_ty)
+        ),
+        InstrV2::Load {
+            dst,
+            width,
+            signed,
+            dst_ty,
+            addr,
+        } => format!(
+            ".load {dst} {} {signed} {} {addr}",
+            lean_mem_width(*width),
+            lean_int_ty(*dst_ty)
+        ),
+        InstrV2::Store { width, addr, val } => {
+            format!(".store {} {addr} {val}", lean_mem_width(*width))
+        }
+        InstrV2::Call { dst, callee, args } => {
+            format!(".call {dst} {callee} {}", fmt_nat_list_u32(args))
+        }
+    }
+}
+
+fn render_lean_term_v2(term: &TermV2) -> String {
+    match term {
+        TermV2::Jump { target, args } => format!(".jump {target} {}", fmt_nat_list_u32(args)),
+        TermV2::BrIf {
+            cond,
+            then_target,
+            then_args,
+            else_target,
+            else_args,
+        } => format!(
+            ".brIf {cond} {then_target} {} {else_target} {}",
+            fmt_nat_list_u32(then_args),
+            fmt_nat_list_u32(else_args)
+        ),
+        TermV2::Return { val } => format!(".ret {val}"),
+    }
+}
+
+fn render_lean_block_v2(b: &BlockV2, out: &mut String) {
+    let _ = writeln!(out, "      {{ params := {},", fmt_nat_list_u32(&b.params));
+    if b.instrs.is_empty() {
+        let _ = writeln!(out, "        instrs := [],");
+    } else {
+        let _ = writeln!(out, "        instrs := [");
+        for (i, ins) in b.instrs.iter().enumerate() {
+            let comma = if i + 1 < b.instrs.len() { "," } else { "" };
+            let _ = writeln!(out, "          {}{comma}", render_lean_instr_v2(ins));
+        }
+        let _ = writeln!(out, "        ],");
+    }
+    let _ = write!(out, "        term := {} }}", render_lean_term_v2(&b.term));
+}
+
+fn render_lean_function_v2(f: &FunctionV2, out: &mut String) {
+    let vt: Vec<&str> = f.value_types.iter().map(|t| lean_int_ty(*t)).collect();
+    let _ = writeln!(out, "    {{ «name» := {},", fmt_u8_hex_list(&f.name));
+    let _ = writeln!(out, "      valueTypes := [{}],", vt.join(", "));
+    let _ = writeln!(out, "      paramCount := {},", f.param_count);
+    let _ = writeln!(out, "      retTy := {},", lean_int_ty(f.ret_ty));
+    let _ = writeln!(out, "      blocks := [");
+    for (i, b) in f.blocks.iter().enumerate() {
+        render_lean_block_v2(b, out);
+        if i + 1 < f.blocks.len() {
+            out.push(',');
+        }
+        out.push('\n');
+    }
+    let _ = write!(out, "      ] }}");
+}
+
+fn render_lean_module_v2(def_name: &str, m: &ModuleV2, out: &mut String) {
+    let _ = writeln!(out, "def {def_name} : ModuleV2 := {{");
+    let _ = writeln!(out, "  version := {},", m.version);
+    let _ = writeln!(out, "  featureFlags := {},", m.feature_flags);
+    let _ = writeln!(out, "  memSize := {},", m.mem_size);
+    let _ = writeln!(out, "  entryFunc := {},", m.entry_func);
+    let _ = writeln!(out, "  functions := [");
+    for (i, f) in m.functions.iter().enumerate() {
+        render_lean_function_v2(f, out);
+        if i + 1 < m.functions.len() {
+            out.push(',');
+        }
+        out.push('\n');
+    }
+    let _ = writeln!(out, "  ]");
+    let _ = writeln!(out, "}}");
+}
+
+fn render_lean_val_loc(loc: ValLoc) -> String {
+    match loc {
+        ValLoc::Reg32(r) => format!(".reg32 {r}"),
+        ValLoc::Spill32(s) => format!(".spill32 {s}"),
+        ValLoc::Reg64(rlo, rhi) => format!(".reg64 {rlo} {rhi}"),
+        ValLoc::Spill64(s) => format!(".spill64 {s}"),
+    }
+}
+
+fn render_lean_block_plan(bp: &Rv32iBlockPlan, out: &mut String) {
+    let locs: Vec<String> = bp.param_locs.iter().map(|&l| render_lean_val_loc(l)).collect();
+    let _ = write!(
+        out,
+        "      {{ startIdx := {}, endIdx := {}, brIdx := {}, elseStubIdx := {}, paramLocs := [{}] }}",
+        bp.start_idx,
+        bp.end_idx,
+        bp.br_idx,
+        bp.else_stub_idx,
+        locs.join(", ")
+    );
+}
+
+fn render_lean_func_plan(fp: &Rv32iFuncPlan, out: &mut String) {
+    let _ = writeln!(out, "    {{ entryIdx := {},", fp.entry_idx);
+    let _ = writeln!(out, "      frameBytes := {},", fp.frame_bytes);
+    let _ = writeln!(out, "      spillSlots := {},", fp.spill_slots);
+    let _ = writeln!(out, "      savedRegs := {},", fmt_nat_list_u8(&fp.saved_regs));
+    let _ = writeln!(out, "      blocks := [");
+    for (i, bp) in fp.blocks.iter().enumerate() {
+        render_lean_block_plan(bp, out);
+        if i + 1 < fp.blocks.len() {
+            out.push(',');
+        }
+        out.push('\n');
+    }
+    let _ = write!(out, "      ] }}");
+}
+
+fn render_lean_plan(def_name: &str, plan: &Rv32iPlan, out: &mut String) {
+    let _ = writeln!(out, "def {def_name} : Rv32iPlan := {{");
+    let _ = writeln!(out, "  funcs := [");
+    for (i, fp) in plan.funcs.iter().enumerate() {
+        render_lean_func_plan(fp, out);
+        if i + 1 < plan.funcs.len() {
+            out.push(',');
+        }
+        out.push('\n');
+    }
+    let _ = writeln!(out, "  ]");
+    let _ = writeln!(out, "}}");
+}
+
+/// Emit a standalone Lean 4 per-output proof certificate for a `MiniIR v2` artifact:
+/// - Acyclic call graph (`static_peak_stack = Some(peak)`): instantiates
+///   `v2_concrete_artifact_correct` with a static peak stack bound (`staticPeakStack`).
+/// - Recursive call graph (`static_peak_stack = None`): instantiates
+///   `v2_concrete_recursive_artifact_correct` with a conditional call-depth bound
+///   (`evalModuleV2CallDepth * maxFrameBytes ≤ stackBudget`, dischargeable from fuel via
+///   `evalModuleV2CallDepth_le_fuel`).
+pub fn render_rv32i_v2_lean_certificate(
+    namespace: &str,
+    orig: &ModuleV2,
+    art: &VerifiedRv32iV2Artifact,
+    static_peak_stack: Option<u32>,
+) -> String {
+    let orig_sha256 = sha256_hex(&encode_canonical_ir_v2(orig));
+    let opt_sha256 = sha256_hex(&encode_canonical_ir_v2(&art.opt_module));
+    let code_sha256 = sha256_hex(&art.code_bytes);
+    let entry_func = orig.entry_func as usize;
+    let entry_idx = art.plan.funcs[entry_func].entry_idx;
+    let max_frame_bytes = compute_max_frame_bytes(&art.plan);
+
+    let mut code_list = String::new();
+    for (i, b) in art.code_bytes.iter().enumerate() {
+        if i > 0 {
+            code_list.push(',');
+        }
+        code_list.push_str(if i % 12 == 0 { "\n  " } else { " " });
+        let _ = write!(&mut code_list, "0x{b:02X}");
+    }
+
+    let mut out = String::new();
+    let _ = writeln!(out, "import Magnetite.Proofs.AxiomAudit");
+    let _ = writeln!(out);
+    let _ = writeln!(out, "/-!");
+    let _ = writeln!(out, "# Per-Output MiniIR v2 RV32I Artifact Proof Certificate");
+    let _ = writeln!(out);
+    let _ = writeln!(out, "Generated by `magnetite-cli compile-rv32i-v2` and bound to:");
+    let _ = writeln!(
+        out,
+        "- Input MiniIR v{} canonical SHA-256: `{orig_sha256}`",
+        orig.version
+    );
+    let _ = writeln!(out, "- Gate 1 optimized IR SHA-256:        `{opt_sha256}`");
+    let _ = writeln!(out, "- Emitted RV32I `.text` SHA-256:      `{code_sha256}`");
+    let _ = writeln!(
+        out,
+        "- Emitted RV32I `.text` byte length:  {} bytes ({} instructions)",
+        art.code_bytes.len(),
+        art.stats.rv32i_instrs
+    );
+    let _ = writeln!(
+        out,
+        "- Entry function index / PC offset:   {} / {} bytes",
+        entry_func,
+        entry_idx * 4
+    );
+    match static_peak_stack {
+        Some(peak) => {
+            let _ = writeln!(
+                out,
+                "- Stack bound:                        static ({peak} bytes peak active call stack; acyclic call graph)"
+            );
+        }
+        None => {
+            let _ = writeln!(
+                out,
+                "- Stack bound:                        conditional (call-depth × {max_frame_bytes} bytes; recursive call graph)"
+            );
+        }
+    }
+    let _ = writeln!(
+        out,
+        "- Post-processing:                    none (direct verified RV32I bytes)"
+    );
+    let _ = writeln!(out);
+    match static_peak_stack {
+        Some(_) => {
+            let _ = writeln!(
+                out,
+                "Instantiates `v2_concrete_artifact_correct` by pure kernel reduction (`rfl`) on"
+            );
+            let _ = writeln!(
+                out,
+                "`validateIrOpt`, `validateRv32iV2`, entry offset, and `staticPeakStack`."
+            );
+        }
+        None => {
+            let _ = writeln!(
+                out,
+                "Instantiates `v2_concrete_recursive_artifact_correct` by pure kernel reduction (`rfl`)"
+            );
+            let _ = writeln!(
+                out,
+                "on `validateIrOpt`, `validateRv32iV2`, entry offset, and `planMaxFrameBytes`."
+            );
+            let _ = writeln!(
+                out,
+                "Because the call graph is recursive, the stack guarantee is conditional on"
+            );
+            let _ = writeln!(
+                out,
+                "`evalModuleV2CallDepth orig fi args initMem fuel * certMaxFrameBytes ≤ stackBudget`"
+            );
+            let _ = writeln!(
+                out,
+                "(dischargeable from a fuel bound via `evalModuleV2CallDepth_le_fuel`), not a static bound."
+            );
+        }
+    }
+    let _ = writeln!(
+        out,
+        "Both translation validators run directly inside the Lean 4 kernel and are rechecked"
+    );
+    let _ = writeln!(
+        out,
+        "by `lean4lean` on the rendered terms `certOrigModule` and `certArtifactBytes`, so"
+    );
+    let _ = writeln!(
+        out,
+        "the untrusted optimizer, Rust validator binary, and Charon/Aeneas drop out of the"
+    );
+    let _ = writeln!(
+        out,
+        "per-artifact proof (trusting `cert_v2.rs` to faithfully print the Rust `ModuleV2`"
+    );
+    let _ = writeln!(
+        out,
+        "and raw `.bin` bytes into these Lean definitions; ELF symbol tables are outside the theorem)."
+    );
+    let _ = writeln!(out, "-/");
+    let _ = writeln!(out);
+    let _ = writeln!(out, "namespace {namespace}");
+    let _ = writeln!(out);
+    let _ = writeln!(out, "open Magnetite.MiniIRv2");
+    let _ = writeln!(out, "open Magnetite.Rv32i.V2ValidatorSpec");
+    let _ = writeln!(out, "open Magnetite.Proofs.Rv32iV2EndToEnd");
+    let _ = writeln!(out);
+    render_lean_module_v2("certOrigModule", orig, &mut out);
+    let _ = writeln!(out);
+    render_lean_module_v2("certOptModule", &art.opt_module, &mut out);
+    let _ = writeln!(out);
+    render_lean_plan("certPlan", &art.plan, &mut out);
+    let _ = writeln!(out);
+    let _ = writeln!(out, "def certArtifactBytes : List UInt8 := [{code_list}");
+    let _ = writeln!(out, "]");
+    let _ = writeln!(out);
+    let _ = writeln!(out, "def certEntryFunc : Nat := {entry_func}");
+    let _ = writeln!(out, "def certEntryIdx : Nat := {entry_idx}");
+    match static_peak_stack {
+        Some(peak) => {
+            let _ = writeln!(out, "def certStaticPeakStack : Nat := {peak}");
+            let _ = writeln!(out);
+            let _ = writeln!(out, "set_option maxRecDepth 16384 in");
+            let _ = writeln!(out, "theorem cert_artifact_verified :");
+            let _ = writeln!(
+                out,
+                "    Rv32iV2BytesCorrect certOrigModule certEntryFunc certEntryIdx certArtifactBytes certStaticPeakStack :="
+            );
+            let _ = writeln!(out, "  v2_concrete_artifact_correct");
+            let _ = writeln!(
+                out,
+                "    certOrigModule certOptModule certPlan certArtifactBytes"
+            );
+            let _ = writeln!(
+                out,
+                "    certEntryFunc certEntryIdx certStaticPeakStack"
+            );
+            let _ = writeln!(out, "    rfl");
+            let _ = writeln!(out, "    rfl");
+            let _ = writeln!(out, "    rfl");
+            let _ = writeln!(out, "    rfl");
+        }
+        None => {
+            let _ = writeln!(out, "def certMaxFrameBytes : Nat := {max_frame_bytes}");
+            let _ = writeln!(out);
+            let _ = writeln!(out, "set_option maxRecDepth 16384 in");
+            let _ = writeln!(out, "theorem cert_artifact_verified :");
+            let _ = writeln!(
+                out,
+                "    Rv32iV2RecursiveBytesCorrect certOrigModule certEntryFunc certEntryIdx certArtifactBytes certMaxFrameBytes :="
+            );
+            let _ = writeln!(out, "  v2_concrete_recursive_artifact_correct");
+            let _ = writeln!(
+                out,
+                "    certOrigModule certOptModule certPlan certArtifactBytes"
+            );
+            let _ = writeln!(
+                out,
+                "    certEntryFunc certEntryIdx certMaxFrameBytes"
+            );
+            let _ = writeln!(out, "    rfl");
+            let _ = writeln!(out, "    rfl");
+            let _ = writeln!(out, "    rfl");
+            let _ = writeln!(out, "    rfl");
+        }
+    }
+    let _ = writeln!(out);
+    let _ = writeln!(
+        out,
+        "#eval Magnetite.Proofs.AxiomAudit.assertStandardAxioms [``cert_artifact_verified]"
+    );
+    let _ = writeln!(out);
+    let _ = writeln!(out, "end {namespace}");
+    out
+}

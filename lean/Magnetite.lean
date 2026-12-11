@@ -1,4 +1,6 @@
 import Magnetite.MiniIR.Spec
+import Magnetite.MiniIRv2.Spec
+import Magnetite.MiniIRv2.OptValidatorSpec
 import Magnetite.Wasm.Syntax
 import Magnetite.Wasm.Binary
 import Magnetite.Wasm.Validate
@@ -8,7 +10,9 @@ import Magnetite.Rv32i.Syntax
 import Magnetite.Rv32i.Encode
 import Magnetite.Rv32i.Semantics
 import Magnetite.Rv32i.CompilerSpec
+import Magnetite.Rv32i.V2ValidatorSpec
 import Magnetite.Extracted.MagnetiteCore
+import Magnetite.Extracted.MagnetiteV2Core
 import Magnetite.Proofs.Leb128
 import Magnetite.Proofs.BinaryRoundTrip
 import Magnetite.Proofs.SemanticPreservation
@@ -19,4 +23,13 @@ import Magnetite.Proofs.Rv32iEncodeRoundTrip
 import Magnetite.Proofs.Rv32iSemanticPreservation
 import Magnetite.Proofs.Rv32iRefinement
 import Magnetite.Proofs.Rv32iEndToEnd
+import Magnetite.Proofs.V2OptValidator
+import Magnetite.Proofs.Rv32iV2SymAlg
+import Magnetite.Proofs.Rv32iV2Lowering
+import Magnetite.Proofs.Rv32iV2Validator
+import Magnetite.Proofs.V2EvalRefinement
+import Magnetite.Proofs.V2IrOptRefinement
+import Magnetite.Proofs.Rv32iV2IsaSymRefinement
+import Magnetite.Proofs.Rv32iV2ValRefinement
+import Magnetite.Proofs.Rv32iV2EndToEnd
 import Magnetite.Proofs.AxiomAudit

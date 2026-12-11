@@ -1,0 +1,17 @@
+[package]
+name = "rustc_codegen_magnetite"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Minimal rustc MIR codegen backend lowering a #![no_std] pure Rust subset through MiniIR v2 and Magnetite's Lean-verified translation validators to RV32I machine code"
+
+[lib]
+crate-type = ["dylib"]
+
+[dependencies]
+magnetite-ir-v2 = { path = "../magnetite-ir-v2" }
+magnetite-v2-validator = { path = "../magnetite-v2-validator" }
+magnetite-v2-opt = { path = "../magnetite-v2-opt" }
+
+[package.metadata.rust-analyzer]
+rustc_private = true

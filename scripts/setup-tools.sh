@@ -87,10 +87,15 @@ fi
 elan toolchain install "$LEAN_TOOLCHAIN"
 
 if ! rustup toolchain list | grep -q "^${CHARON_RUST_TOOLCHAIN}"; then
-  echo "==> Installing Rust toolchain ${CHARON_RUST_TOOLCHAIN} for Charon..."
+  echo "==> Installing Rust toolchain ${CHARON_RUST_TOOLCHAIN} for Charon and rustc_codegen_magnetite..."
   rustup toolchain install "$CHARON_RUST_TOOLCHAIN" --profile minimal \
     --component rustc-dev --component rust-src --component llvm-tools
+else
+  # Ensure required components are present even when the nightly toolchain was pre-installed.
+  rustup component add --toolchain "$CHARON_RUST_TOOLCHAIN" rustc-dev rust-src llvm-tools
 fi
+# Ensure the 32-bit little-endian RV32I core target is installed for `rustc_codegen_magnetite`.
+rustup target add --toolchain "$CHARON_RUST_TOOLCHAIN" riscv32i-unknown-none-elf
 
 AENEAS_ARCHIVE="$DOWNLOADS_DIR/$AENEAS_ARCHIVE_NAME"
 AENEAS_LEAN_ARCHIVE="$DOWNLOADS_DIR/$AENEAS_LEAN_ARCHIVE_NAME"

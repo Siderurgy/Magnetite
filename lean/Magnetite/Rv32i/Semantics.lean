@@ -17,6 +17,37 @@ open Magnetite.Rv32i.Encode
 
 abbrev Memory := UInt32 → UInt8
 
+/-- Sign-extend an 8-bit byte to 32 bits. -/
+def sext8 (b : UInt8) : UInt32 :=
+  let v := b.toUInt32
+  if (v &&& 0x80) != 0 then v ||| 0xFFFFFF00 else v
+
+/-- Sign-extend a 16-bit halfword to 32 bits. -/
+def sext16 (h : UInt32) : UInt32 :=
+  let v := h &&& 0xFFFF
+  if (v &&& 0x8000) != 0 then v ||| 0xFFFF0000 else v
+
+/-- Read a 2-byte little-endian halfword; returns `none` if unaligned. -/
+def readHalfLE (mem : Memory) (addr : UInt32) : Option UInt32 :=
+  if addr.toNat % 2 == 0 then
+    some ((mem addr).toUInt32 ||| ((mem (addr + 1)).toUInt32 <<< 8))
+  else
+    none
+
+/-- Write a single byte to byte-addressed memory. -/
+def writeByte (mem : Memory) (addr : UInt32) (val : UInt32) : Memory :=
+  fun a => if a == addr then (val &&& 0xFF).toUInt8 else mem a
+
+/-- Write a 2-byte little-endian halfword; returns `none` if unaligned. -/
+def writeHalfLE (mem : Memory) (addr : UInt32) (val : UInt32) : Option Memory :=
+  if addr.toNat % 2 == 0 then
+    some (fun a =>
+      if a == addr then (val &&& 0xFF).toUInt8
+      else if a == addr + 1 then ((val >>> 8) &&& 0xFF).toUInt8
+      else mem a)
+  else
+    none
+
 /-- Read a 4-byte little-endian word from byte-addressed memory; returns `none` if unaligned. -/
 def readWordLE (mem : Memory) (addr : UInt32) : Option UInt32 :=
   if addr.toNat % 4 == 0 then
@@ -115,10 +146,40 @@ def stepInstr (st : MachineState) (instr : Instr) : ExecOutcome :=
       .ok { st with regs := writeReg st rd (readReg st rs1 ||| sext12 imm), pc := nextPc, steps := nextSteps }
   | .andi rd rs1 imm =>
       .ok { st with regs := writeReg st rd (readReg st rs1 &&& sext12 imm), pc := nextPc, steps := nextSteps }
+  | .slli rd rs1 shamt =>
+      .ok { st with regs := writeReg st rd (readReg st rs1 <<< (UInt32.ofNat shamt &&& 31)), pc := nextPc, steps := nextSteps }
+  | .srli rd rs1 shamt =>
+      .ok { st with regs := writeReg st rd (readReg st rs1 >>> (UInt32.ofNat shamt &&& 31)), pc := nextPc, steps := nextSteps }
+  | .srai rd rs1 shamt =>
+      .ok { st with regs := writeReg st rd (sra32 (readReg st rs1) (UInt32.ofNat shamt)), pc := nextPc, steps := nextSteps }
+  | .lb rd rs1 imm =>
+      let addr := readReg st rs1 + sext12 imm
+      .ok { st with regs := writeReg st rd (sext8 (st.mem addr)), pc := nextPc, steps := nextSteps }
+  | .lbu rd rs1 imm =>
+      let addr := readReg st rs1 + sext12 imm
+      .ok { st with regs := writeReg st rd (st.mem addr).toUInt32, pc := nextPc, steps := nextSteps }
+  | .lh rd rs1 imm =>
+      let addr := readReg st rs1 + sext12 imm
+      match readHalfLE st.mem addr with
+      | some v => .ok { st with regs := writeReg st rd (sext16 v), pc := nextPc, steps := nextSteps }
+      | none => .trap .unalignedMemoryAccess
+  | .lhu rd rs1 imm =>
+      let addr := readReg st rs1 + sext12 imm
+      match readHalfLE st.mem addr with
+      | some v => .ok { st with regs := writeReg st rd v, pc := nextPc, steps := nextSteps }
+      | none => .trap .unalignedMemoryAccess
   | .lw rd rs1 imm =>
       let addr := readReg st rs1 + sext12 imm
       match readWordLE st.mem addr with
       | some v => .ok { st with regs := writeReg st rd v, pc := nextPc, steps := nextSteps }
+      | none => .trap .unalignedMemoryAccess
+  | .sb rs1 rs2 imm =>
+      let addr := readReg st rs1 + sext12 imm
+      .ok { st with mem := writeByte st.mem addr (readReg st rs2), pc := nextPc, steps := nextSteps }
+  | .sh rs1 rs2 imm =>
+      let addr := readReg st rs1 + sext12 imm
+      match writeHalfLE st.mem addr (readReg st rs2) with
+      | some m' => .ok { st with mem := m', pc := nextPc, steps := nextSteps }
       | none => .trap .unalignedMemoryAccess
   | .sw rs1 rs2 imm =>
       let addr := readReg st rs1 + sext12 imm

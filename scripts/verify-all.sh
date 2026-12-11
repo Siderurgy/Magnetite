@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Full verification pipeline:
-#   1. Rust workspace tests (unit tests + SpaceWasm / Wasmi / wasmparser runtime tests)
+#   1. Rust workspace tests (unit tests, SpaceWasm/Wasmi, Sail v0.17/rrs-lib, rustc_codegen_magnetite)
 #   2. Committed artifact, manifest, and Lean certificate match fresh CLI output byte-for-byte
 #   3. Extraction drift check, Lean proof build, axiom audit, lean4lean recheck
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-export PATH="$HOME/.elan/bin:$PATH"
+export PATH="$HOME/.elan/bin:$HOME/.cargo/bin:$PATH"
 
 echo "==> Step 1/3: Running Rust workspace tests..."
 (
@@ -31,6 +31,24 @@ trap 'rm -rf "$TMP_DIR"' EXIT
     --out-manifest "$TMP_DIR/clamp_u32.rv32i.manifest.json" \
     --emit-cert "$TMP_DIR/SampleRv32iCert.lean" \
     --cert-ns Magnetite.Certificates.SampleRv32iCert
+  cargo run --quiet -p magnetite-cli -- compile-rv32i-v2 gcd_plus_one \
+    --out-bin "$TMP_DIR/gcd_plus_one.rv32i.v2.bin" \
+    --out-elf "$TMP_DIR/gcd_plus_one.rv32i.v2.elf" \
+    --out-manifest "$TMP_DIR/gcd_plus_one.rv32i.v2.manifest.json" \
+    --emit-cert "$TMP_DIR/SampleRv32iV2Cert.lean" \
+    --cert-ns Magnetite.Certificates.SampleRv32iV2Cert
+  cargo run --quiet -p magnetite-cli -- compile-rv32i-v2 u64_mem_mix \
+    --out-bin "$TMP_DIR/u64_mem_mix.rv32i.v2.bin" \
+    --out-elf "$TMP_DIR/u64_mem_mix.rv32i.v2.elf" \
+    --out-manifest "$TMP_DIR/u64_mem_mix.rv32i.v2.manifest.json" \
+    --emit-cert "$TMP_DIR/SampleRv32iV2MemCert.lean" \
+    --cert-ns Magnetite.Certificates.SampleRv32iV2MemCert
+  cargo run --quiet -p magnetite-cli -- compile-rv32i-v2 fib_rec \
+    --out-bin "$TMP_DIR/fib_rec.rv32i.v2.bin" \
+    --out-elf "$TMP_DIR/fib_rec.rv32i.v2.elf" \
+    --out-manifest "$TMP_DIR/fib_rec.rv32i.v2.manifest.json" \
+    --emit-cert "$TMP_DIR/SampleRv32iV2RecCert.lean" \
+    --cert-ns Magnetite.Certificates.SampleRv32iV2RecCert
 )
 
 check_committed() {
@@ -55,6 +73,18 @@ check_committed "$TMP_DIR/clamp_u32.rv32i.bin" "artifacts/clamp_u32.rv32i.bin"
 check_committed "$TMP_DIR/clamp_u32.rv32i.elf" "artifacts/clamp_u32.rv32i.elf"
 check_committed "$TMP_DIR/clamp_u32.rv32i.manifest.json" "artifacts/clamp_u32.rv32i.manifest.json"
 check_committed "$TMP_DIR/SampleRv32iCert.lean" "lean/Magnetite/Certificates/SampleRv32iCert.lean"
+check_committed "$TMP_DIR/gcd_plus_one.rv32i.v2.bin" "artifacts/gcd_plus_one.rv32i.v2.bin"
+check_committed "$TMP_DIR/gcd_plus_one.rv32i.v2.elf" "artifacts/gcd_plus_one.rv32i.v2.elf"
+check_committed "$TMP_DIR/gcd_plus_one.rv32i.v2.manifest.json" "artifacts/gcd_plus_one.rv32i.v2.manifest.json"
+check_committed "$TMP_DIR/SampleRv32iV2Cert.lean" "lean/Magnetite/Certificates/SampleRv32iV2Cert.lean"
+check_committed "$TMP_DIR/u64_mem_mix.rv32i.v2.bin" "artifacts/u64_mem_mix.rv32i.v2.bin"
+check_committed "$TMP_DIR/u64_mem_mix.rv32i.v2.elf" "artifacts/u64_mem_mix.rv32i.v2.elf"
+check_committed "$TMP_DIR/u64_mem_mix.rv32i.v2.manifest.json" "artifacts/u64_mem_mix.rv32i.v2.manifest.json"
+check_committed "$TMP_DIR/SampleRv32iV2MemCert.lean" "lean/Magnetite/Certificates/SampleRv32iV2MemCert.lean"
+check_committed "$TMP_DIR/fib_rec.rv32i.v2.bin" "artifacts/fib_rec.rv32i.v2.bin"
+check_committed "$TMP_DIR/fib_rec.rv32i.v2.elf" "artifacts/fib_rec.rv32i.v2.elf"
+check_committed "$TMP_DIR/fib_rec.rv32i.v2.manifest.json" "artifacts/fib_rec.rv32i.v2.manifest.json"
+check_committed "$TMP_DIR/SampleRv32iV2RecCert.lean" "lean/Magnetite/Certificates/SampleRv32iV2RecCert.lean"
 
 echo ""
 echo "==> Step 3/3: Running extraction drift check, Lean proofs, axiom audit, and lean4lean recheck..."

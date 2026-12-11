@@ -45,11 +45,21 @@ inductive Instr where
   | xori  (rd rs1 : Reg) (imm12 : UInt32)
   | ori   (rd rs1 : Reg) (imm12 : UInt32)
   | andi  (rd rs1 : Reg) (imm12 : UInt32)
-  -- I-type Load (opcode 0x03, funct3 = 0b010)
+  -- I-type Shift Immediate (opcode 0x13, shamt < 32)
+  | slli  (rd rs1 : Reg) (shamt : Nat)
+  | srli  (rd rs1 : Reg) (shamt : Nat)
+  | srai  (rd rs1 : Reg) (shamt : Nat)
+  -- I-type Load (opcode 0x03)
+  | lb    (rd rs1 : Reg) (imm12 : UInt32)
+  | lh    (rd rs1 : Reg) (imm12 : UInt32)
   | lw    (rd rs1 : Reg) (imm12 : UInt32)
+  | lbu   (rd rs1 : Reg) (imm12 : UInt32)
+  | lhu   (rd rs1 : Reg) (imm12 : UInt32)
   -- I-type Jump (opcode 0x67, funct3 = 0b000)
   | jalr  (rd rs1 : Reg) (imm12 : UInt32)
-  -- S-type Store (opcode 0x23, funct3 = 0b010)
+  -- S-type Store (opcode 0x23)
+  | sb    (rs1 rs2 : Reg) (imm12 : UInt32)
+  | sh    (rs1 rs2 : Reg) (imm12 : UInt32)
   | sw    (rs1 rs2 : Reg) (imm12 : UInt32)
   -- B-type Branch (opcode 0x63, canonical 13-bit even imm field < 8192)
   | beq   (rs1 rs2 : Reg) (imm13 : UInt32)
@@ -83,8 +93,17 @@ def Instr.wf : Instr → Prop
   | .xori rd rs1 imm  => rd < 32 ∧ rs1 < 32 ∧ imm.toNat < 4096
   | .ori rd rs1 imm   => rd < 32 ∧ rs1 < 32 ∧ imm.toNat < 4096
   | .andi rd rs1 imm  => rd < 32 ∧ rs1 < 32 ∧ imm.toNat < 4096
+  | .slli rd rs1 shamt => rd < 32 ∧ rs1 < 32 ∧ shamt < 32
+  | .srli rd rs1 shamt => rd < 32 ∧ rs1 < 32 ∧ shamt < 32
+  | .srai rd rs1 shamt => rd < 32 ∧ rs1 < 32 ∧ shamt < 32
+  | .lb rd rs1 imm    => rd < 32 ∧ rs1 < 32 ∧ imm.toNat < 4096
+  | .lh rd rs1 imm    => rd < 32 ∧ rs1 < 32 ∧ imm.toNat < 4096
   | .lw rd rs1 imm    => rd < 32 ∧ rs1 < 32 ∧ imm.toNat < 4096
+  | .lbu rd rs1 imm   => rd < 32 ∧ rs1 < 32 ∧ imm.toNat < 4096
+  | .lhu rd rs1 imm   => rd < 32 ∧ rs1 < 32 ∧ imm.toNat < 4096
   | .jalr rd rs1 imm  => rd < 32 ∧ rs1 < 32 ∧ imm.toNat < 4096
+  | .sb rs1 rs2 imm   => rs1 < 32 ∧ rs2 < 32 ∧ imm.toNat < 4096
+  | .sh rs1 rs2 imm   => rs1 < 32 ∧ rs2 < 32 ∧ imm.toNat < 4096
   | .sw rs1 rs2 imm   => rs1 < 32 ∧ rs2 < 32 ∧ imm.toNat < 4096
   | .beq rs1 rs2 imm  => rs1 < 32 ∧ rs2 < 32 ∧ imm.toNat < 8192 ∧ imm.toNat % 2 = 0
   | .bne rs1 rs2 imm  => rs1 < 32 ∧ rs2 < 32 ∧ imm.toNat < 8192 ∧ imm.toNat % 2 = 0

@@ -37,7 +37,11 @@ def f3Bge    : UInt32 := 0x5
 def f3Bltu   : UInt32 := 0x6
 def f3Bgeu   : UInt32 := 0x7
 
+def f3Byte   : UInt32 := 0x0
+def f3Half   : UInt32 := 0x1
 def f3Word   : UInt32 := 0x2
+def f3ByteU  : UInt32 := 0x4
+def f3HalfU  : UInt32 := 0x5
 def f3Jalr   : UInt32 := 0x0
 
 def f7Base   : UInt32 := 0x00
@@ -107,8 +111,17 @@ def encodeInstr : Instr → UInt32
   | .xori rd rs1 imm  => encodeI imm (UInt32.ofNat rs1) f3Xor    (UInt32.ofNat rd) opImm
   | .ori rd rs1 imm   => encodeI imm (UInt32.ofNat rs1) f3Or     (UInt32.ofNat rd) opImm
   | .andi rd rs1 imm  => encodeI imm (UInt32.ofNat rs1) f3And    (UInt32.ofNat rd) opImm
+  | .slli rd rs1 shamt => encodeR f7Base (UInt32.ofNat shamt) (UInt32.ofNat rs1) f3Sll    (UInt32.ofNat rd) opImm
+  | .srli rd rs1 shamt => encodeR f7Base (UInt32.ofNat shamt) (UInt32.ofNat rs1) f3SrlSra (UInt32.ofNat rd) opImm
+  | .srai rd rs1 shamt => encodeR f7Alt  (UInt32.ofNat shamt) (UInt32.ofNat rs1) f3SrlSra (UInt32.ofNat rd) opImm
+  | .lb rd rs1 imm    => encodeI imm (UInt32.ofNat rs1) f3Byte   (UInt32.ofNat rd) opLoad
+  | .lh rd rs1 imm    => encodeI imm (UInt32.ofNat rs1) f3Half   (UInt32.ofNat rd) opLoad
   | .lw rd rs1 imm    => encodeI imm (UInt32.ofNat rs1) f3Word   (UInt32.ofNat rd) opLoad
+  | .lbu rd rs1 imm   => encodeI imm (UInt32.ofNat rs1) f3ByteU  (UInt32.ofNat rd) opLoad
+  | .lhu rd rs1 imm   => encodeI imm (UInt32.ofNat rs1) f3HalfU  (UInt32.ofNat rd) opLoad
   | .jalr rd rs1 imm  => encodeI imm (UInt32.ofNat rs1) f3Jalr   (UInt32.ofNat rd) opJalr
+  | .sb rs1 rs2 imm   => encodeS imm (UInt32.ofNat rs2) (UInt32.ofNat rs1) f3Byte opStore
+  | .sh rs1 rs2 imm   => encodeS imm (UInt32.ofNat rs2) (UInt32.ofNat rs1) f3Half opStore
   | .sw rs1 rs2 imm   => encodeS imm (UInt32.ofNat rs2) (UInt32.ofNat rs1) f3Word opStore
   | .beq rs1 rs2 imm  => encodeB imm (UInt32.ofNat rs2) (UInt32.ofNat rs1) f3Beq  opBranch
   | .bne rs1 rs2 imm  => encodeB imm (UInt32.ofNat rs2) (UInt32.ofNat rs1) f3Bne  opBranch
@@ -155,18 +168,29 @@ def decodeInstr (w : UInt32) : Option Instr :=
     else none
   else if opcode == opImm then
     if funct3 == f3AddSub then some (.addi rd rs1 immI)
+    else if funct3 == f3Sll && funct7 == f7Base then some (.slli rd rs1 rs2)
     else if funct3 == f3Slt then some (.slti rd rs1 immI)
     else if funct3 == f3Sltu then some (.sltiu rd rs1 immI)
     else if funct3 == f3Xor then some (.xori rd rs1 immI)
+    else if funct3 == f3SrlSra && funct7 == f7Base then some (.srli rd rs1 rs2)
+    else if funct3 == f3SrlSra && funct7 == f7Alt then some (.srai rd rs1 rs2)
     else if funct3 == f3Or then some (.ori rd rs1 immI)
     else if funct3 == f3And then some (.andi rd rs1 immI)
     else none
   else if opcode == opLoad then
-    if funct3 == f3Word then some (.lw rd rs1 immI) else none
+    if funct3 == f3Byte then some (.lb rd rs1 immI)
+    else if funct3 == f3Half then some (.lh rd rs1 immI)
+    else if funct3 == f3Word then some (.lw rd rs1 immI)
+    else if funct3 == f3ByteU then some (.lbu rd rs1 immI)
+    else if funct3 == f3HalfU then some (.lhu rd rs1 immI)
+    else none
   else if opcode == opJalr then
     if funct3 == f3Jalr then some (.jalr rd rs1 immI) else none
   else if opcode == opStore then
-    if funct3 == f3Word then some (.sw rs1 rs2 immS) else none
+    if funct3 == f3Byte then some (.sb rs1 rs2 immS)
+    else if funct3 == f3Half then some (.sh rs1 rs2 immS)
+    else if funct3 == f3Word then some (.sw rs1 rs2 immS)
+    else none
   else if opcode == opBranch then
     if funct3 == f3Beq then some (.beq rs1 rs2 immB)
     else if funct3 == f3Bne then some (.bne rs1 rs2 immB)
