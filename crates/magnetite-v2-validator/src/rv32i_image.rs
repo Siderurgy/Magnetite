@@ -207,10 +207,10 @@ fn emit_load_args_at(out: &mut Vec<u8>, start_reg: u8, k: u32, arg_words: u32) {
     }
 }
 
-fn append_bytes_at(out: &mut Vec<u8>, src: &[u8], i: usize) {
-    if i < src.len() {
+fn append_bytes_at(out: &mut Vec<u8>, src: &[u8], mut i: usize) {
+    while i < src.len() {
         out.push(src[i]);
-        append_bytes_at(out, src, i + 1);
+        i += 1;
     }
 }
 

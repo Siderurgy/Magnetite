@@ -7588,21 +7588,223 @@ def IrBranchOutcomeSound (orig opt : ModuleV2) (cert : OptCert) (fi bi : Nat)
             optF.blocks[ob]? = some optB ∧
             isBrIfTerm optB.term = false)
     | .sameTargetFolded =>
-        (∃ ob h1 h2 optB,
+        (∃ ob h1 h2 optB nodes1 vm1 vd1 nodes2 vm2 vd2 origEff sc sta sea
+            nodes1a ttOrig ttArgs nodes2a destOpt optNodes,
           fcert.blocks[bi]? = some (.live ob h1 h2) ∧
           optF.blocks[ob]? = some optB ∧
           isBrIfTerm optB.term = false ∧
-          validateOptLiveBlock orig origF origB opt optF fcert ob h1 h2 = true) ∨
+          bindBlockSymParams origF [] origB.params 0
+            (List.replicate origF.valueTypes.length 0)
+            (List.replicate origF.valueTypes.length false) = some (nodes1, vm1, vd1) ∧
+          symExecInstrs orig nodes1 origB.instrs vm1 vd1 [] = some (nodes2, vm2, vd2, origEff) ∧
+          vm2[cond]? = some sc ∧
+          vd2[cond]? = some true ∧
+          mapSymIds vm2 vd2 ta = some sta ∧
+          mapSymIds vm2 vd2 ea = some sea ∧
+          resolveEdgeHops orig origF fcert nodes2 tt sta h1 = some (nodes1a, ttOrig, ttArgs) ∧
+          lookupLiveOptBlock fcert ttOrig = some destOpt ∧
+          ((tt = et ∧ sta = sea ∧ nodes2a = nodes1a) ∨
+            (∃ etOrig etArgs,
+              resolveEdgeHops orig origF fcert nodes1a et sea h2 = some (nodes2a, etOrig, etArgs) ∧
+              lookupLiveOptBlock fcert etOrig = some destOpt ∧
+              etArgs = ttArgs)) ∧
+          symExecBlock opt optF optB nodes2a = some (optNodes, origEff, .jump destOpt ttArgs)) ∨
         (fcert.blocks[bi]? = some .foldedTrampoline ∧ bi > 0 ∧ tt = et ∧
           ∀ fIdx args initMem fuel,
             evalModuleV2 (replaceBlockTerm orig fi bi (.jump tt ta)) fIdx args initMem fuel =
             evalModuleV2 orig fIdx args initMem fuel)
     | .jumpThreaded =>
-        fcert.blocks[bi]? = some .foldedTrampoline ∧ bi > 0
+        fcert.blocks[bi]? = some .foldedTrampoline ∧ bi > 0 ∧
+        (∃ (srcBi srcOb : Nat) (h1 h2 : List Nat) (srcB : BlockV2)
+            (nodesIn : List SymNode) (sargsIn : List Nat) (nodesOut : List SymNode)
+            (nextT : Nat) (nextArgs : List Nat),
+          fcert.blocks[srcBi]? = some (OptBlockRule.live srcOb h1 h2) ∧
+          origF.blocks[srcBi]? = some srcB ∧
+          (bi ∈ h1 ∨ bi ∈ h2) ∧
+          validateOptLiveBlock orig origF srcB opt optF fcert srcOb h1 h2 = true ∧
+          symExecBlockWithArgs orig origF origB nodesIn sargsIn =
+            some (nodesOut, [], .jump nextT nextArgs)) ∧
+        (∀ (predBi predOb : Nat) (ph1 ph2 : List Nat) (predB : BlockV2)
+            (nodes1 : List SymNode) (predEff : List SymEffect) (predTerm : CanonTerm),
+          fcert.blocks[predBi]? = some (OptBlockRule.live predOb ph1 ph2) →
+          origF.blocks[predBi]? = some predB →
+          symExecBlock orig origF predB [] = some (nodes1, predEff, predTerm) →
+          (∀ sargs, predTerm = .jump bi sargs →
+            ∃ rest nodes' nextT nextArgs nodesEnd destOrig destArgs destOpt,
+              ph1 = bi :: rest ∧
+              symExecBlockWithArgs orig origF origB nodes1 sargs =
+                some (nodes', [], .jump nextT nextArgs) ∧
+              resolveEdgeHops orig origF fcert nodes' nextT nextArgs rest =
+                some (nodesEnd, destOrig, destArgs) ∧
+              lookupLiveOptBlock fcert destOrig = some destOpt) ∧
+          (∀ c ta' et' ea', predTerm = .brIf c bi ta' et' ea' →
+            ∃ rest nodes' nextT nextArgs nodesEnd destOrig destArgs destOpt,
+              ph1 = bi :: rest ∧
+              symExecBlockWithArgs orig origF origB nodes1 ta' =
+                some (nodes', [], .jump nextT nextArgs) ∧
+              resolveEdgeHops orig origF fcert nodes' nextT nextArgs rest =
+                some (nodesEnd, destOrig, destArgs) ∧
+              lookupLiveOptBlock fcert destOrig = some destOpt) ∧
+          (∀ c tt' ta' ea', predTerm = .brIf c tt' ta' bi ea' →
+            ∃ nodes1' ttOrig ttArgs rest nodes' nextT nextArgs nodesEnd destOrig destArgs destOpt,
+              resolveEdgeHops orig origF fcert nodes1 tt' ta' ph1 =
+                some (nodes1', ttOrig, ttArgs) ∧
+              ph2 = bi :: rest ∧
+              symExecBlockWithArgs orig origF origB nodes1' ea' =
+                some (nodes', [], .jump nextT nextArgs) ∧
+              resolveEdgeHops orig origF fcert nodes' nextT nextArgs rest =
+                some (nodesEnd, destOrig, destArgs) ∧
+              lookupLiveOptBlock fcert destOrig = some destOpt))
     | .deadBlock =>
         fcert.blocks[bi]? = some .dead ∧ bi > 0 ∧
         ∀ entryFi args initMem fuel,
           evalFuncV2Visits orig entryFi args initMem fuel fi bi = false
+
+private theorem resolveEdgeHops_mem_effectFree_jump {origM : ModuleV2} {origF : FunctionV2}
+    {fcert : OptFuncCert} :
+    ∀ (hops : List Nat) (nodes : List SymNode) (target : Nat) (sargs : List Nat)
+      (nodesEnd : List SymNode) (destOrig : Nat) (destArgs : List Nat),
+      resolveEdgeHops origM origF fcert nodes target sargs hops = some (nodesEnd, destOrig, destArgs) →
+      ∀ bi ∈ hops,
+        ∃ hopB nodesIn sargsIn nodesOut nextT nextArgs,
+          origF.blocks[bi]? = some hopB ∧
+          symExecBlockWithArgs origM origF hopB nodesIn sargsIn =
+            some (nodesOut, [], .jump nextT nextArgs)
+  | [], _, _, _, _, _, _, _, _, hmem => by cases hmem
+  | hop :: rest, nodes, target, sargs, nodesEnd, destOrig, destArgs, hRes, bi, hmem => by
+      simp only [resolveEdgeHops] at hRes
+      split at hRes
+      · cases hRes
+      · cases hb : origF.blocks[hop]? with
+        | none => simp only [hb] at hRes; cases hRes
+        | some hopB =>
+            cases hr : fcert.blocks[hop]? with
+            | none => simp only [hb, hr] at hRes; cases hRes
+            | some rule =>
+                simp only [hb, hr] at hRes
+                split at hRes
+                · cases hRes
+                · cases hs : symExecBlockWithArgs origM origF hopB nodes sargs with
+                  | none => simp only [hs] at hRes; cases hRes
+                  | some p =>
+                      rcases p with ⟨nodes', effs, term⟩
+                      cases effs with
+                      | cons _ _ => simp only [hs] at hRes; cases hRes
+                      | nil =>
+                          cases term with
+                          | brIf _ _ _ _ _ => simp only [hs] at hRes; cases hRes
+                          | ret _ => simp only [hs] at hRes; cases hRes
+                          | jump nextT nextArgs =>
+                              simp only [hs] at hRes
+                              rcases List.mem_cons.mp hmem with rfl | hrest
+                              · exact ⟨hopB, nodes, sargs, nodes', nextT, nextArgs, hb, hs⟩
+                              · exact resolveEdgeHops_mem_effectFree_jump rest nodes' nextT nextArgs
+                                  nodesEnd destOrig destArgs hRes bi hrest
+
+private theorem resolveEdgeHops_enter_nonLive {origM : ModuleV2} {origF : FunctionV2}
+    {fcert : OptFuncCert} {bi : Nat} {origB : BlockV2}
+    {nodes : List SymNode} {sargs : List Nat} {hops : List Nat}
+    {nodesEnd : List SymNode} {destOrig : Nat} {destArgs : List Nat} {destOpt : Nat}
+    (hb : origF.blocks[bi]? = some origB)
+    (hNonLive : lookupLiveOptBlock fcert bi = none)
+    (hRes : resolveEdgeHops origM origF fcert nodes bi sargs hops = some (nodesEnd, destOrig, destArgs))
+    (hDest : lookupLiveOptBlock fcert destOrig = some destOpt) :
+    ∃ rest nodes' nextT nextArgs,
+      hops = bi :: rest ∧
+      symExecBlockWithArgs origM origF origB nodes sargs =
+        some (nodes', [], .jump nextT nextArgs) ∧
+      resolveEdgeHops origM origF fcert nodes' nextT nextArgs rest =
+        some (nodesEnd, destOrig, destArgs) := by
+  cases hops with
+  | nil =>
+      simp only [resolveEdgeHops, Option.some.injEq, Prod.mk.injEq] at hRes
+      rcases hRes with ⟨_, rfl, _⟩
+      rw [hNonLive] at hDest; cases hDest
+  | cons hop rest =>
+      simp only [resolveEdgeHops] at hRes
+      by_cases hne : (bi != hop) = true
+      · simp only [hne, ↓reduceIte] at hRes; cases hRes
+      · have heq : hop = bi := (beq_iff_eq.mp (by simpa [bne] using hne)).symm
+        rw [heq] at hRes ⊢
+        simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, hb] at hRes
+        cases hr : fcert.blocks[bi]? with
+        | none => simp only [hr] at hRes; cases hRes
+        | some rule =>
+            simp only [hr] at hRes
+            split at hRes
+            · cases hRes
+            · cases hs : symExecBlockWithArgs origM origF origB nodes sargs with
+              | none => simp only [hs] at hRes; cases hRes
+              | some p =>
+                  rcases p with ⟨nodes', effs, term⟩
+                  cases effs with
+                  | cons _ _ => simp only [hs] at hRes; cases hRes
+                  | nil =>
+                      cases term with
+                      | brIf _ _ _ _ _ => simp only [hs] at hRes; cases hRes
+                      | ret _ => simp only [hs] at hRes; cases hRes
+                      | jump nextT nextArgs =>
+                          simp only [hs] at hRes
+                          exact ⟨rest, nodes', nextT, nextArgs, rfl, rfl, hRes⟩
+
+private theorem symExecBlock_nonBrIf_ne_brIf {m : ModuleV2} {f : FunctionV2} {b : BlockV2}
+    {nodes nodes' : List SymNode} {effs : List SymEffect} {c tt et : Nat} {ta ea : List Nat}
+    (hNotBr : isBrIfTerm b.term = false)
+    (hSym : symExecBlock m f b nodes = some (nodes', effs, .brIf c tt ta et ea)) : False := by
+  unfold symExecBlock at hSym
+  cases hbp : bindBlockSymParams f nodes b.params 0
+      (List.replicate f.valueTypes.length 0) (List.replicate f.valueTypes.length false) with
+  | none => simp only [hbp] at hSym; cases hSym
+  | some s1 =>
+      rcases s1 with ⟨n1, vm1, vd1⟩
+      simp only [hbp, symExecBlockBody] at hSym
+      cases hsi : symExecInstrs m n1 b.instrs vm1 vd1 [] with
+      | none => simp only [hsi] at hSym; cases hSym
+      | some s2 =>
+          rcases s2 with ⟨n2, vm2, vd2, ef⟩
+          simp only [hsi] at hSym
+          cases ht : b.term with
+          | brIf _ _ _ _ _ => simp [ht, isBrIfTerm] at hNotBr
+          | jump t a =>
+              simp only [ht] at hSym
+              cases hm : mapSymIds vm2 vd2 a <;> simp only [hm] at hSym <;> cases hSym
+          | ret v =>
+              simp only [ht] at hSym
+              cases hvm : vm2[v]? <;> cases hvd : vd2[v]? <;> simp only [hvm, hvd] at hSym <;>
+                try cases hSym
+              rename_i bv; cases bv <;> cases hSym
+
+private theorem validateOptLiveBlock_unpack {origM optM : ModuleV2} {origF optF : FunctionV2}
+    {origB optB : BlockV2} {fcert : OptFuncCert} {ob : Nat} {h1 h2 : List Nat}
+    (hopb : optF.blocks[ob]? = some optB)
+    (hLive : validateOptLiveBlock origM origF origB optM optF fcert ob h1 h2 = true) :
+    ∃ nodes1 origEff origTerm nodes2 mappedTerm optNodes optEff optTerm,
+      symExecBlock origM origF origB [] = some (nodes1, origEff, origTerm) ∧
+      remapOrigTerm origM origF fcert nodes1 origTerm h1 h2 = some (nodes2, mappedTerm) ∧
+      symExecBlock optM optF optB nodes2 = some (optNodes, optEff, optTerm) ∧
+      origEff = optEff ∧ mappedTerm = optTerm := by
+  unfold validateOptLiveBlock at hLive
+  rw [hopb] at hLive; dsimp only at hLive
+  split at hLive
+  · cases hLive
+  · cases hs1 : symExecBlock origM origF origB [] with
+    | none => rw [hs1] at hLive; cases hLive
+    | some p1 =>
+        rcases p1 with ⟨nodes1, origEff, origTerm⟩
+        rw [hs1] at hLive; dsimp only at hLive
+        cases hrm : remapOrigTerm origM origF fcert nodes1 origTerm h1 h2 with
+        | none => rw [hrm] at hLive; cases hLive
+        | some p2 =>
+            rcases p2 with ⟨nodes2, mappedTerm⟩
+            rw [hrm] at hLive; dsimp only at hLive
+            cases hs2 : symExecBlock optM optF optB nodes2 with
+            | none => rw [hs2] at hLive; cases hLive
+            | some p3 =>
+                rcases p3 with ⟨optNodes, optEff, optTerm⟩
+                rw [hs2] at hLive; dsimp only at hLive
+                simp only [Bool.and_eq_true, beq_iff_eq] at hLive
+                exact ⟨nodes1, origEff, origTerm, nodes2, mappedTerm, optNodes, optEff, optTerm,
+                  rfl, hrm, hs2, hLive.1, hLive.2⟩
 
 private theorem classifyOrigBrIfCond_sound {orig : ModuleV2} {origF : FunctionV2} {origB : BlockV2}
     {fi bi : Nat} {cond tt et : Nat} {ta ea : List Nat} {out : IrBranchOutcome}
@@ -7746,12 +7948,168 @@ private theorem extractIrBranchesBlocksAux_spec {orig opt : ModuleV2} {cert : Op
                             validateIrOpt_dead_unreachable orig opt cert hVal hcf hrl entryFi args initMem fuel⟩
                       | foldedTrampoline =>
                           simp only [classifyBlockBrIfRule] at hcl
-                          simp only [validateOptBlockRule, decide_eq_true_eq] at hRuleOk
+                          simp only [validateOptBlockRule, Bool.and_eq_true, decide_eq_true_eq] at hRuleOk
+                          rcases hRuleOk with ⟨hBiGt, hRef⟩
                           have hCS := classifyOrigBrIfCond_sound hRel.valOrig hof hOrigB hTerm hcl
                           cases outcome with
                           | constantFolded taken => exact ⟨hCS, Or.inl hrl⟩
-                          | sameTargetFolded => exact Or.inr ⟨hrl, hRuleOk, hCS.1, hCS.2⟩
-                          | jumpThreaded => exact ⟨hrl, hRuleOk⟩
+                          | sameTargetFolded => exact Or.inr ⟨hrl, hBiGt, hCS.1, hCS.2⟩
+                          | jumpThreaded =>
+                              have hNonLive : lookupLiveOptBlock fcert base = none := by
+                                simp [lookupLiveOptBlock, hrl]
+                              refine ⟨hrl, hBiGt, ?_, ?_⟩
+                              · unfold isHopReferencedInLiveRules at hRef
+                                rcases List.any_eq_true.mp hRef with ⟨srcRule, hSrcMem, hSrcHit⟩
+                                rcases List.getElem_of_mem hSrcMem with ⟨srcBi, hSrcLt, rfl⟩
+                                have hSrcAt : fcert.blocks[srcBi]? = some fcert.blocks[srcBi] :=
+                                  List.getElem?_eq_getElem hSrcLt
+                                cases hSR : fcert.blocks[srcBi] with
+                                | dead => rw [hSR] at hSrcHit; cases hSrcHit
+                                | foldedTrampoline => rw [hSR] at hSrcHit; cases hSrcHit
+                                | live srcOb sh1 sh2 =>
+                                    rw [hSR] at hSrcHit hSrcAt
+                                    simp only [Bool.or_eq_true, List.contains_eq_mem, decide_eq_true_eq] at hSrcHit
+                                    have hSrcOk := hRuleAll srcBi (.live srcOb sh1 sh2) hSrcAt
+                                    simp only [validateOptBlockRule] at hSrcOk
+                                    cases hSrcB : origF.blocks[srcBi]? with
+                                    | none => rw [hSrcB] at hSrcOk; cases hSrcOk
+                                    | some srcB =>
+                                        rw [hSrcB] at hSrcOk
+                                        have hSrcOptB : ∃ sb, optF.blocks[srcOb]? = some sb := by
+                                          unfold validateOptLiveBlock at hSrcOk
+                                          cases ho2 : optF.blocks[srcOb]? with
+                                          | none => rw [ho2] at hSrcOk; cases hSrcOk
+                                          | some sb => exact ⟨sb, rfl⟩
+                                        rcases hSrcOptB with ⟨sb, hsb⟩
+                                        rcases validateOptLiveBlock_unpack hsb hSrcOk with
+                                          ⟨n1, _, srcTerm, n2, mappedT, _, _, _, _, hrm, _, _, _⟩
+                                        have hHopStep : ∃ nodesIn sargsIn nodesOut nextT nextArgs,
+                                            symExecBlockWithArgs orig origF origB nodesIn sargsIn =
+                                              some (nodesOut, [], .jump nextT nextArgs) := by
+                                          cases srcTerm with
+                                          | ret _ =>
+                                              simp only [remapOrigTerm] at hrm
+                                              split at hrm
+                                              · rename_i hEmp
+                                                simp only [Bool.and_eq_true, List.isEmpty_iff] at hEmp
+                                                rcases hSrcHit with hm1 | hm2
+                                                · rw [hEmp.1] at hm1; cases hm1
+                                                · rw [hEmp.2] at hm2; cases hm2
+                                              · cases hrm
+                                          | jump t a =>
+                                              simp only [remapOrigTerm] at hrm
+                                              split at hrm
+                                              · cases hrm
+                                              · rename_i hEmp2
+                                                have hsh2Empty : sh2 = [] := by
+                                                  cases sh2 with
+                                                  | nil => rfl
+                                                  | cons _ _ => simp at hEmp2
+                                                cases hr1 : resolveEdgeHops orig origF fcert n1 t a sh1 with
+                                                | none => rw [hr1] at hrm; cases hrm
+                                                | some p1 =>
+                                                    rcases p1 with ⟨n1', d1, a1⟩
+                                                    have hIn1 : base ∈ sh1 := by
+                                                      rcases hSrcHit with hm1 | hm2
+                                                      · exact hm1
+                                                      · rw [hsh2Empty] at hm2; cases hm2
+                                                    rcases resolveEdgeHops_mem_effectFree_jump sh1 n1 t a n1' d1 a1 hr1 base hIn1 with
+                                                      ⟨hopB, ni, si, no, nt, na, hhb, hsym⟩
+                                                    rw [hOrigB] at hhb; cases hhb
+                                                    exact ⟨ni, si, no, nt, na, hsym⟩
+                                          | brIf c t1 a1 t2 a2 =>
+                                              simp only [remapOrigTerm] at hrm
+                                              cases hr1 : resolveEdgeHops orig origF fcert n1 t1 a1 sh1 with
+                                              | none => rw [hr1] at hrm; cases hrm
+                                              | some p1 =>
+                                                  rcases p1 with ⟨n1', d1, da1⟩
+                                                  rw [hr1] at hrm; dsimp only at hrm
+                                                  cases hl1 : lookupLiveOptBlock fcert d1 with
+                                                  | none => rw [hl1] at hrm; cases hrm
+                                                  | some o1 =>
+                                                      rw [hl1] at hrm; dsimp only at hrm
+                                                      cases hr2 : resolveEdgeHops orig origF fcert n1' t2 a2 sh2 with
+                                                      | none => rw [hr2] at hrm; cases hrm
+                                                      | some p2 =>
+                                                          rcases p2 with ⟨n2', d2, da2⟩
+                                                          rcases hSrcHit with hm1 | hm2
+                                                          · rcases resolveEdgeHops_mem_effectFree_jump sh1 n1 t1 a1 n1' d1 da1 hr1 base hm1 with
+                                                              ⟨hopB, ni, si, no, nt, na, hhb, hsym⟩
+                                                            rw [hOrigB] at hhb; cases hhb
+                                                            exact ⟨ni, si, no, nt, na, hsym⟩
+                                                          · rcases resolveEdgeHops_mem_effectFree_jump sh2 n1' t2 a2 n2' d2 da2 hr2 base hm2 with
+                                                              ⟨hopB, ni, si, no, nt, na, hhb, hsym⟩
+                                                            rw [hOrigB] at hhb; cases hhb
+                                                            exact ⟨ni, si, no, nt, na, hsym⟩
+                                        rcases hHopStep with ⟨ni, si, no, nt, na, hsym⟩
+                                        exact ⟨srcBi, srcOb, sh1, sh2, srcB, ni, si, no, nt, na,
+                                          hSrcAt, hSrcB, hSrcHit, hSrcOk, hsym⟩
+                              · intro predBi predOb ph1 ph2 predB nodes1 predEff predTerm hPredRule hPredB hPredSym
+                                have hPredOk := hRuleAll predBi (.live predOb ph1 ph2) hPredRule
+                                simp only [validateOptBlockRule, hPredB] at hPredOk
+                                have hPredOptB : ∃ pb, optF.blocks[predOb]? = some pb := by
+                                  unfold validateOptLiveBlock at hPredOk
+                                  cases ho2 : optF.blocks[predOb]? with
+                                  | none => rw [ho2] at hPredOk; cases hPredOk
+                                  | some pb => exact ⟨pb, rfl⟩
+                                rcases hPredOptB with ⟨pb, hpb⟩
+                                rcases validateOptLiveBlock_unpack hpb hPredOk with
+                                  ⟨n1, pEff, pTerm, n2, mTerm, _, _, _, hs1, hrm, _, _, _⟩
+                                rw [hPredSym] at hs1; cases hs1
+                                refine ⟨?_, ?_, ?_⟩
+                                · intro sargs hEq; subst hEq
+                                  simp only [remapOrigTerm] at hrm
+                                  split at hrm
+                                  · cases hrm
+                                  · cases hr1 : resolveEdgeHops orig origF fcert nodes1 base sargs ph1 with
+                                    | none => rw [hr1] at hrm; cases hrm
+                                    | some p1 =>
+                                        rcases p1 with ⟨nEnd, dOrig, dArgs⟩
+                                        rw [hr1] at hrm; dsimp only at hrm
+                                        cases hl1 : lookupLiveOptBlock fcert dOrig with
+                                        | none => rw [hl1] at hrm; cases hrm
+                                        | some dOpt =>
+                                            rcases resolveEdgeHops_enter_nonLive hOrigB hNonLive hr1 hl1 with
+                                              ⟨rest, nodes', nextT, nextArgs, hph, hsym, hrest⟩
+                                            exact ⟨rest, nodes', nextT, nextArgs, nEnd, dOrig, dArgs, dOpt,
+                                              hph, hsym, hrest, hl1⟩
+                                · intro c ta' et' ea' hEq; subst hEq
+                                  simp only [remapOrigTerm] at hrm
+                                  cases hr1 : resolveEdgeHops orig origF fcert nodes1 base ta' ph1 with
+                                  | none => rw [hr1] at hrm; cases hrm
+                                  | some p1 =>
+                                      rcases p1 with ⟨nEnd, dOrig, dArgs⟩
+                                      rw [hr1] at hrm; dsimp only at hrm
+                                      cases hl1 : lookupLiveOptBlock fcert dOrig with
+                                      | none => rw [hl1] at hrm; cases hrm
+                                      | some dOpt =>
+                                          rcases resolveEdgeHops_enter_nonLive hOrigB hNonLive hr1 hl1 with
+                                            ⟨rest, nodes', nextT, nextArgs, hph, hsym, hrest⟩
+                                          exact ⟨rest, nodes', nextT, nextArgs, nEnd, dOrig, dArgs, dOpt,
+                                            hph, hsym, hrest, hl1⟩
+                                · intro c tt' ta' ea' hEq; subst hEq
+                                  simp only [remapOrigTerm] at hrm
+                                  cases hr1 : resolveEdgeHops orig origF fcert nodes1 tt' ta' ph1 with
+                                  | none => rw [hr1] at hrm; cases hrm
+                                  | some p1 =>
+                                      rcases p1 with ⟨nodes1', ttOrig, ttArgs⟩
+                                      rw [hr1] at hrm; dsimp only at hrm
+                                      cases hl1 : lookupLiveOptBlock fcert ttOrig with
+                                      | none => rw [hl1] at hrm; cases hrm
+                                      | some _ =>
+                                          rw [hl1] at hrm; dsimp only at hrm
+                                          cases hr2 : resolveEdgeHops orig origF fcert nodes1' base ea' ph2 with
+                                          | none => rw [hr2] at hrm; cases hrm
+                                          | some p2 =>
+                                              rcases p2 with ⟨nEnd, dOrig, dArgs⟩
+                                              rw [hr2] at hrm; dsimp only at hrm
+                                              cases hl2 : lookupLiveOptBlock fcert dOrig with
+                                              | none => rw [hl2] at hrm; cases hrm
+                                              | some dOpt =>
+                                                  rcases resolveEdgeHops_enter_nonLive hOrigB hNonLive hr2 hl2 with
+                                                    ⟨rest, nodes', nextT, nextArgs, hph, hsym, hrest⟩
+                                                  exact ⟨nodes1', ttOrig, ttArgs, rest, nodes', nextT, nextArgs,
+                                                    nEnd, dOrig, dArgs, dOpt, rfl, hph, hsym, hrest, hl2⟩
                           | surviving _ | deadBlock => cases hCS
                       | live ob h1 h2 =>
                           simp only [validateOptBlockRule, hOrigB] at hRuleOk
@@ -7776,7 +8134,107 @@ private theorem extractIrBranchesBlocksAux_spec {orig opt : ModuleV2} {cert : Op
                                         exact ⟨hCS, Or.inr ⟨ob, h1, h2, optB, hrl, hopb, hOptBrF⟩⟩
                                     | surviving _ | sameTargetFolded | jumpThreaded | deadBlock =>
                                         cases hcl
-                                        exact Or.inl ⟨ob, h1, h2, optB, hrl, hopb, hOptBrF, hRuleOk⟩
+                                        apply Or.inl
+                                        rcases validateOptLiveBlock_unpack hopb hRuleOk with
+                                          ⟨n2, origEff, origTerm, n2a, mappedT, optNodes, optEff, optTerm,
+                                            hOrigSym, hrm, hOptSym, hEffEq, hTermEq⟩
+                                        subst hEffEq; subst hTermEq
+                                        unfold classifyOrigBrIfCond at hcc
+                                        rw [hTerm] at hcc; dsimp only at hcc
+                                        cases hbp : bindBlockSymParams origF [] origB.params 0
+                                            (List.replicate origF.valueTypes.length 0)
+                                            (List.replicate origF.valueTypes.length false) with
+                                        | none => rw [hbp] at hcc; cases hcc
+                                        | some s1 =>
+                                            rcases s1 with ⟨nodes1, vm1, vd1⟩
+                                            rw [hbp] at hcc; dsimp only at hcc
+                                            cases hsi : symExecInstrs orig nodes1 origB.instrs vm1 vd1 [] with
+                                            | none => rw [hsi] at hcc; cases hcc
+                                            | some s2 =>
+                                                rcases s2 with ⟨nodes2, vm2, vd2, effs⟩
+                                                rw [hsi] at hcc; dsimp only at hcc
+                                                cases hvm : vm2[cond]? with
+                                                | none => simp only [hvm] at hcc; cases hcc
+                                                | some sc =>
+                                                    cases hvd : vd2[cond]? with
+                                                    | none => simp only [hvm, hvd] at hcc; cases hcc
+                                                    | some bc =>
+                                                        cases bc with
+                                                        | false => simp only [hvm, hvd] at hcc; cases hcc
+                                                        | true =>
+                                                            cases hmta : mapSymIds vm2 vd2 ta with
+                                                            | none => simp only [hvm, hvd, hmta] at hcc; cases hcc
+                                                            | some sta =>
+                                                                cases hmea : mapSymIds vm2 vd2 ea with
+                                                                | none => simp only [hvm, hvd, hmta, hmea] at hcc; cases hcc
+                                                                | some sea =>
+                                                                    simp only [hvm, hvd, hmta, hmea] at hcc
+                                                                    cases hgc : arenaGetConst nodes2 sc with
+                                                                    | some p =>
+                                                                        rcases p with ⟨_, cv⟩
+                                                                        simp only [hgc] at hcc; cases hcc
+                                                                    | none =>
+                                                                        simp only [symExecBlock, hbp, symExecBlockBody, hsi, hTerm, hvm, hvd, hmta, hmea, hgc] at hOrigSym
+                                                                        by_cases hSame : (tt == et && sta == sea) = true
+                                                                        · simp only [hSame, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hOrigSym
+                                                                          rcases hOrigSym with ⟨rfl, rfl, rfl⟩
+                                                                          simp only [Bool.and_eq_true, beq_iff_eq] at hSame
+                                                                          rcases hSame with ⟨hTtEq, hStaEq⟩
+                                                                          simp only [remapOrigTerm] at hrm
+                                                                          split at hrm
+                                                                          · cases hrm
+                                                                          · cases hr1 : resolveEdgeHops orig origF fcert nodes2 tt sta h1 with
+                                                                            | none => rw [hr1] at hrm; cases hrm
+                                                                            | some p1 =>
+                                                                                rcases p1 with ⟨nodes1a, ttOrig, ttArgs⟩
+                                                                                rw [hr1] at hrm; dsimp only at hrm
+                                                                                cases hl1 : lookupLiveOptBlock fcert ttOrig with
+                                                                                | none => rw [hl1] at hrm; cases hrm
+                                                                                | some destOpt =>
+                                                                                    rw [hl1] at hrm
+                                                                                    simp only [Option.some.injEq, Prod.mk.injEq] at hrm
+                                                                                    rcases hrm with ⟨rfl, rfl⟩
+                                                                                    exact ⟨ob, h1, h2, optB, nodes1, vm1, vd1, nodes2, vm2, vd2,
+                                                                                      effs, sc, sta, sea, nodes1a, ttOrig, ttArgs, nodes1a, destOpt, optNodes,
+                                                                                      hrl, hopb, hOptBrF, rfl, hsi, hvm, hvd, hmta, hmea,
+                                                                                      hr1, hl1, Or.inl ⟨hTtEq, hStaEq, rfl⟩, hOptSym⟩
+                                                                        · have hSameF : (tt == et && sta == sea) = false := Bool.eq_false_iff.mpr hSame
+                                                                          simp only [hSameF, Bool.false_eq_true, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hOrigSym
+                                                                          rcases hOrigSym with ⟨rfl, rfl, rfl⟩
+                                                                          simp only [remapOrigTerm] at hrm
+                                                                          cases hr1 : resolveEdgeHops orig origF fcert nodes2 tt sta h1 with
+                                                                          | none => rw [hr1] at hrm; cases hrm
+                                                                          | some p1 =>
+                                                                              rcases p1 with ⟨nodes1a, ttOrig, ttArgs⟩
+                                                                              rw [hr1] at hrm; dsimp only at hrm
+                                                                              cases hl1 : lookupLiveOptBlock fcert ttOrig with
+                                                                              | none => rw [hl1] at hrm; cases hrm
+                                                                              | some ttOpt =>
+                                                                                  rw [hl1] at hrm; dsimp only at hrm
+                                                                                  cases hr2 : resolveEdgeHops orig origF fcert nodes1a et sea h2 with
+                                                                                  | none => rw [hr2] at hrm; cases hrm
+                                                                                  | some p2 =>
+                                                                                      rcases p2 with ⟨nodes2a, etOrig, etArgs⟩
+                                                                                      rw [hr2] at hrm; dsimp only at hrm
+                                                                                      cases hl2 : lookupLiveOptBlock fcert etOrig with
+                                                                                      | none => rw [hl2] at hrm; cases hrm
+                                                                                      | some etOpt =>
+                                                                                          rw [hl2] at hrm; dsimp only at hrm
+                                                                                          by_cases hEqEdge : (ttOpt == etOpt && ttArgs == etArgs) = true
+                                                                                          · simp only [hEqEdge, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hrm
+                                                                                            rcases hrm with ⟨rfl, rfl⟩
+                                                                                            simp only [Bool.and_eq_true, beq_iff_eq] at hEqEdge
+                                                                                            rcases hEqEdge with ⟨hOptEq, hArgsEq⟩
+                                                                                            subst hOptEq
+                                                                                            exact ⟨ob, h1, h2, optB, nodes1, vm1, vd1, nodes2, vm2, vd2,
+                                                                                              effs, sc, sta, sea, nodes1a, ttOrig, ttArgs, nodes2a, ttOpt, optNodes,
+                                                                                              hrl, hopb, hOptBrF, rfl, hsi, hvm, hvd, hmta, hmea,
+                                                                                              hr1, hl1, Or.inr ⟨etOrig, etArgs, hr2, hl2, hArgsEq.symm⟩, hOptSym⟩
+                                                                                          · have hEqEdgeF : (ttOpt == etOpt && ttArgs == etArgs) = false :=
+                                                                                              Bool.eq_false_iff.mpr hEqEdge
+                                                                                            simp only [hEqEdgeF, Bool.false_eq_true, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hrm
+                                                                                            rcases hrm with ⟨rfl, rfl⟩
+                                                                                            exact absurd hOptSym (fun hS => symExecBlock_nonBrIf_ne_brIf hOptBrF hS)
                     refine ⟨?_, ?_, ?_⟩
                     · intro p hp
                       simp at hp

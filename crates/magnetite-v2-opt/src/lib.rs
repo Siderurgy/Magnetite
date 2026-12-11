@@ -871,5 +871,10 @@ mod tests {
             edge2_hops: vec![],
         };
         assert!(!validate_ir_opt(&orig, &art.opt_module, &bad_cert));
+
+        // N7: Disguise unreferenced dead BrIf block 1 as FoldedTrampoline -> must reject!
+        let mut bad_cert = art.opt_cert.clone();
+        bad_cert.funcs[0].blocks[1] = OptBlockRule::FoldedTrampoline;
+        assert!(!validate_ir_opt(&orig, &art.opt_module, &bad_cert));
     }
 }

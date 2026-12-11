@@ -225,24 +225,24 @@ fn write_u64_le(out: &mut Vec<u8>, v: u64) {
     write_u32_le(out, hi);
 }
 
-fn write_bytes_at(out: &mut Vec<u8>, src: &[u8], i: usize) {
-    if i < src.len() {
+fn write_bytes_at(out: &mut Vec<u8>, src: &[u8], mut i: usize) {
+    while i < src.len() {
         out.push(src[i]);
-        write_bytes_at(out, src, i + 1);
+        i += 1;
     }
 }
 
-fn write_u32_slice_at(out: &mut Vec<u8>, src: &[u32], i: usize) {
-    if i < src.len() {
+fn write_u32_slice_at(out: &mut Vec<u8>, src: &[u32], mut i: usize) {
+    while i < src.len() {
         write_u32_le(out, src[i]);
-        write_u32_slice_at(out, src, i + 1);
+        i += 1;
     }
 }
 
-fn write_int_ty_slice_at(out: &mut Vec<u8>, src: &[IntTy], i: usize) {
-    if i < src.len() {
+fn write_int_ty_slice_at(out: &mut Vec<u8>, src: &[IntTy], mut i: usize) {
+    while i < src.len() {
         out.push(encode_int_ty(src[i]));
-        write_int_ty_slice_at(out, src, i + 1);
+        i += 1;
     }
 }
 
@@ -317,10 +317,10 @@ fn write_instr_v2(out: &mut Vec<u8>, ins: &InstrV2) {
     }
 }
 
-fn write_instrs_at(out: &mut Vec<u8>, instrs: &[InstrV2], i: usize) {
-    if i < instrs.len() {
+fn write_instrs_at(out: &mut Vec<u8>, instrs: &[InstrV2], mut i: usize) {
+    while i < instrs.len() {
         write_instr_v2(out, &instrs[i]);
-        write_instrs_at(out, instrs, i + 1);
+        i += 1;
     }
 }
 
@@ -363,10 +363,10 @@ fn write_block_v2(out: &mut Vec<u8>, b: &BlockV2) {
     write_term_v2(out, &b.term);
 }
 
-fn write_blocks_at(out: &mut Vec<u8>, blocks: &[BlockV2], i: usize) {
-    if i < blocks.len() {
+fn write_blocks_at(out: &mut Vec<u8>, blocks: &[BlockV2], mut i: usize) {
+    while i < blocks.len() {
         write_block_v2(out, &blocks[i]);
-        write_blocks_at(out, blocks, i + 1);
+        i += 1;
     }
 }
 
@@ -381,10 +381,10 @@ fn write_function_v2(out: &mut Vec<u8>, f: &FunctionV2) {
     write_blocks_at(out, &f.blocks, 0);
 }
 
-fn write_functions_at(out: &mut Vec<u8>, funcs: &[FunctionV2], i: usize) {
-    if i < funcs.len() {
+fn write_functions_at(out: &mut Vec<u8>, funcs: &[FunctionV2], mut i: usize) {
+    while i < funcs.len() {
         write_function_v2(out, &funcs[i]);
-        write_functions_at(out, funcs, i + 1);
+        i += 1;
     }
 }
 
@@ -485,40 +485,40 @@ fn read_u64_le(bytes: &[u8], pos: usize) -> Option<(u64, usize)> {
 
 fn read_bytes_n(
     bytes: &[u8],
-    pos: usize,
-    rem: u32,
+    mut pos: usize,
+    mut rem: u32,
     mut out: Vec<u8>,
 ) -> Option<(Vec<u8>, usize)> {
-    if rem == 0 {
-        Some((out, pos))
-    } else {
+    while rem > 0 {
         match read_u8(bytes, pos) {
-            None => None,
+            None => return None,
             Some((b, p1)) => {
                 out.push(b);
-                read_bytes_n(bytes, p1, rem - 1, out)
+                pos = p1;
+                rem -= 1;
             }
         }
     }
+    Some((out, pos))
 }
 
 fn read_u32_vec_n(
     bytes: &[u8],
-    pos: usize,
-    rem: u32,
+    mut pos: usize,
+    mut rem: u32,
     mut out: Vec<u32>,
 ) -> Option<(Vec<u32>, usize)> {
-    if rem == 0 {
-        Some((out, pos))
-    } else {
+    while rem > 0 {
         match read_u32_le(bytes, pos) {
-            None => None,
+            None => return None,
             Some((v, p1)) => {
                 out.push(v);
-                read_u32_vec_n(bytes, p1, rem - 1, out)
+                pos = p1;
+                rem -= 1;
             }
         }
     }
+    Some((out, pos))
 }
 
 fn read_u32_vec(bytes: &[u8], pos: usize) -> Option<(Vec<u32>, usize)> {
@@ -530,21 +530,21 @@ fn read_u32_vec(bytes: &[u8], pos: usize) -> Option<(Vec<u32>, usize)> {
 
 fn read_int_ty_vec_n(
     bytes: &[u8],
-    pos: usize,
-    rem: u32,
+    mut pos: usize,
+    mut rem: u32,
     mut out: Vec<IntTy>,
 ) -> Option<(Vec<IntTy>, usize)> {
-    if rem == 0 {
-        Some((out, pos))
-    } else {
+    while rem > 0 {
         match read_int_ty(bytes, pos) {
-            None => None,
+            None => return None,
             Some((ty, p1)) => {
                 out.push(ty);
-                read_int_ty_vec_n(bytes, p1, rem - 1, out)
+                pos = p1;
+                rem -= 1;
             }
         }
     }
+    Some((out, pos))
 }
 
 fn read_instr_v2(bytes: &[u8], pos: usize) -> Option<(InstrV2, usize)> {
@@ -711,21 +711,21 @@ fn read_instr_v2(bytes: &[u8], pos: usize) -> Option<(InstrV2, usize)> {
 
 fn read_instrs_n(
     bytes: &[u8],
-    pos: usize,
-    rem: u32,
+    mut pos: usize,
+    mut rem: u32,
     mut out: Vec<InstrV2>,
 ) -> Option<(Vec<InstrV2>, usize)> {
-    if rem == 0 {
-        Some((out, pos))
-    } else {
+    while rem > 0 {
         match read_instr_v2(bytes, pos) {
-            None => None,
+            None => return None,
             Some((ins, p1)) => {
                 out.push(ins);
-                read_instrs_n(bytes, p1, rem - 1, out)
+                pos = p1;
+                rem -= 1;
             }
         }
     }
+    Some((out, pos))
 }
 
 fn read_term_v2(bytes: &[u8], pos: usize) -> Option<(TermV2, usize)> {
@@ -817,21 +817,21 @@ fn read_block_v2(bytes: &[u8], pos: usize) -> Option<(BlockV2, usize)> {
 
 fn read_blocks_n(
     bytes: &[u8],
-    pos: usize,
-    rem: u32,
+    mut pos: usize,
+    mut rem: u32,
     mut out: Vec<BlockV2>,
 ) -> Option<(Vec<BlockV2>, usize)> {
-    if rem == 0 {
-        Some((out, pos))
-    } else {
+    while rem > 0 {
         match read_block_v2(bytes, pos) {
-            None => None,
+            None => return None,
             Some((b, p1)) => {
                 out.push(b);
-                read_blocks_n(bytes, p1, rem - 1, out)
+                pos = p1;
+                rem -= 1;
             }
         }
     }
+    Some((out, pos))
 }
 
 fn read_function_v2(bytes: &[u8], pos: usize) -> Option<(FunctionV2, usize)> {
@@ -881,21 +881,21 @@ fn read_function_v2(bytes: &[u8], pos: usize) -> Option<(FunctionV2, usize)> {
 
 fn read_functions_n(
     bytes: &[u8],
-    pos: usize,
-    rem: u32,
+    mut pos: usize,
+    mut rem: u32,
     mut out: Vec<FunctionV2>,
 ) -> Option<(Vec<FunctionV2>, usize)> {
-    if rem == 0 {
-        Some((out, pos))
-    } else {
+    while rem > 0 {
         match read_function_v2(bytes, pos) {
-            None => None,
+            None => return None,
             Some((f, p1)) => {
                 out.push(f);
-                read_functions_n(bytes, p1, rem - 1, out)
+                pos = p1;
+                rem -= 1;
             }
         }
     }
+    Some((out, pos))
 }
 
 /// Fail-closed decoder for the canonical MiniIR v2 binary interchange format.

@@ -387,25 +387,32 @@ private theorem write_bytes_at_spec :
       magnetite_ir_v2.codec.write_bytes_at out src i = ok out' →
       bytesToList out'.val = bytesToList out.val ++ bytesToList (src.val.drop i.val)
   | 0, out, out', src, i, hk, h => by
-      rw [magnetite_ir_v2.codec.write_bytes_at] at h
+      unfold magnetite_ir_v2.codec.write_bytes_at magnetite_ir_v2.codec.write_bytes_at_loop at h
+      rw [loop] at h
+      unfold magnetite_ir_v2.codec.write_bytes_at_loop.body at h
       have hnot : ¬ (i < Slice.len src) := by
         change ¬ (i.val < src.val.length); omega
-      simp only [hnot, ↓reduceIte, ok.injEq] at h
+      simp only [hnot, ↓reduceIte, bind_ok, ok.injEq] at h
       subst h
       have hd : src.val.drop i.val = [] := List.drop_eq_nil_iff.mpr (by omega)
       simp [hd, bytesToList]
   | k + 1, out, out', src, i, hk, h => by
-      rw [magnetite_ir_v2.codec.write_bytes_at] at h
+      unfold magnetite_ir_v2.codec.write_bytes_at magnetite_ir_v2.codec.write_bytes_at_loop at h
+      rw [loop] at h
+      rcases ok_bind_elim h with ⟨cf, hcf, hloop⟩
+      unfold magnetite_ir_v2.codec.write_bytes_at_loop.body at hcf
       have hlt : i < Slice.len src := by
         change i.val < src.val.length; omega
-      simp only [hlt, ↓reduceIte] at h
-      rcases ok_bind_elim h with ⟨b, hb, h⟩
-      rcases ok_bind_elim h with ⟨o1, ho1, h⟩
-      rcases ok_bind_elim h with ⟨i1, hi1, hrec⟩
+      simp only [hlt, ↓reduceIte] at hcf
+      rcases ok_bind_elim hcf with ⟨b, hb, hcf⟩
+      rcases ok_bind_elim hcf with ⟨o1, ho1, hcf⟩
+      rcases ok_bind_elim hcf with ⟨i1, hi1, hcf⟩
+      simp only [ok.injEq] at hcf; subst hcf
+      dsimp only at hloop
       have ⟨hlt', hget⟩ := slice_index_ok hb
       have hp := bytesToList_push ho1
       have hadd := usize_add_1_ok hi1
-      have hih := write_bytes_at_spec k o1 out' src i1 (by omega) hrec
+      have hih := write_bytes_at_spec k o1 out' src i1 (by omega) hloop
       have hdrop : src.val.drop i.val = b :: src.val.drop (i.val + 1) := by
         rw [List.drop_eq_getElem_cons hlt']
         have : src.val[i.val] = b := by
@@ -422,25 +429,32 @@ private theorem write_u32_slice_at_spec :
       bytesToList out'.val =
         bytesToList out.val ++ encodeNat32List (u32sToNatList (src.val.drop i.val))
   | 0, out, out', src, i, hk, h => by
-      rw [magnetite_ir_v2.codec.write_u32_slice_at] at h
+      unfold magnetite_ir_v2.codec.write_u32_slice_at magnetite_ir_v2.codec.write_u32_slice_at_loop at h
+      rw [loop] at h
+      unfold magnetite_ir_v2.codec.write_u32_slice_at_loop.body at h
       have hnot : ¬ (i < Slice.len src) := by
         change ¬ (i.val < src.val.length); omega
-      simp only [hnot, ↓reduceIte, ok.injEq] at h
+      simp only [hnot, ↓reduceIte, bind_ok, ok.injEq] at h
       subst h
       have hd : src.val.drop i.val = [] := List.drop_eq_nil_iff.mpr (by omega)
       simp [hd, u32sToNatList, encodeNat32List]
   | k + 1, out, out', src, i, hk, h => by
-      rw [magnetite_ir_v2.codec.write_u32_slice_at] at h
+      unfold magnetite_ir_v2.codec.write_u32_slice_at magnetite_ir_v2.codec.write_u32_slice_at_loop at h
+      rw [loop] at h
+      rcases ok_bind_elim h with ⟨cf, hcf, hloop⟩
+      unfold magnetite_ir_v2.codec.write_u32_slice_at_loop.body at hcf
       have hlt : i < Slice.len src := by
         change i.val < src.val.length; omega
-      simp only [hlt, ↓reduceIte] at h
-      rcases ok_bind_elim h with ⟨v, hv, h⟩
-      rcases ok_bind_elim h with ⟨o1, ho1, h⟩
-      rcases ok_bind_elim h with ⟨i1, hi1, hrec⟩
+      simp only [hlt, ↓reduceIte] at hcf
+      rcases ok_bind_elim hcf with ⟨v, hv, hcf⟩
+      rcases ok_bind_elim hcf with ⟨o1, ho1, hcf⟩
+      rcases ok_bind_elim hcf with ⟨i1, hi1, hcf⟩
+      simp only [ok.injEq] at hcf; subst hcf
+      dsimp only at hloop
       have ⟨hlt', hget⟩ := slice_index_ok hv
       have hw := write_u32_le_nat_spec ho1
       have hadd := usize_add_1_ok hi1
-      have hih := write_u32_slice_at_spec k o1 out' src i1 (by omega) hrec
+      have hih := write_u32_slice_at_spec k o1 out' src i1 (by omega) hloop
       have hdrop : src.val.drop i.val = v :: src.val.drop (i.val + 1) := by
         rw [List.drop_eq_getElem_cons hlt']
         have : src.val[i.val] = v := by
@@ -457,27 +471,34 @@ private theorem write_int_ty_slice_at_spec :
       bytesToList out'.val =
         bytesToList out.val ++ encodeIntTyList ((src.val.drop i.val).map liftIntTy)
   | 0, out, out', src, i, hk, h => by
-      rw [magnetite_ir_v2.codec.write_int_ty_slice_at] at h
+      unfold magnetite_ir_v2.codec.write_int_ty_slice_at magnetite_ir_v2.codec.write_int_ty_slice_at_loop at h
+      rw [loop] at h
+      unfold magnetite_ir_v2.codec.write_int_ty_slice_at_loop.body at h
       have hnot : ¬ (i < Slice.len src) := by
         change ¬ (i.val < src.val.length); omega
-      simp only [hnot, ↓reduceIte, ok.injEq] at h
+      simp only [hnot, ↓reduceIte, bind_ok, ok.injEq] at h
       subst h
       have hd : src.val.drop i.val = [] := List.drop_eq_nil_iff.mpr (by omega)
       simp [hd, encodeIntTyList]
   | k + 1, out, out', src, i, hk, h => by
-      rw [magnetite_ir_v2.codec.write_int_ty_slice_at] at h
+      unfold magnetite_ir_v2.codec.write_int_ty_slice_at magnetite_ir_v2.codec.write_int_ty_slice_at_loop at h
+      rw [loop] at h
+      rcases ok_bind_elim h with ⟨cf, hcf, hloop⟩
+      unfold magnetite_ir_v2.codec.write_int_ty_slice_at_loop.body at hcf
       have hlt : i < Slice.len src := by
         change i.val < src.val.length; omega
-      simp only [hlt, ↓reduceIte] at h
-      rcases ok_bind_elim h with ⟨it, hit, h⟩
-      rcases ok_bind_elim h with ⟨tb, htb, h⟩
-      rcases ok_bind_elim h with ⟨o1, ho1, h⟩
-      rcases ok_bind_elim h with ⟨i1, hi1, hrec⟩
+      simp only [hlt, ↓reduceIte] at hcf
+      rcases ok_bind_elim hcf with ⟨it, hit, hcf⟩
+      rcases ok_bind_elim hcf with ⟨tb, htb, hcf⟩
+      rcases ok_bind_elim hcf with ⟨o1, ho1, hcf⟩
+      rcases ok_bind_elim hcf with ⟨i1, hi1, hcf⟩
+      simp only [ok.injEq] at hcf; subst hcf
+      dsimp only at hloop
       have ⟨hlt', hget⟩ := slice_index_ok hit
       have henc := encode_int_ty_spec it htb
       have hp := bytesToList_push ho1
       have hadd := usize_add_1_ok hi1
-      have hih := write_int_ty_slice_at_spec k o1 out' src i1 (by omega) hrec
+      have hih := write_int_ty_slice_at_spec k o1 out' src i1 (by omega) hloop
       have hdrop : src.val.drop i.val = it :: src.val.drop (i.val + 1) := by
         rw [List.drop_eq_getElem_cons hlt']
         have : src.val[i.val] = it := by
@@ -596,25 +617,32 @@ private theorem write_instrs_at_spec :
       bytesToList out'.val =
         bytesToList out.val ++ encodeInstrList ((src.val.drop i.val).map liftInstrV2)
   | 0, out, out', src, i, hk, h => by
-      rw [magnetite_ir_v2.codec.write_instrs_at] at h
+      unfold magnetite_ir_v2.codec.write_instrs_at magnetite_ir_v2.codec.write_instrs_at_loop at h
+      rw [loop] at h
+      unfold magnetite_ir_v2.codec.write_instrs_at_loop.body at h
       have hnot : ¬ (i < Slice.len src) := by
         change ¬ (i.val < src.val.length); omega
-      simp only [hnot, ↓reduceIte, ok.injEq] at h
+      simp only [hnot, ↓reduceIte, bind_ok, ok.injEq] at h
       subst h
       have hd : src.val.drop i.val = [] := List.drop_eq_nil_iff.mpr (by omega)
       simp [hd, encodeInstrList]
   | k + 1, out, out', src, i, hk, h => by
-      rw [magnetite_ir_v2.codec.write_instrs_at] at h
+      unfold magnetite_ir_v2.codec.write_instrs_at magnetite_ir_v2.codec.write_instrs_at_loop at h
+      rw [loop] at h
+      rcases ok_bind_elim h with ⟨cf, hcf, hloop⟩
+      unfold magnetite_ir_v2.codec.write_instrs_at_loop.body at hcf
       have hlt : i < Slice.len src := by
         change i.val < src.val.length; omega
-      simp only [hlt, ↓reduceIte] at h
-      rcases ok_bind_elim h with ⟨iv, hiv, h⟩
-      rcases ok_bind_elim h with ⟨o1, ho1, h⟩
-      rcases ok_bind_elim h with ⟨i1, hi1, hrec⟩
+      simp only [hlt, ↓reduceIte] at hcf
+      rcases ok_bind_elim hcf with ⟨iv, hiv, hcf⟩
+      rcases ok_bind_elim hcf with ⟨o1, ho1, hcf⟩
+      rcases ok_bind_elim hcf with ⟨i1, hi1, hcf⟩
+      simp only [ok.injEq] at hcf; subst hcf
+      dsimp only at hloop
       have ⟨hlt', hget⟩ := slice_index_ok hiv
       have hw := write_instr_v2_spec ho1
       have hadd := usize_add_1_ok hi1
-      have hih := write_instrs_at_spec k o1 out' src i1 (by omega) hrec
+      have hih := write_instrs_at_spec k o1 out' src i1 (by omega) hloop
       have hdrop : src.val.drop i.val = iv :: src.val.drop (i.val + 1) := by
         rw [List.drop_eq_getElem_cons hlt']
         have : src.val[i.val] = iv := by
@@ -694,25 +722,32 @@ private theorem write_blocks_at_spec :
       bytesToList out'.val =
         bytesToList out.val ++ encodeBlockList ((src.val.drop i.val).map liftBlockV2)
   | 0, out, out', src, i, hk, h => by
-      rw [magnetite_ir_v2.codec.write_blocks_at] at h
+      unfold magnetite_ir_v2.codec.write_blocks_at magnetite_ir_v2.codec.write_blocks_at_loop at h
+      rw [loop] at h
+      unfold magnetite_ir_v2.codec.write_blocks_at_loop.body at h
       have hnot : ¬ (i < Slice.len src) := by
         change ¬ (i.val < src.val.length); omega
-      simp only [hnot, ↓reduceIte, ok.injEq] at h
+      simp only [hnot, ↓reduceIte, bind_ok, ok.injEq] at h
       subst h
       have hd : src.val.drop i.val = [] := List.drop_eq_nil_iff.mpr (by omega)
       simp [hd, encodeBlockList]
   | k + 1, out, out', src, i, hk, h => by
-      rw [magnetite_ir_v2.codec.write_blocks_at] at h
+      unfold magnetite_ir_v2.codec.write_blocks_at magnetite_ir_v2.codec.write_blocks_at_loop at h
+      rw [loop] at h
+      rcases ok_bind_elim h with ⟨cf, hcf, hloop⟩
+      unfold magnetite_ir_v2.codec.write_blocks_at_loop.body at hcf
       have hlt : i < Slice.len src := by
         change i.val < src.val.length; omega
-      simp only [hlt, ↓reduceIte] at h
-      rcases ok_bind_elim h with ⟨bv, hbv, h⟩
-      rcases ok_bind_elim h with ⟨o1, ho1, h⟩
-      rcases ok_bind_elim h with ⟨i1, hi1, hrec⟩
+      simp only [hlt, ↓reduceIte] at hcf
+      rcases ok_bind_elim hcf with ⟨bv, hbv, hcf⟩
+      rcases ok_bind_elim hcf with ⟨o1, ho1, hcf⟩
+      rcases ok_bind_elim hcf with ⟨i1, hi1, hcf⟩
+      simp only [ok.injEq] at hcf; subst hcf
+      dsimp only at hloop
       have ⟨hlt', hget⟩ := slice_index_ok hbv
       have hw := write_block_v2_spec ho1
       have hadd := usize_add_1_ok hi1
-      have hih := write_blocks_at_spec k o1 out' src i1 (by omega) hrec
+      have hih := write_blocks_at_spec k o1 out' src i1 (by omega) hloop
       have hdrop : src.val.drop i.val = bv :: src.val.drop (i.val + 1) := by
         rw [List.drop_eq_getElem_cons hlt']
         have : src.val[i.val] = bv := by
@@ -756,25 +791,32 @@ private theorem write_functions_at_spec :
       bytesToList out'.val =
         bytesToList out.val ++ encodeFunctionList ((src.val.drop i.val).map liftFunctionV2)
   | 0, out, out', src, i, hk, h => by
-      rw [magnetite_ir_v2.codec.write_functions_at] at h
+      unfold magnetite_ir_v2.codec.write_functions_at magnetite_ir_v2.codec.write_functions_at_loop at h
+      rw [loop] at h
+      unfold magnetite_ir_v2.codec.write_functions_at_loop.body at h
       have hnot : ¬ (i < Slice.len src) := by
         change ¬ (i.val < src.val.length); omega
-      simp only [hnot, ↓reduceIte, ok.injEq] at h
+      simp only [hnot, ↓reduceIte, bind_ok, ok.injEq] at h
       subst h
       have hd : src.val.drop i.val = [] := List.drop_eq_nil_iff.mpr (by omega)
       simp [hd, encodeFunctionList]
   | k + 1, out, out', src, i, hk, h => by
-      rw [magnetite_ir_v2.codec.write_functions_at] at h
+      unfold magnetite_ir_v2.codec.write_functions_at magnetite_ir_v2.codec.write_functions_at_loop at h
+      rw [loop] at h
+      rcases ok_bind_elim h with ⟨cf, hcf, hloop⟩
+      unfold magnetite_ir_v2.codec.write_functions_at_loop.body at hcf
       have hlt : i < Slice.len src := by
         change i.val < src.val.length; omega
-      simp only [hlt, ↓reduceIte] at h
-      rcases ok_bind_elim h with ⟨fv, hfv, h⟩
-      rcases ok_bind_elim h with ⟨o1, ho1, h⟩
-      rcases ok_bind_elim h with ⟨i1, hi1, hrec⟩
+      simp only [hlt, ↓reduceIte] at hcf
+      rcases ok_bind_elim hcf with ⟨fv, hfv, hcf⟩
+      rcases ok_bind_elim hcf with ⟨o1, ho1, hcf⟩
+      rcases ok_bind_elim hcf with ⟨i1, hi1, hcf⟩
+      simp only [ok.injEq] at hcf; subst hcf
+      dsimp only at hloop
       have ⟨hlt', hget⟩ := slice_index_ok hfv
       have hw := write_function_v2_spec ho1
       have hadd := usize_add_1_ok hi1
-      have hih := write_functions_at_spec k o1 out' src i1 (by omega) hrec
+      have hih := write_functions_at_spec k o1 out' src i1 (by omega) hloop
       have hdrop : src.val.drop i.val = fv :: src.val.drop (i.val + 1) := by
         rw [List.drop_eq_getElem_cons hlt']
         have : src.val[i.val] = fv := by
@@ -1186,27 +1228,37 @@ private theorem read_bytes_n_spec :
       (readBytesN (bytesToList bytes.val) pos.val n).map fun (xs, p) =>
         (bytesToList out.val ++ xs, p)
   | 0, bytes, pos, rem, out, res, hrem, h => by
-      rw [magnetite_ir_v2.codec.read_bytes_n] at h
-      have h0 : rem = 0#u32 := u32_eq_of_val_eq hrem
-      simp only [h0, ↓reduceIte, ok.injEq] at h; subst h
+      unfold magnetite_ir_v2.codec.read_bytes_n magnetite_ir_v2.codec.read_bytes_n_loop at h
+      rw [loop] at h
+      unfold magnetite_ir_v2.codec.read_bytes_n_loop.body at h
+      have hnot : ¬ (rem > 0#u32) := by show ¬ (0 < rem.val); omega
+      simp only [hnot, ↓reduceIte, bind_ok, ok.injEq] at h; subst h
       simp [readBytesN]
   | n + 1, bytes, pos, rem, out, res, hrem, h => by
-      rw [magnetite_ir_v2.codec.read_bytes_n] at h
-      have hne : rem ≠ 0#u32 := by intro heq; subst heq; simp at hrem
-      simp only [hne, ↓reduceIte] at h
-      rcases ok_bind_elim h with ⟨o, ho, h⟩
+      unfold magnetite_ir_v2.codec.read_bytes_n magnetite_ir_v2.codec.read_bytes_n_loop at h
+      rw [loop] at h
+      rcases ok_bind_elim h with ⟨cf, hcf, hloop⟩
+      unfold magnetite_ir_v2.codec.read_bytes_n_loop.body at hcf
+      have hgt : rem > 0#u32 := by show 0 < rem.val; omega
+      simp only [hgt, ↓reduceIte] at hcf
+      rcases ok_bind_elim hcf with ⟨o, ho, hcf⟩
       unfold readBytesN
       rw [← read_u8_spec ho]
       cases o with
-      | none => simp only [ok.injEq] at h; subst h; rfl
+      | none =>
+          simp only [ok.injEq] at hcf; subst hcf
+          simp only [ok.injEq] at hloop; subst hloop; rfl
       | some bp =>
           rcases bp with ⟨b, p1⟩
-          simp only [Option.map_some] at h ⊢
-          rcases ok_bind_elim h with ⟨out1, hout1, h⟩
-          rcases ok_bind_elim h with ⟨rem1, hrem1, hrec⟩
+          dsimp only at hcf
+          simp only [Option.map_some]
+          rcases ok_bind_elim hcf with ⟨out1, hout1, hcf⟩
+          rcases ok_bind_elim hcf with ⟨rem1, hrem1, hcf⟩
+          simp only [ok.injEq] at hcf; subst hcf
+          dsimp only at hloop
           have hp := bytesToList_push hout1
           have ⟨_, hsub⟩ := u32_sub_1_ok hrem1
-          have hih := read_bytes_n_spec n bytes p1 rem1 out1 res (by omega) hrec
+          have hih := read_bytes_n_spec n bytes p1 rem1 out1 res (by omega) hloop
           rw [hih]
           cases hr : readBytesN (bytesToList bytes.val) p1.val n with
           | none => rfl
@@ -1223,27 +1275,37 @@ private theorem read_u32_vec_n_spec :
       (readNat32ListN (bytesToList bytes.val) pos.val n).map fun (xs, p) =>
         (u32sToNatList out.val ++ xs, p)
   | 0, bytes, pos, rem, out, res, hrem, h => by
-      rw [magnetite_ir_v2.codec.read_u32_vec_n] at h
-      have h0 : rem = 0#u32 := u32_eq_of_val_eq hrem
-      simp only [h0, ↓reduceIte, ok.injEq] at h; subst h
+      unfold magnetite_ir_v2.codec.read_u32_vec_n magnetite_ir_v2.codec.read_u32_vec_n_loop at h
+      rw [loop] at h
+      unfold magnetite_ir_v2.codec.read_u32_vec_n_loop.body at h
+      have hnot : ¬ (rem > 0#u32) := by show ¬ (0 < rem.val); omega
+      simp only [hnot, ↓reduceIte, bind_ok, ok.injEq] at h; subst h
       simp [readNat32ListN]
   | n + 1, bytes, pos, rem, out, res, hrem, h => by
-      rw [magnetite_ir_v2.codec.read_u32_vec_n] at h
-      have hne : rem ≠ 0#u32 := by intro heq; subst heq; simp at hrem
-      simp only [hne, ↓reduceIte] at h
-      rcases ok_bind_elim h with ⟨o, ho, h⟩
+      unfold magnetite_ir_v2.codec.read_u32_vec_n magnetite_ir_v2.codec.read_u32_vec_n_loop at h
+      rw [loop] at h
+      rcases ok_bind_elim h with ⟨cf, hcf, hloop⟩
+      unfold magnetite_ir_v2.codec.read_u32_vec_n_loop.body at hcf
+      have hgt : rem > 0#u32 := by show 0 < rem.val; omega
+      simp only [hgt, ↓reduceIte] at hcf
+      rcases ok_bind_elim hcf with ⟨o, ho, hcf⟩
       unfold readNat32ListN
       rw [← read_u32_le_nat_spec ho]
       cases o with
-      | none => simp only [ok.injEq] at h; subst h; rfl
+      | none =>
+          simp only [ok.injEq] at hcf; subst hcf
+          simp only [ok.injEq] at hloop; subst hloop; rfl
       | some vp =>
           rcases vp with ⟨v, p1⟩
-          simp only [Option.map_some] at h ⊢
-          rcases ok_bind_elim h with ⟨out1, hout1, h⟩
-          rcases ok_bind_elim h with ⟨rem1, hrem1, hrec⟩
+          dsimp only at hcf
+          simp only [Option.map_some]
+          rcases ok_bind_elim hcf with ⟨out1, hout1, hcf⟩
+          rcases ok_bind_elim hcf with ⟨rem1, hrem1, hcf⟩
+          simp only [ok.injEq] at hcf; subst hcf
+          dsimp only at hloop
           have hp := vec_push_ok hout1
           have ⟨_, hsub⟩ := u32_sub_1_ok hrem1
-          have hih := read_u32_vec_n_spec n bytes p1 rem1 out1 res (by omega) hrec
+          have hih := read_u32_vec_n_spec n bytes p1 rem1 out1 res (by omega) hloop
           rw [hih]
           cases hr : readNat32ListN (bytesToList bytes.val) p1.val n with
           | none => rfl
@@ -1281,27 +1343,37 @@ private theorem read_int_ty_vec_n_spec :
       (readIntTyListN (bytesToList bytes.val) pos.val n).map fun (xs, p) =>
         (out.val.map liftIntTy ++ xs, p)
   | 0, bytes, pos, rem, out, res, hrem, h => by
-      rw [magnetite_ir_v2.codec.read_int_ty_vec_n] at h
-      have h0 : rem = 0#u32 := u32_eq_of_val_eq hrem
-      simp only [h0, ↓reduceIte, ok.injEq] at h; subst h
+      unfold magnetite_ir_v2.codec.read_int_ty_vec_n magnetite_ir_v2.codec.read_int_ty_vec_n_loop at h
+      rw [loop] at h
+      unfold magnetite_ir_v2.codec.read_int_ty_vec_n_loop.body at h
+      have hnot : ¬ (rem > 0#u32) := by show ¬ (0 < rem.val); omega
+      simp only [hnot, ↓reduceIte, bind_ok, ok.injEq] at h; subst h
       simp [readIntTyListN]
   | n + 1, bytes, pos, rem, out, res, hrem, h => by
-      rw [magnetite_ir_v2.codec.read_int_ty_vec_n] at h
-      have hne : rem ≠ 0#u32 := by intro heq; subst heq; simp at hrem
-      simp only [hne, ↓reduceIte] at h
-      rcases ok_bind_elim h with ⟨o, ho, h⟩
+      unfold magnetite_ir_v2.codec.read_int_ty_vec_n magnetite_ir_v2.codec.read_int_ty_vec_n_loop at h
+      rw [loop] at h
+      rcases ok_bind_elim h with ⟨cf, hcf, hloop⟩
+      unfold magnetite_ir_v2.codec.read_int_ty_vec_n_loop.body at hcf
+      have hgt : rem > 0#u32 := by show 0 < rem.val; omega
+      simp only [hgt, ↓reduceIte] at hcf
+      rcases ok_bind_elim hcf with ⟨o, ho, hcf⟩
       unfold readIntTyListN
       rw [← read_int_ty_spec ho]
       cases o with
-      | none => simp only [ok.injEq] at h; subst h; rfl
+      | none =>
+          simp only [ok.injEq] at hcf; subst hcf
+          simp only [ok.injEq] at hloop; subst hloop; rfl
       | some tp =>
           rcases tp with ⟨ty, p1⟩
-          simp only [Option.map_some] at h ⊢
-          rcases ok_bind_elim h with ⟨out1, hout1, h⟩
-          rcases ok_bind_elim h with ⟨rem1, hrem1, hrec⟩
+          dsimp only at hcf
+          simp only [Option.map_some]
+          rcases ok_bind_elim hcf with ⟨out1, hout1, hcf⟩
+          rcases ok_bind_elim hcf with ⟨rem1, hrem1, hcf⟩
+          simp only [ok.injEq] at hcf; subst hcf
+          dsimp only at hloop
           have hp := vec_push_ok hout1
           have ⟨_, hsub⟩ := u32_sub_1_ok hrem1
-          have hih := read_int_ty_vec_n_spec n bytes p1 rem1 out1 res (by omega) hrec
+          have hih := read_int_ty_vec_n_spec n bytes p1 rem1 out1 res (by omega) hloop
           rw [hih]
           cases hr : readIntTyListN (bytesToList bytes.val) p1.val n with
           | none => rfl
@@ -1525,27 +1597,37 @@ private theorem read_instrs_n_spec :
       (readInstrListN (bytesToList bytes.val) pos.val n).map fun (xs, p) =>
         (out.val.map liftInstrV2 ++ xs, p)
   | 0, bytes, pos, rem, out, res, hrem, h => by
-      rw [magnetite_ir_v2.codec.read_instrs_n] at h
-      have h0 : rem = 0#u32 := u32_eq_of_val_eq hrem
-      simp only [h0, ↓reduceIte, ok.injEq] at h; subst h
+      unfold magnetite_ir_v2.codec.read_instrs_n magnetite_ir_v2.codec.read_instrs_n_loop at h
+      rw [loop] at h
+      unfold magnetite_ir_v2.codec.read_instrs_n_loop.body at h
+      have hnot : ¬ (rem > 0#u32) := by show ¬ (0 < rem.val); omega
+      simp only [hnot, ↓reduceIte, bind_ok, ok.injEq] at h; subst h
       simp [readInstrListN]
   | n + 1, bytes, pos, rem, out, res, hrem, h => by
-      rw [magnetite_ir_v2.codec.read_instrs_n] at h
-      have hne : rem ≠ 0#u32 := by intro heq; subst heq; simp at hrem
-      simp only [hne, ↓reduceIte] at h
-      rcases ok_bind_elim h with ⟨o, ho, h⟩
+      unfold magnetite_ir_v2.codec.read_instrs_n magnetite_ir_v2.codec.read_instrs_n_loop at h
+      rw [loop] at h
+      rcases ok_bind_elim h with ⟨cf, hcf, hloop⟩
+      unfold magnetite_ir_v2.codec.read_instrs_n_loop.body at hcf
+      have hgt : rem > 0#u32 := by show 0 < rem.val; omega
+      simp only [hgt, ↓reduceIte] at hcf
+      rcases ok_bind_elim hcf with ⟨o, ho, hcf⟩
       unfold readInstrListN
       rw [← read_instr_v2_spec ho]
       cases o with
-      | none => simp only [ok.injEq] at h; subst h; rfl
+      | none =>
+          simp only [ok.injEq] at hcf; subst hcf
+          simp only [ok.injEq] at hloop; subst hloop; rfl
       | some ip =>
           rcases ip with ⟨ins, p1⟩
-          simp only [Option.map_some] at h ⊢
-          rcases ok_bind_elim h with ⟨out1, hout1, h⟩
-          rcases ok_bind_elim h with ⟨rem1, hrem1, hrec⟩
+          dsimp only at hcf
+          simp only [Option.map_some]
+          rcases ok_bind_elim hcf with ⟨out1, hout1, hcf⟩
+          rcases ok_bind_elim hcf with ⟨rem1, hrem1, hcf⟩
+          simp only [ok.injEq] at hcf; subst hcf
+          dsimp only at hloop
           have hp := vec_push_ok hout1
           have ⟨_, hsub⟩ := u32_sub_1_ok hrem1
-          have hih := read_instrs_n_spec n bytes p1 rem1 out1 res (by omega) hrec
+          have hih := read_instrs_n_spec n bytes p1 rem1 out1 res (by omega) hloop
           rw [hih]
           cases hr : readInstrListN (bytesToList bytes.val) p1.val n with
           | none => rfl
@@ -1690,27 +1772,37 @@ private theorem read_blocks_n_spec :
       (readBlockListN (bytesToList bytes.val) pos.val n).map fun (xs, p) =>
         (out.val.map liftBlockV2 ++ xs, p)
   | 0, bytes, pos, rem, out, res, hrem, h => by
-      rw [magnetite_ir_v2.codec.read_blocks_n] at h
-      have h0 : rem = 0#u32 := u32_eq_of_val_eq hrem
-      simp only [h0, ↓reduceIte, ok.injEq] at h; subst h
+      unfold magnetite_ir_v2.codec.read_blocks_n magnetite_ir_v2.codec.read_blocks_n_loop at h
+      rw [loop] at h
+      unfold magnetite_ir_v2.codec.read_blocks_n_loop.body at h
+      have hnot : ¬ (rem > 0#u32) := by show ¬ (0 < rem.val); omega
+      simp only [hnot, ↓reduceIte, bind_ok, ok.injEq] at h; subst h
       simp [readBlockListN]
   | n + 1, bytes, pos, rem, out, res, hrem, h => by
-      rw [magnetite_ir_v2.codec.read_blocks_n] at h
-      have hne : rem ≠ 0#u32 := by intro heq; subst heq; simp at hrem
-      simp only [hne, ↓reduceIte] at h
-      rcases ok_bind_elim h with ⟨o, ho, h⟩
+      unfold magnetite_ir_v2.codec.read_blocks_n magnetite_ir_v2.codec.read_blocks_n_loop at h
+      rw [loop] at h
+      rcases ok_bind_elim h with ⟨cf, hcf, hloop⟩
+      unfold magnetite_ir_v2.codec.read_blocks_n_loop.body at hcf
+      have hgt : rem > 0#u32 := by show 0 < rem.val; omega
+      simp only [hgt, ↓reduceIte] at hcf
+      rcases ok_bind_elim hcf with ⟨o, ho, hcf⟩
       unfold readBlockListN
       rw [← read_block_v2_spec ho]
       cases o with
-      | none => simp only [ok.injEq] at h; subst h; rfl
+      | none =>
+          simp only [ok.injEq] at hcf; subst hcf
+          simp only [ok.injEq] at hloop; subst hloop; rfl
       | some bp =>
           rcases bp with ⟨b, p1⟩
-          simp only [Option.map_some] at h ⊢
-          rcases ok_bind_elim h with ⟨out1, hout1, h⟩
-          rcases ok_bind_elim h with ⟨rem1, hrem1, hrec⟩
+          dsimp only at hcf
+          simp only [Option.map_some]
+          rcases ok_bind_elim hcf with ⟨out1, hout1, hcf⟩
+          rcases ok_bind_elim hcf with ⟨rem1, hrem1, hcf⟩
+          simp only [ok.injEq] at hcf; subst hcf
+          dsimp only at hloop
           have hp := vec_push_ok hout1
           have ⟨_, hsub⟩ := u32_sub_1_ok hrem1
-          have hih := read_blocks_n_spec n bytes p1 rem1 out1 res (by omega) hrec
+          have hih := read_blocks_n_spec n bytes p1 rem1 out1 res (by omega) hloop
           rw [hih]
           cases hr : readBlockListN (bytesToList bytes.val) p1.val n with
           | none => rfl
@@ -1820,27 +1912,37 @@ private theorem read_functions_n_spec :
       (readFunctionListN (bytesToList bytes.val) pos.val n).map fun (xs, p) =>
         (out.val.map liftFunctionV2 ++ xs, p)
   | 0, bytes, pos, rem, out, res, hrem, h => by
-      rw [magnetite_ir_v2.codec.read_functions_n] at h
-      have h0 : rem = 0#u32 := u32_eq_of_val_eq hrem
-      simp only [h0, ↓reduceIte, ok.injEq] at h; subst h
+      unfold magnetite_ir_v2.codec.read_functions_n magnetite_ir_v2.codec.read_functions_n_loop at h
+      rw [loop] at h
+      unfold magnetite_ir_v2.codec.read_functions_n_loop.body at h
+      have hnot : ¬ (rem > 0#u32) := by show ¬ (0 < rem.val); omega
+      simp only [hnot, ↓reduceIte, bind_ok, ok.injEq] at h; subst h
       simp [readFunctionListN]
   | n + 1, bytes, pos, rem, out, res, hrem, h => by
-      rw [magnetite_ir_v2.codec.read_functions_n] at h
-      have hne : rem ≠ 0#u32 := by intro heq; subst heq; simp at hrem
-      simp only [hne, ↓reduceIte] at h
-      rcases ok_bind_elim h with ⟨o, ho, h⟩
+      unfold magnetite_ir_v2.codec.read_functions_n magnetite_ir_v2.codec.read_functions_n_loop at h
+      rw [loop] at h
+      rcases ok_bind_elim h with ⟨cf, hcf, hloop⟩
+      unfold magnetite_ir_v2.codec.read_functions_n_loop.body at hcf
+      have hgt : rem > 0#u32 := by show 0 < rem.val; omega
+      simp only [hgt, ↓reduceIte] at hcf
+      rcases ok_bind_elim hcf with ⟨o, ho, hcf⟩
       unfold readFunctionListN
       rw [← read_function_v2_spec ho]
       cases o with
-      | none => simp only [ok.injEq] at h; subst h; rfl
+      | none =>
+          simp only [ok.injEq] at hcf; subst hcf
+          simp only [ok.injEq] at hloop; subst hloop; rfl
       | some fp =>
           rcases fp with ⟨f, p1⟩
-          simp only [Option.map_some] at h ⊢
-          rcases ok_bind_elim h with ⟨out1, hout1, h⟩
-          rcases ok_bind_elim h with ⟨rem1, hrem1, hrec⟩
+          dsimp only at hcf
+          simp only [Option.map_some]
+          rcases ok_bind_elim hcf with ⟨out1, hout1, hcf⟩
+          rcases ok_bind_elim hcf with ⟨rem1, hrem1, hcf⟩
+          simp only [ok.injEq] at hcf; subst hcf
+          dsimp only at hloop
           have hp := vec_push_ok hout1
           have ⟨_, hsub⟩ := u32_sub_1_ok hrem1
-          have hih := read_functions_n_spec n bytes p1 rem1 out1 res (by omega) hrec
+          have hih := read_functions_n_spec n bytes p1 rem1 out1 res (by omega) hloop
           rw [hih]
           cases hr : readFunctionListN (bytesToList bytes.val) p1.val n with
           | none => rfl

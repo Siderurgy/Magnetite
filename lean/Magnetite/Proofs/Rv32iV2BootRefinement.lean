@@ -541,26 +541,35 @@ private theorem append_bytes_at_spec (src : Slice Std.U8) :
       magnetite_ir_v2.magnetite_v2_validator.rv32i_image.append_bytes_at out src i = ok out' →
       bytesToList out'.val = bytesToList out.val ++ (bytesToList src.val).drop i.val
   | 0, i, out, out', hn, h => by
-      rw [magnetite_ir_v2.magnetite_v2_validator.rv32i_image.append_bytes_at] at h
+      unfold magnetite_ir_v2.magnetite_v2_validator.rv32i_image.append_bytes_at
+        magnetite_ir_v2.magnetite_v2_validator.rv32i_image.append_bytes_at_loop at h
+      rw [loop] at h
+      unfold magnetite_ir_v2.magnetite_v2_validator.rv32i_image.append_bytes_at_loop.body at h
       have hge : ¬(i < Slice.len src) := by
         show ¬(i.val < (Slice.len src).val); rw [slice_len_val]; omega
-      simp only [hge, ↓reduceIte, ok.injEq] at h; subst h
+      simp only [hge, ↓reduceIte, bind_ok, ok.injEq] at h; subst h
       have hlen : (bytesToList src.val).length ≤ i.val := by simp [bytesToList]; omega
       rw [List.drop_of_length_le hlen, List.append_nil]
   | n + 1, i, out, out', hn, h => by
-      rw [magnetite_ir_v2.magnetite_v2_validator.rv32i_image.append_bytes_at] at h
+      unfold magnetite_ir_v2.magnetite_v2_validator.rv32i_image.append_bytes_at
+        magnetite_ir_v2.magnetite_v2_validator.rv32i_image.append_bytes_at_loop at h
+      rw [loop] at h
+      rcases ok_bind_elim h with ⟨cf, hcf, hloop⟩
+      unfold magnetite_ir_v2.magnetite_v2_validator.rv32i_image.append_bytes_at_loop.body at hcf
       have hlt : i < Slice.len src := by
         show i.val < (Slice.len src).val; rw [slice_len_val]; omega
-      simp only [hlt, ↓reduceIte] at h
-      rcases ok_bind_elim h with ⟨i2, hi2, h⟩
-      rcases ok_bind_elim h with ⟨out1, hout1, h⟩
-      rcases ok_bind_elim h with ⟨i3, hi3, h⟩
+      simp only [hlt, ↓reduceIte] at hcf
+      rcases ok_bind_elim hcf with ⟨i2, hi2, hcf⟩
+      rcases ok_bind_elim hcf with ⟨out1, hout1, hcf⟩
+      rcases ok_bind_elim hcf with ⟨i3, hi3, hcf⟩
+      simp only [ok.injEq] at hcf; subst hcf
+      dsimp only at hloop
       have ⟨_, hgi2⟩ := slice_index_ok hi2
       have ho1 := vec_push_ok hout1
       have hi3v := uscalar_add_ok hi3
       have h1u : (1#usize).val = 1 := rfl
       rw [h1u] at hi3v
-      have ih := append_bytes_at_spec src n i3 out1 out' (by omega) h
+      have ih := append_bytes_at_spec src n i3 out1 out' (by omega) hloop
       rw [ih, hi3v]
       have hdrop : (bytesToList src.val).drop i.val =
           u8ToUInt8 i2 :: (bytesToList src.val).drop (i.val + 1) := by

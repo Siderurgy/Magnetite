@@ -2265,6 +2265,48 @@ fn cli_dump_ir_and_in_ir_interchange_round_trip_and_fail_closed() {
         );
     }
 
+    // 4. Wire-decodable but structurally invalid `.mni2` with `--in-ir` + `--dump-ir`
+    //    must fail closed WITHOUT creating the `--dump-ir` output file.
+    let mut invalid_mod = gcd_plus_one();
+    invalid_mod.entry_func = 99;
+    assert!(!magnetite_ir_v2::validate_v2_module(&invalid_mod));
+    let invalid_ir_bytes = encode_module_v2(&invalid_mod);
+    assert_eq!(decode_module_v2(&invalid_ir_bytes), Some(invalid_mod));
+    let invalid_in_path = tmp_dir.join("structurally_invalid.mni2");
+    let forbidden_dump_path = tmp_dir.join("must_not_be_written.mni2");
+    let forbidden_bin_path = tmp_dir.join("must_not_be_written.bin");
+    std::fs::write(&invalid_in_path, &invalid_ir_bytes).unwrap();
+    let invalid_out = Command::new("cargo")
+        .current_dir(repo_root())
+        .args([
+            "run",
+            "--quiet",
+            "-p",
+            "magnetite-cli",
+            "--",
+            "compile-rv32i-v2",
+            "--in-ir",
+            invalid_in_path.to_str().unwrap(),
+            "--dump-ir",
+            forbidden_dump_path.to_str().unwrap(),
+            "--out-bin",
+            forbidden_bin_path.to_str().unwrap(),
+        ])
+        .output()
+        .expect("invoke magnetite-cli on structurally invalid IR");
+    assert!(
+        !invalid_out.status.success(),
+        "CLI --in-ir must reject structurally invalid module"
+    );
+    assert!(
+        !forbidden_dump_path.exists(),
+        "CLI --dump-ir must not write output file when --in-ir module is structurally invalid"
+    );
+    assert!(
+        !forbidden_bin_path.exists(),
+        "CLI --out-bin must not write output file when --in-ir module is structurally invalid"
+    );
+
     let _ = std::fs::remove_dir_all(&tmp_dir);
 }
 
@@ -2347,6 +2389,134 @@ fn gate1_rejects_corrupted_opt_cert_witnesses_and_invalid_cfg_rewrites() {
         *opt_block = (*opt_block + 1) % (art.opt_module.functions[0].blocks.len() as u32);
     }
     assert!(!validate_ir_opt(&orig, &art.opt_module, &c8));
+
+    // 9. Unreferenced dead BrIf block (Block 7) disguised as FoldedTrampoline -> must reject!
+    let mut c9 = art.opt_cert.clone();
+    assert_eq!(c9.funcs[0].blocks[7], OptBlockRule::Dead);
+    c9.funcs[0].blocks[7] = OptBlockRule::FoldedTrampoline;
+    assert!(!validate_ir_opt(&orig, &art.opt_module, &c9));
+    assert!(
+        magnetite_v2_validator::extract_rv32i_v2_branch_trace(
+            &orig,
+            &art.opt_module,
+            &c9,
+            &art.plan,
+            &art.code_bytes,
+        )
+        .is_none(),
+        "branch trace extraction must fail closed when dead block is disguised as FoldedTrampoline"
+    );
+}
+
+#[test]
+fn boot_image_builder_handles_multi_kilobyte_code_in_constant_stack() {
+    use magnetite_cli::cert_v2::DEFAULT_BOOT_IMAGE_CONFIG;
+    use magnetite_v2_validator::build_rv32i_v2_boot_image;
+
+    // Build an acyclic multi-block function whose verified RV32I `.text` exceeds 16 KiB
+    // (> 4,000 instructions, > 16,000 copied bytes) so `append_bytes_at` exercises > 16,000
+    // iterations in debug mode without growing host stack depth.
+    let n_blocks: usize = 80;
+    let ops_per_block: usize = 50;
+    let mut value_types = vec![IntTy::U32, IntTy::U32];
+    let mut blocks = Vec::with_capacity(n_blocks);
+    let mut next_val: u32 = 2;
+
+    for bi in 0..n_blocks {
+        let (p0, p1) = if bi == 0 {
+            (0u32, 1u32)
+        } else {
+            let a = next_val;
+            let b = next_val + 1;
+            value_types.push(IntTy::U32);
+            value_types.push(IntTy::U32);
+            next_val += 2;
+            (a, b)
+        };
+        let mut cur = p0;
+        let mut instrs = Vec::with_capacity(ops_per_block);
+        for k in 0..ops_per_block {
+            let dst = next_val;
+            value_types.push(IntTy::U32);
+            next_val += 1;
+            let op = if k % 2 == 0 {
+                BinOpV2::Xor
+            } else {
+                BinOpV2::Add
+            };
+            instrs.push(InstrV2::Binary {
+                dst,
+                op,
+                op_ty: IntTy::U32,
+                lhs: cur,
+                rhs: p1,
+            });
+            cur = dst;
+        }
+        let term = if bi + 1 < n_blocks {
+            TermV2::Jump {
+                target: (bi + 1) as u32,
+                args: vec![cur, p1],
+            }
+        } else {
+            TermV2::Return { val: cur }
+        };
+        blocks.push(BlockV2 {
+            params: vec![p0, p1],
+            instrs,
+            term,
+        });
+    }
+
+    let m = ModuleV2 {
+        version: MINI_IR_V2_VERSION,
+        feature_flags: 0,
+        mem_size: 0,
+        entry_func: 0,
+        functions: vec![FunctionV2 {
+            name: b"large_chain".to_vec(),
+            value_types,
+            param_count: 2,
+            ret_ty: IntTy::U32,
+            blocks,
+        }],
+    };
+    assert!(magnetite_ir_v2::validate_v2_module(&m));
+
+    let art = compile_v2_verified(&m).expect("large chain must pass Gate 1 + Gate 2");
+    assert!(
+        art.code_bytes.len() >= 12_000,
+        "expected >= 12 KiB of verified .text bytes, got {}",
+        art.code_bytes.len()
+    );
+
+    let mut cfg = DEFAULT_BOOT_IMAGE_CONFIG;
+    cfg.stack_top = 0x8001_0000;
+    cfg.stack_budget = 0x1000;
+    cfg.args_base = 0x8000_E000;
+    cfg.mem_base = 0x8000_D000;
+
+    let boot = build_rv32i_v2_boot_image(
+        &m,
+        &art.opt_module,
+        &art.opt_cert,
+        &art.plan,
+        &art.code_bytes,
+        cfg,
+    )
+    .expect("large verified boot image must build cleanly");
+    assert_eq!(
+        boot.image_bytes.len(),
+        boot.stub_bytes_len as usize + art.code_bytes.len()
+    );
+    assert_eq!(
+        &boot.image_bytes[boot.stub_bytes_len as usize..],
+        art.code_bytes.as_slice()
+    );
+
+    // Quick codec round-trip on the large module as well.
+    let encoded = magnetite_ir_v2::encode_module_v2(&m);
+    assert_eq!(magnetite_ir_v2::decode_module_v2(&encoded), Some(m));
 }
 
 #[test]

@@ -406,6 +406,11 @@ fn main() {
             };
             let example_name = artifact_name.as_str();
 
+            let art = compile_v2_verified(&module).unwrap_or_else(|e| {
+                eprintln!("ERROR: MiniIR v2 verified pipeline rejected compilation with {e:?}");
+                process::exit(1);
+            });
+
             if let Some(path) = dump_ir {
                 ensure_parent_dir(&path);
                 let ir_bytes = encode_module_v2(&module);
@@ -417,11 +422,6 @@ fn main() {
                     magnetite_cli::sha256::sha256_hex(&ir_bytes)
                 );
             }
-
-            let art = compile_v2_verified(&module).unwrap_or_else(|e| {
-                eprintln!("ERROR: MiniIR v2 verified pipeline rejected compilation with {e:?}");
-                process::exit(1);
-            });
 
             let static_peak = compute_static_peak_stack(
                 &module,

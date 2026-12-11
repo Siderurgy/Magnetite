@@ -306,11 +306,13 @@ def codec.write_u64_le
   let out1 ← codec.write_u32_le out lo
   codec.write_u32_le out1 hi
 
-/-- [magnetite_ir_v2::codec::write_bytes_at]:
-    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 228:0-233:1 -/
-def codec.write_bytes_at
-  (out : alloc.vec.Vec Std.U8) (src : Slice Std.U8) (i : Std.Usize) :
-  Result (alloc.vec.Vec Std.U8)
+/-- [magnetite_ir_v2::codec::write_bytes_at]: loop body 0:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 229:4-232:5 -/
+@[rust_loop_body]
+def codec.write_bytes_at_loop.body
+  (src : Slice Std.U8) (out : alloc.vec.Vec Std.U8) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.U8) × Std.Usize) (alloc.vec.Vec
+    Std.U8))
   := do
   let i1 := Slice.len src
   if i < i1
@@ -318,15 +320,36 @@ def codec.write_bytes_at
     let i2 ← Slice.index_usize src i
     let out1 ← alloc.vec.Vec.push out i2
     let i3 ← i + 1#usize
-    codec.write_bytes_at out1 src i3
-  else ok out
-partial_fixpoint
+    ok (cont (out1, i3))
+  else ok (done out)
 
-/-- [magnetite_ir_v2::codec::write_u32_slice_at]:
-    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 235:0-240:1 -/
-def codec.write_u32_slice_at
-  (out : alloc.vec.Vec Std.U8) (src : Slice Std.U32) (i : Std.Usize) :
+/-- [magnetite_ir_v2::codec::write_bytes_at]: loop 0:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 229:4-232:5 -/
+@[rust_loop]
+def codec.write_bytes_at_loop
+  (out : alloc.vec.Vec Std.U8) (src : Slice Std.U8) (i : Std.Usize) :
   Result (alloc.vec.Vec Std.U8)
+  := do
+  loop
+    (fun (out1, i1) => codec.write_bytes_at_loop.body src out1 i1)
+    (out, i)
+
+/-- [magnetite_ir_v2::codec::write_bytes_at]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 228:0-233:1 -/
+@[reducible]
+def codec.write_bytes_at
+  (out : alloc.vec.Vec Std.U8) (src : Slice Std.U8) (i : Std.Usize) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  codec.write_bytes_at_loop out src i
+
+/-- [magnetite_ir_v2::codec::write_u32_slice_at]: loop body 0:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 236:4-239:5 -/
+@[rust_loop_body]
+def codec.write_u32_slice_at_loop.body
+  (src : Slice Std.U32) (out : alloc.vec.Vec Std.U8) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.U8) × Std.Usize) (alloc.vec.Vec
+    Std.U8))
   := do
   let i1 := Slice.len src
   if i < i1
@@ -334,15 +357,36 @@ def codec.write_u32_slice_at
     let i2 ← Slice.index_usize src i
     let out1 ← codec.write_u32_le out i2
     let i3 ← i + 1#usize
-    codec.write_u32_slice_at out1 src i3
-  else ok out
-partial_fixpoint
+    ok (cont (out1, i3))
+  else ok (done out)
 
-/-- [magnetite_ir_v2::codec::write_int_ty_slice_at]:
-    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 242:0-247:1 -/
-def codec.write_int_ty_slice_at
-  (out : alloc.vec.Vec Std.U8) (src : Slice IntTy) (i : Std.Usize) :
+/-- [magnetite_ir_v2::codec::write_u32_slice_at]: loop 0:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 236:4-239:5 -/
+@[rust_loop]
+def codec.write_u32_slice_at_loop
+  (out : alloc.vec.Vec Std.U8) (src : Slice Std.U32) (i : Std.Usize) :
   Result (alloc.vec.Vec Std.U8)
+  := do
+  loop
+    (fun (out1, i1) => codec.write_u32_slice_at_loop.body src out1 i1)
+    (out, i)
+
+/-- [magnetite_ir_v2::codec::write_u32_slice_at]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 235:0-240:1 -/
+@[reducible]
+def codec.write_u32_slice_at
+  (out : alloc.vec.Vec Std.U8) (src : Slice Std.U32) (i : Std.Usize) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  codec.write_u32_slice_at_loop out src i
+
+/-- [magnetite_ir_v2::codec::write_int_ty_slice_at]: loop body 0:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 243:4-246:5 -/
+@[rust_loop_body]
+def codec.write_int_ty_slice_at_loop.body
+  (src : Slice IntTy) (out : alloc.vec.Vec Std.U8) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.U8) × Std.Usize) (alloc.vec.Vec
+    Std.U8))
   := do
   let i1 := Slice.len src
   if i < i1
@@ -351,9 +395,28 @@ def codec.write_int_ty_slice_at
     let i2 ← codec.encode_int_ty it
     let out1 ← alloc.vec.Vec.push out i2
     let i3 ← i + 1#usize
-    codec.write_int_ty_slice_at out1 src i3
-  else ok out
-partial_fixpoint
+    ok (cont (out1, i3))
+  else ok (done out)
+
+/-- [magnetite_ir_v2::codec::write_int_ty_slice_at]: loop 0:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 243:4-246:5 -/
+@[rust_loop]
+def codec.write_int_ty_slice_at_loop
+  (out : alloc.vec.Vec Std.U8) (src : Slice IntTy) (i : Std.Usize) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  loop
+    (fun (out1, i1) => codec.write_int_ty_slice_at_loop.body src out1 i1)
+    (out, i)
+
+/-- [magnetite_ir_v2::codec::write_int_ty_slice_at]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 242:0-247:1 -/
+@[reducible]
+def codec.write_int_ty_slice_at
+  (out : alloc.vec.Vec Std.U8) (src : Slice IntTy) (i : Std.Usize) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  codec.write_int_ty_slice_at_loop out src i
 
 /-- [magnetite_ir_v2::InstrV2]
     Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 190:0-231:1
@@ -436,11 +499,13 @@ def codec.write_instr_v2
     let s := alloc.vec.Vec.deref args
     codec.write_u32_slice_at out4 s 0#usize
 
-/-- [magnetite_ir_v2::codec::write_instrs_at]:
-    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 320:0-325:1 -/
-def codec.write_instrs_at
-  (out : alloc.vec.Vec Std.U8) (instrs : Slice InstrV2) (i : Std.Usize) :
-  Result (alloc.vec.Vec Std.U8)
+/-- [magnetite_ir_v2::codec::write_instrs_at]: loop body 0:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 321:4-324:5 -/
+@[rust_loop_body]
+def codec.write_instrs_at_loop.body
+  (instrs : Slice InstrV2) (out : alloc.vec.Vec Std.U8) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.U8) × Std.Usize) (alloc.vec.Vec
+    Std.U8))
   := do
   let i1 := Slice.len instrs
   if i < i1
@@ -448,9 +513,28 @@ def codec.write_instrs_at
     let iv ← Slice.index_usize instrs i
     let out1 ← codec.write_instr_v2 out iv
     let i2 ← i + 1#usize
-    codec.write_instrs_at out1 instrs i2
-  else ok out
-partial_fixpoint
+    ok (cont (out1, i2))
+  else ok (done out)
+
+/-- [magnetite_ir_v2::codec::write_instrs_at]: loop 0:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 321:4-324:5 -/
+@[rust_loop]
+def codec.write_instrs_at_loop
+  (out : alloc.vec.Vec Std.U8) (instrs : Slice InstrV2) (i : Std.Usize) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  loop
+    (fun (out1, i1) => codec.write_instrs_at_loop.body instrs out1 i1)
+    (out, i)
+
+/-- [magnetite_ir_v2::codec::write_instrs_at]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 320:0-325:1 -/
+@[reducible]
+def codec.write_instrs_at
+  (out : alloc.vec.Vec Std.U8) (instrs : Slice InstrV2) (i : Std.Usize) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  codec.write_instrs_at_loop out instrs i
 
 /-- [magnetite_ir_v2::TermV2]
     Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 235:0-248:1
@@ -527,11 +611,13 @@ def codec.write_block_v2
   let out4 ← codec.write_instrs_at out3 s1 0#usize
   codec.write_term_v2 out4 b.term
 
-/-- [magnetite_ir_v2::codec::write_blocks_at]:
-    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 366:0-371:1 -/
-def codec.write_blocks_at
-  (out : alloc.vec.Vec Std.U8) (blocks : Slice BlockV2) (i : Std.Usize) :
-  Result (alloc.vec.Vec Std.U8)
+/-- [magnetite_ir_v2::codec::write_blocks_at]: loop body 0:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 367:4-370:5 -/
+@[rust_loop_body]
+def codec.write_blocks_at_loop.body
+  (blocks : Slice BlockV2) (out : alloc.vec.Vec Std.U8) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.U8) × Std.Usize) (alloc.vec.Vec
+    Std.U8))
   := do
   let i1 := Slice.len blocks
   if i < i1
@@ -539,9 +625,28 @@ def codec.write_blocks_at
     let bv ← Slice.index_usize blocks i
     let out1 ← codec.write_block_v2 out bv
     let i2 ← i + 1#usize
-    codec.write_blocks_at out1 blocks i2
-  else ok out
-partial_fixpoint
+    ok (cont (out1, i2))
+  else ok (done out)
+
+/-- [magnetite_ir_v2::codec::write_blocks_at]: loop 0:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 367:4-370:5 -/
+@[rust_loop]
+def codec.write_blocks_at_loop
+  (out : alloc.vec.Vec Std.U8) (blocks : Slice BlockV2) (i : Std.Usize) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  loop
+    (fun (out1, i1) => codec.write_blocks_at_loop.body blocks out1 i1)
+    (out, i)
+
+/-- [magnetite_ir_v2::codec::write_blocks_at]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 366:0-371:1 -/
+@[reducible]
+def codec.write_blocks_at
+  (out : alloc.vec.Vec Std.U8) (blocks : Slice BlockV2) (i : Std.Usize) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  codec.write_blocks_at_loop out blocks i
 
 /-- [magnetite_ir_v2::FunctionV2]
     Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 264:0-270:1
@@ -578,11 +683,13 @@ def codec.write_function_v2
   let s2 := alloc.vec.Vec.deref f.blocks
   codec.write_blocks_at out7 s2 0#usize
 
-/-- [magnetite_ir_v2::codec::write_functions_at]:
-    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 384:0-389:1 -/
-def codec.write_functions_at
-  (out : alloc.vec.Vec Std.U8) (funcs : Slice FunctionV2) (i : Std.Usize) :
-  Result (alloc.vec.Vec Std.U8)
+/-- [magnetite_ir_v2::codec::write_functions_at]: loop body 0:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 385:4-388:5 -/
+@[rust_loop_body]
+def codec.write_functions_at_loop.body
+  (funcs : Slice FunctionV2) (out : alloc.vec.Vec Std.U8) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.U8) × Std.Usize) (alloc.vec.Vec
+    Std.U8))
   := do
   let i1 := Slice.len funcs
   if i < i1
@@ -590,9 +697,28 @@ def codec.write_functions_at
     let fv ← Slice.index_usize funcs i
     let out1 ← codec.write_function_v2 out fv
     let i2 ← i + 1#usize
-    codec.write_functions_at out1 funcs i2
-  else ok out
-partial_fixpoint
+    ok (cont (out1, i2))
+  else ok (done out)
+
+/-- [magnetite_ir_v2::codec::write_functions_at]: loop 0:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 385:4-388:5 -/
+@[rust_loop]
+def codec.write_functions_at_loop
+  (out : alloc.vec.Vec Std.U8) (funcs : Slice FunctionV2) (i : Std.Usize) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  loop
+    (fun (out1, i1) => codec.write_functions_at_loop.body funcs out1 i1)
+    (out, i)
+
+/-- [magnetite_ir_v2::codec::write_functions_at]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 384:0-389:1 -/
+@[reducible]
+def codec.write_functions_at
+  (out : alloc.vec.Vec Std.U8) (funcs : Slice FunctionV2) (i : Std.Usize) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  codec.write_functions_at_loop out funcs i
 
 /-- [magnetite_ir_v2::ModuleV2]
     Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 274:0-282:1
@@ -771,45 +897,93 @@ def codec.read_u64_le
       let v ← lift (i ||| i2)
       ok (some (v, p21))
 
+/-- [magnetite_ir_v2::codec::read_bytes_n]: loop body 0:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 492:4-503:1 -/
+@[rust_loop_body]
+def codec.read_bytes_n_loop.body
+  (bytes : Slice Std.U8) (pos : Std.Usize) (rem : Std.U32)
+  (out : alloc.vec.Vec Std.U8) :
+  Result (ControlFlow (Std.Usize × Std.U32 × (alloc.vec.Vec Std.U8)) (Option
+    ((alloc.vec.Vec Std.U8) × Std.Usize)))
+  := do
+  if rem > 0#u32
+  then
+    let o ← codec.read_u8 bytes pos
+    match o with
+    | none => ok (done none)
+    | some p =>
+      let (b, p1) := p
+      let out1 ← alloc.vec.Vec.push out b
+      let rem1 ← rem - 1#u32
+      ok (cont (p1, rem1, out1))
+  else ok (done (some (out, pos)))
+
+/-- [magnetite_ir_v2::codec::read_bytes_n]: loop 0:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 492:4-503:1 -/
+@[rust_loop]
+def codec.read_bytes_n_loop
+  (bytes : Slice Std.U8) (pos : Std.Usize) (rem : Std.U32)
+  (out : alloc.vec.Vec Std.U8) :
+  Result (Option ((alloc.vec.Vec Std.U8) × Std.Usize))
+  := do
+  loop
+    (fun (pos1, rem1, out1) => codec.read_bytes_n_loop.body bytes pos1 rem1
+      out1)
+    (pos, rem, out)
+
 /-- [magnetite_ir_v2::codec::read_bytes_n]:
     Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 486:0-503:1 -/
+@[reducible]
 def codec.read_bytes_n
   (bytes : Slice Std.U8) (pos : Std.Usize) (rem : Std.U32)
   (out : alloc.vec.Vec Std.U8) :
   Result (Option ((alloc.vec.Vec Std.U8) × Std.Usize))
   := do
-  if rem = 0#u32
-  then ok (some (out, pos))
-  else
-    let o ← codec.read_u8 bytes pos
+  codec.read_bytes_n_loop bytes pos rem out
+
+/-- [magnetite_ir_v2::codec::read_u32_vec_n]: loop body 0:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 511:4-522:1 -/
+@[rust_loop_body]
+def codec.read_u32_vec_n_loop.body
+  (bytes : Slice Std.U8) (pos : Std.Usize) (rem : Std.U32)
+  (out : alloc.vec.Vec Std.U32) :
+  Result (ControlFlow (Std.Usize × Std.U32 × (alloc.vec.Vec Std.U32)) (Option
+    ((alloc.vec.Vec Std.U32) × Std.Usize)))
+  := do
+  if rem > 0#u32
+  then
+    let o ← codec.read_u32_le bytes pos
     match o with
-    | none => ok none
+    | none => ok (done none)
     | some p =>
-      let (b, p1) := p
-      let out1 ← alloc.vec.Vec.push out b
-      let i ← rem - 1#u32
-      codec.read_bytes_n bytes p1 i out1
-partial_fixpoint
+      let (v, p1) := p
+      let out1 ← alloc.vec.Vec.push out v
+      let rem1 ← rem - 1#u32
+      ok (cont (p1, rem1, out1))
+  else ok (done (some (out, pos)))
+
+/-- [magnetite_ir_v2::codec::read_u32_vec_n]: loop 0:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 511:4-522:1 -/
+@[rust_loop]
+def codec.read_u32_vec_n_loop
+  (bytes : Slice Std.U8) (pos : Std.Usize) (rem : Std.U32)
+  (out : alloc.vec.Vec Std.U32) :
+  Result (Option ((alloc.vec.Vec Std.U32) × Std.Usize))
+  := do
+  loop
+    (fun (pos1, rem1, out1) => codec.read_u32_vec_n_loop.body bytes pos1 rem1
+      out1)
+    (pos, rem, out)
 
 /-- [magnetite_ir_v2::codec::read_u32_vec_n]:
     Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 505:0-522:1 -/
+@[reducible]
 def codec.read_u32_vec_n
   (bytes : Slice Std.U8) (pos : Std.Usize) (rem : Std.U32)
   (out : alloc.vec.Vec Std.U32) :
   Result (Option ((alloc.vec.Vec Std.U32) × Std.Usize))
   := do
-  if rem = 0#u32
-  then ok (some (out, pos))
-  else
-    let o ← codec.read_u32_le bytes pos
-    match o with
-    | none => ok none
-    | some p =>
-      let (v, p1) := p
-      let out1 ← alloc.vec.Vec.push out v
-      let i ← rem - 1#u32
-      codec.read_u32_vec_n bytes p1 i out1
-partial_fixpoint
+  codec.read_u32_vec_n_loop bytes pos rem out
 
 /-- [magnetite_ir_v2::codec::read_u32_vec]:
     Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 524:0-529:1 -/
@@ -824,25 +998,49 @@ def codec.read_u32_vec
     let (n, p1) := p
     codec.read_u32_vec_n bytes p1 n (alloc.vec.Vec.new Std.U32)
 
+/-- [magnetite_ir_v2::codec::read_int_ty_vec_n]: loop body 0:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 537:4-548:1 -/
+@[rust_loop_body]
+def codec.read_int_ty_vec_n_loop.body
+  (bytes : Slice Std.U8) (pos : Std.Usize) (rem : Std.U32)
+  (out : alloc.vec.Vec IntTy) :
+  Result (ControlFlow (Std.Usize × Std.U32 × (alloc.vec.Vec IntTy)) (Option
+    ((alloc.vec.Vec IntTy) × Std.Usize)))
+  := do
+  if rem > 0#u32
+  then
+    let o ← codec.read_int_ty bytes pos
+    match o with
+    | none => ok (done none)
+    | some p =>
+      let (ty, p1) := p
+      let out1 ← alloc.vec.Vec.push out ty
+      let rem1 ← rem - 1#u32
+      ok (cont (p1, rem1, out1))
+  else ok (done (some (out, pos)))
+
+/-- [magnetite_ir_v2::codec::read_int_ty_vec_n]: loop 0:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 537:4-548:1 -/
+@[rust_loop]
+def codec.read_int_ty_vec_n_loop
+  (bytes : Slice Std.U8) (pos : Std.Usize) (rem : Std.U32)
+  (out : alloc.vec.Vec IntTy) :
+  Result (Option ((alloc.vec.Vec IntTy) × Std.Usize))
+  := do
+  loop
+    (fun (pos1, rem1, out1) => codec.read_int_ty_vec_n_loop.body bytes pos1
+      rem1 out1)
+    (pos, rem, out)
+
 /-- [magnetite_ir_v2::codec::read_int_ty_vec_n]:
     Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 531:0-548:1 -/
+@[reducible]
 def codec.read_int_ty_vec_n
   (bytes : Slice Std.U8) (pos : Std.Usize) (rem : Std.U32)
   (out : alloc.vec.Vec IntTy) :
   Result (Option ((alloc.vec.Vec IntTy) × Std.Usize))
   := do
-  if rem = 0#u32
-  then ok (some (out, pos))
-  else
-    let o ← codec.read_int_ty bytes pos
-    match o with
-    | none => ok none
-    | some p =>
-      let (ty, p1) := p
-      let out1 ← alloc.vec.Vec.push out ty
-      let i ← rem - 1#u32
-      codec.read_int_ty_vec_n bytes p1 i out1
-partial_fixpoint
+  codec.read_int_ty_vec_n_loop bytes pos rem out
 
 /-- [magnetite_ir_v2::codec::read_instr_v2]:
     Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 550:0-710:1 -/
@@ -1001,25 +1199,49 @@ def codec.read_instr_v2
             ok (some (InstrV2.Call dst callee args, p3))
     | _ => ok none
 
+/-- [magnetite_ir_v2::codec::read_instrs_n]: loop body 0:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 718:4-729:1 -/
+@[rust_loop_body]
+def codec.read_instrs_n_loop.body
+  (bytes : Slice Std.U8) (pos : Std.Usize) (rem : Std.U32)
+  (out : alloc.vec.Vec InstrV2) :
+  Result (ControlFlow (Std.Usize × Std.U32 × (alloc.vec.Vec InstrV2)) (Option
+    ((alloc.vec.Vec InstrV2) × Std.Usize)))
+  := do
+  if rem > 0#u32
+  then
+    let o ← codec.read_instr_v2 bytes pos
+    match o with
+    | none => ok (done none)
+    | some p =>
+      let (ins, p1) := p
+      let out1 ← alloc.vec.Vec.push out ins
+      let rem1 ← rem - 1#u32
+      ok (cont (p1, rem1, out1))
+  else ok (done (some (out, pos)))
+
+/-- [magnetite_ir_v2::codec::read_instrs_n]: loop 0:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 718:4-729:1 -/
+@[rust_loop]
+def codec.read_instrs_n_loop
+  (bytes : Slice Std.U8) (pos : Std.Usize) (rem : Std.U32)
+  (out : alloc.vec.Vec InstrV2) :
+  Result (Option ((alloc.vec.Vec InstrV2) × Std.Usize))
+  := do
+  loop
+    (fun (pos1, rem1, out1) => codec.read_instrs_n_loop.body bytes pos1 rem1
+      out1)
+    (pos, rem, out)
+
 /-- [magnetite_ir_v2::codec::read_instrs_n]:
     Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 712:0-729:1 -/
+@[reducible]
 def codec.read_instrs_n
   (bytes : Slice Std.U8) (pos : Std.Usize) (rem : Std.U32)
   (out : alloc.vec.Vec InstrV2) :
   Result (Option ((alloc.vec.Vec InstrV2) × Std.Usize))
   := do
-  if rem = 0#u32
-  then ok (some (out, pos))
-  else
-    let o ← codec.read_instr_v2 bytes pos
-    match o with
-    | none => ok none
-    | some p =>
-      let (ins, p1) := p
-      let out1 ← alloc.vec.Vec.push out ins
-      let i ← rem - 1#u32
-      codec.read_instrs_n bytes p1 i out1
-partial_fixpoint
+  codec.read_instrs_n_loop bytes pos rem out
 
 /-- [magnetite_ir_v2::codec::read_term_v2]:
     Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 731:0-789:1 -/
@@ -1110,25 +1332,49 @@ def codec.read_block_v2
           let (term, p4) := v3
           ok (some ({ params, instrs, term }, p4))
 
+/-- [magnetite_ir_v2::codec::read_blocks_n]: loop body 0:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 824:4-835:1 -/
+@[rust_loop_body]
+def codec.read_blocks_n_loop.body
+  (bytes : Slice Std.U8) (pos : Std.Usize) (rem : Std.U32)
+  (out : alloc.vec.Vec BlockV2) :
+  Result (ControlFlow (Std.Usize × Std.U32 × (alloc.vec.Vec BlockV2)) (Option
+    ((alloc.vec.Vec BlockV2) × Std.Usize)))
+  := do
+  if rem > 0#u32
+  then
+    let o ← codec.read_block_v2 bytes pos
+    match o with
+    | none => ok (done none)
+    | some p =>
+      let (b, p1) := p
+      let out1 ← alloc.vec.Vec.push out b
+      let rem1 ← rem - 1#u32
+      ok (cont (p1, rem1, out1))
+  else ok (done (some (out, pos)))
+
+/-- [magnetite_ir_v2::codec::read_blocks_n]: loop 0:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 824:4-835:1 -/
+@[rust_loop]
+def codec.read_blocks_n_loop
+  (bytes : Slice Std.U8) (pos : Std.Usize) (rem : Std.U32)
+  (out : alloc.vec.Vec BlockV2) :
+  Result (Option ((alloc.vec.Vec BlockV2) × Std.Usize))
+  := do
+  loop
+    (fun (pos1, rem1, out1) => codec.read_blocks_n_loop.body bytes pos1 rem1
+      out1)
+    (pos, rem, out)
+
 /-- [magnetite_ir_v2::codec::read_blocks_n]:
     Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 818:0-835:1 -/
+@[reducible]
 def codec.read_blocks_n
   (bytes : Slice Std.U8) (pos : Std.Usize) (rem : Std.U32)
   (out : alloc.vec.Vec BlockV2) :
   Result (Option ((alloc.vec.Vec BlockV2) × Std.Usize))
   := do
-  if rem = 0#u32
-  then ok (some (out, pos))
-  else
-    let o ← codec.read_block_v2 bytes pos
-    match o with
-    | none => ok none
-    | some p =>
-      let (b, p1) := p
-      let out1 ← alloc.vec.Vec.push out b
-      let i ← rem - 1#u32
-      codec.read_blocks_n bytes p1 i out1
-partial_fixpoint
+  codec.read_blocks_n_loop bytes pos rem out
 
 /-- [magnetite_ir_v2::codec::read_function_v2]:
     Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 837:0-880:1 -/
@@ -1183,25 +1429,49 @@ def codec.read_function_v2
                     ({ «name», value_types, param_count, ret_ty, blocks },
                     p8))
 
+/-- [magnetite_ir_v2::codec::read_functions_n]: loop body 0:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 888:4-899:1 -/
+@[rust_loop_body]
+def codec.read_functions_n_loop.body
+  (bytes : Slice Std.U8) (pos : Std.Usize) (rem : Std.U32)
+  (out : alloc.vec.Vec FunctionV2) :
+  Result (ControlFlow (Std.Usize × Std.U32 × (alloc.vec.Vec FunctionV2))
+    (Option ((alloc.vec.Vec FunctionV2) × Std.Usize)))
+  := do
+  if rem > 0#u32
+  then
+    let o ← codec.read_function_v2 bytes pos
+    match o with
+    | none => ok (done none)
+    | some p =>
+      let (f, p1) := p
+      let out1 ← alloc.vec.Vec.push out f
+      let rem1 ← rem - 1#u32
+      ok (cont (p1, rem1, out1))
+  else ok (done (some (out, pos)))
+
+/-- [magnetite_ir_v2::codec::read_functions_n]: loop 0:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 888:4-899:1 -/
+@[rust_loop]
+def codec.read_functions_n_loop
+  (bytes : Slice Std.U8) (pos : Std.Usize) (rem : Std.U32)
+  (out : alloc.vec.Vec FunctionV2) :
+  Result (Option ((alloc.vec.Vec FunctionV2) × Std.Usize))
+  := do
+  loop
+    (fun (pos1, rem1, out1) => codec.read_functions_n_loop.body bytes pos1 rem1
+      out1)
+    (pos, rem, out)
+
 /-- [magnetite_ir_v2::codec::read_functions_n]:
     Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 882:0-899:1 -/
+@[reducible]
 def codec.read_functions_n
   (bytes : Slice Std.U8) (pos : Std.Usize) (rem : Std.U32)
   (out : alloc.vec.Vec FunctionV2) :
   Result (Option ((alloc.vec.Vec FunctionV2) × Std.Usize))
   := do
-  if rem = 0#u32
-  then ok (some (out, pos))
-  else
-    let o ← codec.read_function_v2 bytes pos
-    match o with
-    | none => ok none
-    | some p =>
-      let (f, p1) := p
-      let out1 ← alloc.vec.Vec.push out f
-      let i ← rem - 1#u32
-      codec.read_functions_n bytes p1 i out1
-partial_fixpoint
+  codec.read_functions_n_loop bytes pos rem out
 
 /-- [magnetite_ir_v2::MINI_IR_V2_VERSION]
     Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 16:0-16:38
@@ -6629,8 +6899,103 @@ def magnetite_v2_validator.ir_opt.validate_opt_live_block
                 else ok false
         else ok false
 
+/-- [magnetite_v2_validator::ir_opt::slice_contains_usize]: loop body 0:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1617:4-1624:1 -/
+@[rust_loop_body]
+def magnetite_v2_validator.ir_opt.slice_contains_usize_loop.body
+  (xs : Slice Std.U32) (target : Std.Usize) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len xs
+  if i < i1
+  then
+    let i2 ← Slice.index_usize xs i
+    let i3 ← lift (UScalar.cast .Usize i2)
+    if i3 = target
+    then ok (done true)
+    else let i4 ← i + 1#usize
+         ok (cont i4)
+  else ok (done false)
+
+/-- [magnetite_v2_validator::ir_opt::slice_contains_usize]: loop 0:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1617:4-1624:1 -/
+@[rust_loop]
+def magnetite_v2_validator.ir_opt.slice_contains_usize_loop
+  (xs : Slice Std.U32) (target : Std.Usize) (i : Std.Usize) : Result Bool := do
+  loop
+    (fun i1 => magnetite_v2_validator.ir_opt.slice_contains_usize_loop.body xs
+      target i1)
+    i
+
+/-- [magnetite_v2_validator::ir_opt::slice_contains_usize]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1615:0-1624:1 -/
+@[reducible]
+def magnetite_v2_validator.ir_opt.slice_contains_usize
+  (xs : Slice Std.U32) (target : Std.Usize) : Result Bool := do
+  magnetite_v2_validator.ir_opt.slice_contains_usize_loop xs target 0#usize
+
+/-- [magnetite_v2_validator::ir_opt::is_hop_referenced_in_live_rules]: loop body 0:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1628:4-1644:1 -/
+@[rust_loop_body]
+def magnetite_v2_validator.ir_opt.is_hop_referenced_in_live_rules_loop.body
+  (func_cert : magnetite_v2_validator.ir_opt.OptFuncCert) (bi : Std.Usize)
+  (j : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := alloc.vec.Vec.len func_cert.blocks
+  if j < i
+  then
+    let obr ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        magnetite_v2_validator.ir_opt.OptBlockRule) func_cert.blocks j
+    match obr with
+    | magnetite_v2_validator.ir_opt.OptBlockRule.Dead =>
+      let j1 ← j + 1#usize
+      ok (cont j1)
+    | magnetite_v2_validator.ir_opt.OptBlockRule.FoldedTrampoline =>
+      let j1 ← j + 1#usize
+      ok (cont j1)
+    | magnetite_v2_validator.ir_opt.OptBlockRule.Live _ edge1_hops edge2_hops
+      =>
+      let s := alloc.vec.Vec.deref edge1_hops
+      let b ← magnetite_v2_validator.ir_opt.slice_contains_usize s bi
+      if b
+      then ok (done true)
+      else
+        let s1 := alloc.vec.Vec.deref edge2_hops
+        let b1 ← magnetite_v2_validator.ir_opt.slice_contains_usize s1 bi
+        if b1
+        then ok (done true)
+        else let j1 ← j + 1#usize
+             ok (cont j1)
+  else ok (done false)
+
+/-- [magnetite_v2_validator::ir_opt::is_hop_referenced_in_live_rules]: loop 0:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1628:4-1644:1 -/
+@[rust_loop]
+def magnetite_v2_validator.ir_opt.is_hop_referenced_in_live_rules_loop
+  (func_cert : magnetite_v2_validator.ir_opt.OptFuncCert) (bi : Std.Usize)
+  (j : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun j1 =>
+      magnetite_v2_validator.ir_opt.is_hop_referenced_in_live_rules_loop.body
+      func_cert bi j1)
+    j
+
+/-- [magnetite_v2_validator::ir_opt::is_hop_referenced_in_live_rules]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1626:0-1644:1 -/
+@[reducible]
+def magnetite_v2_validator.ir_opt.is_hop_referenced_in_live_rules
+  (func_cert : magnetite_v2_validator.ir_opt.OptFuncCert) (bi : Std.Usize) :
+  Result Bool
+  := do
+  magnetite_v2_validator.ir_opt.is_hop_referenced_in_live_rules_loop func_cert
+    bi 0#usize
+
 /-- [magnetite_v2_validator::ir_opt::validate_opt_block_rule]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1615:0-1643:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1646:0-1676:1 -/
 def magnetite_v2_validator.ir_opt.validate_opt_block_rule
   (orig_m : ModuleV2) (orig_f : FunctionV2) (opt_m : ModuleV2)
   (opt_f : FunctionV2) (func_cert : magnetite_v2_validator.ir_opt.OptFuncCert)
@@ -6640,7 +7005,11 @@ def magnetite_v2_validator.ir_opt.validate_opt_block_rule
   match rule with
   | magnetite_v2_validator.ir_opt.OptBlockRule.Dead => ok (bi > 0#usize)
   | magnetite_v2_validator.ir_opt.OptBlockRule.FoldedTrampoline =>
-    ok (bi > 0#usize)
+    if bi > 0#usize
+    then
+      magnetite_v2_validator.ir_opt.is_hop_referenced_in_live_rules func_cert
+        bi
+    else ok false
   | magnetite_v2_validator.ir_opt.OptBlockRule.Live opt_block edge1_hops
     edge2_hops =>
     let bv ←
@@ -6652,7 +7021,7 @@ def magnetite_v2_validator.ir_opt.validate_opt_block_rule
       opt_m opt_f func_cert opt_block s s1
 
 /-- [magnetite_v2_validator::ir_opt::validate_opt_blocks_at]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1645:0-1670:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1678:0-1703:1 -/
 def magnetite_v2_validator.ir_opt.validate_opt_blocks_at
   (orig_m : ModuleV2) (orig_f : FunctionV2) (opt_m : ModuleV2)
   (opt_f : FunctionV2) (func_cert : magnetite_v2_validator.ir_opt.OptFuncCert)
@@ -6682,7 +7051,7 @@ def magnetite_v2_validator.ir_opt.validate_opt_blocks_at
 partial_fixpoint
 
 /-- [magnetite_v2_validator::ir_opt::validate_opt_funcs_at]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1672:0-1701:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1705:0-1734:1 -/
 def magnetite_v2_validator.ir_opt.validate_opt_funcs_at
   (orig_m : ModuleV2) (opt_m : ModuleV2)
   (cert : magnetite_v2_validator.ir_opt.OptCert) (fi : Std.Usize) :
@@ -6751,7 +7120,7 @@ def magnetite_v2_validator.ir_opt.validate_opt_funcs_at
 partial_fixpoint
 
 /-- [magnetite_v2_validator::ir_opt::validate_ir_opt]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1711:0-1723:1
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1744:0-1756:1
     Visibility: public -/
 def magnetite_v2_validator.ir_opt.validate_ir_opt
   (orig : ModuleV2) (opt : ModuleV2)
@@ -6786,7 +7155,7 @@ def magnetite_v2_validator.ir_opt.validate_ir_opt
   else ok false
 
 /-- [magnetite_v2_validator::ir_opt::classify_orig_brif_cond]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1727:0-1784:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1760:0-1817:1 -/
 def magnetite_v2_validator.ir_opt.classify_orig_brif_cond
   (orig_m : ModuleV2) (orig_f : FunctionV2) (orig_b : BlockV2) :
   Result (Option magnetite_v2_validator.ir_opt.IrBranchOutcome)
@@ -6894,7 +7263,7 @@ def magnetite_v2_validator.ir_opt.classify_orig_brif_cond
   | TermV2.Return _ => ok none
 
 /-- [magnetite_v2_validator::ir_opt::is_brif_term]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1786:0-1792:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1819:0-1825:1 -/
 def magnetite_v2_validator.ir_opt.is_brif_term
   (term : TermV2) : Result Bool := do
   match term with
@@ -6903,7 +7272,7 @@ def magnetite_v2_validator.ir_opt.is_brif_term
   | TermV2.Return _ => ok false
 
 /-- [magnetite_v2_validator::ir_opt::classify_block_brif_rule]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1794:0-1823:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1827:0-1856:1 -/
 def magnetite_v2_validator.ir_opt.classify_block_brif_rule
   (orig : ModuleV2) (orig_f : FunctionV2) (orig_b : BlockV2)
   (opt_f : FunctionV2) (rule : magnetite_v2_validator.ir_opt.OptBlockRule) :
@@ -6951,7 +7320,7 @@ def magnetite_v2_validator.ir_opt.classify_block_brif_rule
               magnetite_v2_validator.ir_opt.IrBranchOutcome.SameTargetFolded)
 
 /-- [magnetite_v2_validator::ir_opt::extract_ir_branches_blocks_at]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1825:0-1860:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1858:0-1893:1 -/
 def magnetite_v2_validator.ir_opt.extract_ir_branches_blocks_at
   (orig : ModuleV2) (opt : ModuleV2)
   (fcert : magnetite_v2_validator.ir_opt.OptFuncCert) (fi : Std.Usize)
@@ -7009,7 +7378,7 @@ def magnetite_v2_validator.ir_opt.extract_ir_branches_blocks_at
 partial_fixpoint
 
 /-- [magnetite_v2_validator::ir_opt::extract_ir_branches_funcs_at]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1862:0-1879:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1895:0-1912:1 -/
 def magnetite_v2_validator.ir_opt.extract_ir_branches_funcs_at
   (orig : ModuleV2) (opt : ModuleV2)
   (cert : magnetite_v2_validator.ir_opt.OptCert) (fi : Std.Usize)
@@ -7044,7 +7413,7 @@ def magnetite_v2_validator.ir_opt.extract_ir_branches_funcs_at
 partial_fixpoint
 
 /-- [magnetite_v2_validator::ir_opt::extract_ir_branch_provenance]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1883:0-1892:1
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1916:0-1925:1
     Visibility: public -/
 def magnetite_v2_validator.ir_opt.extract_ir_branch_provenance
   (orig : ModuleV2) (opt : ModuleV2)
@@ -13565,11 +13934,13 @@ def magnetite_v2_validator.rv32i_image.emit_load_args_at
   else ok out
 partial_fixpoint
 
-/-- [magnetite_v2_validator::rv32i_image::append_bytes_at]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 210:0-215:1 -/
-def magnetite_v2_validator.rv32i_image.append_bytes_at
-  (out : alloc.vec.Vec Std.U8) (src : Slice Std.U8) (i : Std.Usize) :
-  Result (alloc.vec.Vec Std.U8)
+/-- [magnetite_v2_validator::rv32i_image::append_bytes_at]: loop body 0:
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 211:4-214:5 -/
+@[rust_loop_body]
+def magnetite_v2_validator.rv32i_image.append_bytes_at_loop.body
+  (src : Slice Std.U8) (out : alloc.vec.Vec Std.U8) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.U8) × Std.Usize) (alloc.vec.Vec
+    Std.U8))
   := do
   let i1 := Slice.len src
   if i < i1
@@ -13577,9 +13948,29 @@ def magnetite_v2_validator.rv32i_image.append_bytes_at
     let i2 ← Slice.index_usize src i
     let out1 ← alloc.vec.Vec.push out i2
     let i3 ← i + 1#usize
-    magnetite_v2_validator.rv32i_image.append_bytes_at out1 src i3
-  else ok out
-partial_fixpoint
+    ok (cont (out1, i3))
+  else ok (done out)
+
+/-- [magnetite_v2_validator::rv32i_image::append_bytes_at]: loop 0:
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 211:4-214:5 -/
+@[rust_loop]
+def magnetite_v2_validator.rv32i_image.append_bytes_at_loop
+  (out : alloc.vec.Vec Std.U8) (src : Slice Std.U8) (i : Std.Usize) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  loop
+    (fun (out1, i1) =>
+      magnetite_v2_validator.rv32i_image.append_bytes_at_loop.body src out1 i1)
+    (out, i)
+
+/-- [magnetite_v2_validator::rv32i_image::append_bytes_at]:
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 210:0-215:1 -/
+@[reducible]
+def magnetite_v2_validator.rv32i_image.append_bytes_at
+  (out : alloc.vec.Vec Std.U8) (src : Slice Std.U8) (i : Std.Usize) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  magnetite_v2_validator.rv32i_image.append_bytes_at_loop out src i
 
 /-- [magnetite_v2_validator::rv32i_image::boot_setup_instr_count]:
     Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 217:0-221:1 -/

@@ -31,10 +31,10 @@ Magnetite's v2 compiler pipeline separates **untrusted optimization & code gener
     `Magnetite.Proofs.V2CodecRefinement`).
   - Gate 1 (`magnetite_v2_validator::ir_opt::validate_ir_opt`): Rust `#![no_std]`
     `#![forbid(unsafe_code)]` witness-driven CFG + symbolic IR equivalence validator taking an
-    untrusted `OptCert` witness (`Dead`, `FoldedTrampoline`, `Live { opt_block, edge1_hops,
-    edge2_hops }`) and proving forward bounded-fuel semantic simulation (`orig = .ok` at `fuel`
-    implies `opt = .ok` at `fuel`), exact peak call-stack preservation (`evalFuncV2Peak`), and
-    dead-block unreachability (`Magnetite.Proofs.V2IrOptRefinement` +
+    untrusted `OptCert` witness (`Dead`, actively hop-referenced `FoldedTrampoline`, `Live {
+    opt_block, edge1_hops, edge2_hops }`) and proving forward bounded-fuel semantic simulation
+    (`orig = .ok` at `fuel` implies `opt = .ok` at `fuel`), exact peak call-stack preservation
+    (`evalFuncV2Peak`), and dead-block unreachability (`Magnetite.Proofs.V2IrOptRefinement` +
     `Magnetite.Proofs.V2OptValidator`).
   - Gate 2 (`magnetite_v2_validator::rv32i_val::validate_rv32i_v2`): Rust `#![no_std]`
     `#![forbid(unsafe_code)]` direct-binary RV32I `.text` register-allocation, prologue/epilogue,
@@ -46,8 +46,10 @@ Magnetite's v2 compiler pipeline separates **untrusted optimization & code gener
     `magnetite_v2_validator::rv32i_trace::extract_rv32i_v2_branch_trace`): maps every
     `TermV2.brIf` in `orig` either to a surviving RV32I `beq`/`bne` instruction decoded directly
     from `code_bytes` at its exact `.text` offset (with `then`/`else` edge and block PC offsets)
-    or to a proved Gate 1 elimination outcome (`ConstantFolded`, `SameTargetFolded`,
-    `JumpThreaded`, or unreachable `DeadBlock`), proved sound and total on the Aeneas extraction
+    or to a proved Gate 1 elimination outcome (`ConstantFolded`, `SameTargetFolded` with identical
+    resolved `opt` target and symbolic arguments, `JumpThreaded` referenced as an active hop from
+    a `Live` block and resolving effect-free to an unconditional `Jump` on every entering `Live`
+    edge, or unreachable `DeadBlock`), proved sound and total on the Aeneas extraction
     (`Magnetite.Proofs.Rv32iV2BranchTrace` + `Magnetite.Proofs.Rv32iV2TraceRefinement`).
   - Rust reference evaluator (`magnetite_ir_v2::eval_v2_module`) and structural validator
     (`magnetite_ir_v2::validate_v2_module`) (`Magnetite.Proofs.V2EvalRefinement`).

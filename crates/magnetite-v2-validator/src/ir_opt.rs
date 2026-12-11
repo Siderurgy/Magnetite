@@ -1612,6 +1612,37 @@ fn validate_opt_live_block(
         && canon_term_eq(&mapped_orig_term, &opt_term)
 }
 
+fn slice_contains_usize(xs: &[u32], target: usize) -> bool {
+    let mut i = 0usize;
+    while i < xs.len() {
+        if (xs[i] as usize) == target {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+fn is_hop_referenced_in_live_rules(func_cert: &OptFuncCert, bi: usize) -> bool {
+    let mut j = 0usize;
+    while j < func_cert.blocks.len() {
+        match &func_cert.blocks[j] {
+            OptBlockRule::Live {
+                edge1_hops,
+                edge2_hops,
+                ..
+            } => {
+                if slice_contains_usize(edge1_hops, bi) || slice_contains_usize(edge2_hops, bi) {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+        j += 1;
+    }
+    false
+}
+
 fn validate_opt_block_rule(
     orig_m: &ModuleV2,
     orig_f: &FunctionV2,
@@ -1623,7 +1654,9 @@ fn validate_opt_block_rule(
 ) -> bool {
     match rule {
         OptBlockRule::Dead => bi > 0,
-        OptBlockRule::FoldedTrampoline => bi > 0,
+        OptBlockRule::FoldedTrampoline => {
+            bi > 0 && is_hop_referenced_in_live_rules(func_cert, bi)
+        }
         OptBlockRule::Live {
             opt_block,
             edge1_hops,

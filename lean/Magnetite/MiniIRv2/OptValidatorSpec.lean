@@ -615,12 +615,18 @@ def validateOptLiveBlock (origM : ModuleV2) (origF : FunctionV2) (origB : BlockV
                 | some (_, optEff, optTerm) =>
                     origEff == optEff && mappedOrigTerm == optTerm
 
+def isHopReferencedInLiveRules (fcert : OptFuncCert) (bi : Nat) : Bool :=
+  fcert.blocks.any (fun rule =>
+    match rule with
+    | .live _ h1 h2 => h1.contains bi || h2.contains bi
+    | _ => false)
+
 def validateOptBlockRule (origM : ModuleV2) (origF : FunctionV2)
     (optM : ModuleV2) (optF : FunctionV2) (fcert : OptFuncCert)
     (bi : Nat) (rule : OptBlockRule) : Bool :=
   match rule with
   | .dead => decide (bi > 0)
-  | .foldedTrampoline => decide (bi > 0)
+  | .foldedTrampoline => decide (bi > 0) && isHopReferencedInLiveRules fcert bi
   | .live ob h1 h2 =>
       match origF.blocks[bi]? with
       | some origB => validateOptLiveBlock origM origF origB optM optF fcert ob h1 h2

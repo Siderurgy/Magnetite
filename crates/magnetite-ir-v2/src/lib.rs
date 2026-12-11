@@ -1492,4 +1492,76 @@ mod tests {
             assert_eq!(decode_module_v2(&bad_tag), None);
         }
     }
+
+    #[test]
+    fn codec_handles_large_module_and_large_truncated_counts_in_constant_stack() {
+        // 20,000 instructions + 16,384-byte name + 4,096 jump args would overflow a debug
+        // host stack under per-element recursion; iterative loops handle it in O(1) stack.
+        let n_instrs: u32 = 20_000;
+        let mut value_types = Vec::with_capacity((n_instrs + 2) as usize);
+        value_types.push(IntTy::U32);
+        value_types.push(IntTy::U32);
+        let mut instrs = Vec::with_capacity(n_instrs as usize);
+        for i in 0..n_instrs {
+            let dst = i + 2;
+            value_types.push(IntTy::U32);
+            let op = if i % 2 == 0 {
+                BinOpV2::Xor
+            } else {
+                BinOpV2::Add
+            };
+            instrs.push(InstrV2::Binary {
+                dst,
+                op,
+                op_ty: IntTy::U32,
+                lhs: dst - 1,
+                rhs: i % 2,
+            });
+        }
+        let f0 = FunctionV2 {
+            name: vec![b'f'; 16_384],
+            value_types,
+            param_count: 2,
+            ret_ty: IntTy::U32,
+            blocks: vec![
+                BlockV2 {
+                    params: vec![0, 1],
+                    instrs,
+                    term: TermV2::Jump {
+                        target: 1,
+                        args: vec![n_instrs + 1; 4_096],
+                    },
+                },
+                BlockV2 {
+                    params: vec![0],
+                    instrs: vec![],
+                    term: TermV2::Return { val: 0 },
+                },
+            ],
+        };
+        let large = ModuleV2 {
+            version: MINI_IR_V2_VERSION,
+            feature_flags: 0,
+            mem_size: 0,
+            entry_func: 0,
+            functions: vec![f0],
+        };
+
+        let encoded = encode_module_v2(&large);
+        assert!(encoded.len() > 250_000);
+        let decoded = decode_module_v2(&encoded).expect("large module must decode cleanly");
+        assert_eq!(decoded, large);
+
+        // Truncated wire input claiming huge counts must fail closed in O(1) stack.
+        let mut bogus = Vec::new();
+        bogus.extend_from_slice(b"MAGNETITE-MINIIR-V2");
+        bogus.extend_from_slice(&MINI_IR_V2_VERSION.to_le_bytes());
+        bogus.extend_from_slice(&0u32.to_le_bytes()); // feature_flags
+        bogus.extend_from_slice(&0u32.to_le_bytes()); // mem_size
+        bogus.extend_from_slice(&0u32.to_le_bytes()); // entry_func
+        bogus.extend_from_slice(&1u32.to_le_bytes()); // fn_count = 1
+        bogus.extend_from_slice(&100_000u32.to_le_bytes()); // name_len = 100_000 (truncated)
+        bogus.extend_from_slice(&[b'x'; 64]);
+        assert_eq!(decode_module_v2(&bogus), None);
+    }
 }

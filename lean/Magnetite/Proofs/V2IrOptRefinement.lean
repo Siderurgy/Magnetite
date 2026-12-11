@@ -26,7 +26,7 @@ every `as u32` cast).
 
 namespace Magnetite.Proofs.V2IrOptRefinement
 
-open Aeneas Aeneas.Std Result
+open Aeneas Aeneas.Std Result ControlFlow
 open Magnetite.MiniIRv2
 open Magnetite.MiniIRv2.OptValidator
 open Magnetite.Proofs.V2EvalRefinement
@@ -3094,6 +3094,139 @@ private theorem validate_opt_live_block_spec (origM optM : magnetite_ir_v2.Modul
                           · simp only [ok.injEq] at h5; cases h5
                         · simp only [ok.injEq] at h5; cases h5
 
+private theorem slice_contains_usize_loop_spec (xs : Slice Std.U32) (target : Std.Usize) :
+    ∀ (n : Nat) (i : Std.Usize) (res : Bool),
+      xs.val.length - i.val = n →
+      magnetite_ir_v2.magnetite_v2_validator.ir_opt.slice_contains_usize_loop xs target i = ok res →
+      res = (u32sToNatList (xs.val.drop i.val)).contains target.val
+  | 0, i, res, hn, h => by
+      unfold magnetite_ir_v2.magnetite_v2_validator.ir_opt.slice_contains_usize_loop at h
+      rw [loop] at h
+      unfold magnetite_ir_v2.magnetite_v2_validator.ir_opt.slice_contains_usize_loop.body at h
+      have hnot : ¬ (i < Slice.len xs) := by show ¬ (i.val < (Slice.len xs).val); rw [slice_len_val]; omega
+      simp only [hnot, ↓reduceIte, bind_ok, ok.injEq] at h; subst h
+      rw [List.drop_eq_nil_of_le (by omega)]; rfl
+  | n + 1, i, res, hn, h => by
+      unfold magnetite_ir_v2.magnetite_v2_validator.ir_opt.slice_contains_usize_loop at h
+      rw [loop] at h
+      rcases ok_bind_elim h with ⟨cf, hcf, hloop⟩
+      unfold magnetite_ir_v2.magnetite_v2_validator.ir_opt.slice_contains_usize_loop.body at hcf
+      have hlt : i < Slice.len xs := by show i.val < (Slice.len xs).val; rw [slice_len_val]; omega
+      simp only [hlt, ↓reduceIte] at hcf
+      rcases ok_bind_elim hcf with ⟨i2, hi2, hcf⟩
+      simp only [lift, bind_ok] at hcf
+      have ⟨_, hgi2⟩ := slice_index_ok hi2
+      have hcast : (UScalar.cast .Usize i2).val = i2.val := u32_cast_usize_val i2
+      rw [list_drop_cons hgi2]
+      simp only [u32sToNatList, List.map_cons, List.contains_cons]
+      by_cases heq : UScalar.cast .Usize i2 = target
+      · have hval : target.val = i2.val := by rw [← heq, hcast]
+        simp only [heq, ↓reduceIte, ok.injEq] at hcf; subst hcf
+        simp only [ok.injEq] at hloop; subst hloop
+        simp [hval]
+      · have hneq : (target.val == i2.val) = false :=
+          beq_false_of_ne (fun e => heq (UScalar.eq_of_val_eq (by rw [hcast, e])))
+        simp only [heq, ↓reduceIte] at hcf
+        rcases ok_bind_elim hcf with ⟨i4, hi4, hcf⟩
+        simp only [ok.injEq] at hcf; subst hcf
+        dsimp only at hloop
+        have hi4v : i4.val = i.val + 1 := uscalar_add_ok hi4
+        have hih := slice_contains_usize_loop_spec xs target n i4 res (by omega) hloop
+        rw [hih, hi4v, hneq, Bool.false_or]
+        rfl
+
+private theorem slice_contains_usize_spec (xs : Slice Std.U32) (target : Std.Usize) {res : Bool}
+    (h : magnetite_ir_v2.magnetite_v2_validator.ir_opt.slice_contains_usize xs target = ok res) :
+    res = (u32sToNatList xs.val).contains target.val := by
+  unfold magnetite_ir_v2.magnetite_v2_validator.ir_opt.slice_contains_usize at h
+  have h0u : (0#usize).val = 0 := rfl
+  have h1 := slice_contains_usize_loop_spec xs target xs.val.length 0#usize res (by rw [h0u]; omega) h
+  simpa [h0u] using h1
+
+private theorem is_hop_referenced_in_live_rules_loop_spec
+    (fc : magnetite_ir_v2.magnetite_v2_validator.ir_opt.OptFuncCert) (bi : Std.Usize) :
+    ∀ (n : Nat) (j : Std.Usize) (res : Bool),
+      fc.blocks.val.length - j.val = n →
+      magnetite_ir_v2.magnetite_v2_validator.ir_opt.is_hop_referenced_in_live_rules_loop fc bi j = ok res →
+      res = ((fc.blocks.val.drop j.val).map liftOptBlockRule).any (fun rule =>
+        match rule with
+        | .live _ h1 h2 => h1.contains bi.val || h2.contains bi.val
+        | _ => false)
+  | 0, j, res, hn, h => by
+      unfold magnetite_ir_v2.magnetite_v2_validator.ir_opt.is_hop_referenced_in_live_rules_loop at h
+      rw [loop] at h
+      unfold magnetite_ir_v2.magnetite_v2_validator.ir_opt.is_hop_referenced_in_live_rules_loop.body at h
+      have hnot : ¬ (j < alloc.vec.Vec.len fc.blocks) := by
+        show ¬ (j.val < (alloc.vec.Vec.len fc.blocks).val); simp; omega
+      simp only [hnot, ↓reduceIte, bind_ok, ok.injEq] at h; subst h
+      rw [List.drop_eq_nil_of_le (by omega)]; rfl
+  | n + 1, j, res, hn, h => by
+      unfold magnetite_ir_v2.magnetite_v2_validator.ir_opt.is_hop_referenced_in_live_rules_loop at h
+      rw [loop] at h
+      rcases ok_bind_elim h with ⟨cf, hcf, hloop⟩
+      unfold magnetite_ir_v2.magnetite_v2_validator.ir_opt.is_hop_referenced_in_live_rules_loop.body at hcf
+      have hlt : j < alloc.vec.Vec.len fc.blocks := by
+        show j.val < (alloc.vec.Vec.len fc.blocks).val; simp; omega
+      simp only [hlt, ↓reduceIte] at hcf
+      rcases ok_bind_elim hcf with ⟨obr, hobr, hcf⟩
+      have ⟨_, hgob⟩ := vec_index_ok hobr
+      rw [list_drop_cons hgob]
+      simp only [List.map_cons, List.any_cons]
+      cases obr with
+      | Dead =>
+          rcases ok_bind_elim hcf with ⟨j1, hj1, hcf⟩
+          simp only [ok.injEq] at hcf; subst hcf
+          dsimp only at hloop
+          have hj1v : j1.val = j.val + 1 := uscalar_add_ok hj1
+          have hih := is_hop_referenced_in_live_rules_loop_spec fc bi n j1 res (by omega) hloop
+          rw [hih, hj1v]; rfl
+      | FoldedTrampoline =>
+          rcases ok_bind_elim hcf with ⟨j1, hj1, hcf⟩
+          simp only [ok.injEq] at hcf; subst hcf
+          dsimp only at hloop
+          have hj1v : j1.val = j.val + 1 := uscalar_add_ok hj1
+          have hih := is_hop_referenced_in_live_rules_loop_spec fc bi n j1 res (by omega) hloop
+          rw [hih, hj1v]; rfl
+      | Live ob h1 h2 =>
+          rcases ok_bind_elim hcf with ⟨b, hb, hcf⟩
+          have hbSpec := slice_contains_usize_spec (alloc.vec.Vec.deref h1) bi hb
+          have h1d : (alloc.vec.Vec.deref h1).val = h1.val := by rw [vec_deref_eq]; rfl
+          rw [h1d] at hbSpec
+          cases b with
+          | true =>
+              simp only [↓reduceIte, ok.injEq] at hcf; subst hcf
+              simp only [ok.injEq] at hloop; subst hloop
+              simp only [liftOptBlockRule, ← hbSpec, Bool.true_or]
+          | false =>
+              simp only [Bool.false_eq_true, ↓reduceIte] at hcf
+              rcases ok_bind_elim hcf with ⟨b1, hb1, hcf⟩
+              have hb1Spec := slice_contains_usize_spec (alloc.vec.Vec.deref h2) bi hb1
+              have h2d : (alloc.vec.Vec.deref h2).val = h2.val := by rw [vec_deref_eq]; rfl
+              rw [h2d] at hb1Spec
+              cases b1 with
+              | true =>
+                  simp only [↓reduceIte, ok.injEq] at hcf; subst hcf
+                  simp only [ok.injEq] at hloop; subst hloop
+                  simp only [liftOptBlockRule, ← hb1Spec, Bool.or_true, Bool.true_or]
+              | false =>
+                  simp only [Bool.false_eq_true, ↓reduceIte] at hcf
+                  rcases ok_bind_elim hcf with ⟨j1, hj1, hcf⟩
+                  simp only [ok.injEq] at hcf; subst hcf
+                  dsimp only at hloop
+                  have hj1v : j1.val = j.val + 1 := uscalar_add_ok hj1
+                  have hih := is_hop_referenced_in_live_rules_loop_spec fc bi n j1 res (by omega) hloop
+                  simp only [liftOptBlockRule, ← hbSpec, ← hb1Spec, Bool.false_or, hih, hj1v]
+
+private theorem is_hop_referenced_in_live_rules_spec
+    (fc : magnetite_ir_v2.magnetite_v2_validator.ir_opt.OptFuncCert) (bi : Std.Usize) {res : Bool}
+    (h : magnetite_ir_v2.magnetite_v2_validator.ir_opt.is_hop_referenced_in_live_rules fc bi = ok res) :
+    res = isHopReferencedInLiveRules (liftOptFuncCert fc) bi.val := by
+  unfold magnetite_ir_v2.magnetite_v2_validator.ir_opt.is_hop_referenced_in_live_rules at h
+  have h0u : (0#usize).val = 0 := rfl
+  have h1 := is_hop_referenced_in_live_rules_loop_spec fc bi fc.blocks.val.length 0#usize res (by rw [h0u]; omega) h
+  rw [h0u, List.drop_zero] at h1
+  exact h1
+
 private theorem validate_opt_block_rule_spec (origM optM : magnetite_ir_v2.ModuleV2)
     (origF optF : magnetite_ir_v2.FunctionV2) (fc : magnetite_ir_v2.magnetite_v2_validator.ir_opt.OptFuncCert)
     (bi : Std.Usize) (rule : magnetite_ir_v2.magnetite_v2_validator.ir_opt.OptBlockRule)
@@ -3110,11 +3243,12 @@ private theorem validate_opt_block_rule_spec (origM optM : magnetite_ir_v2.Modul
         exact (uscalar_lt_iff 0#usize bi).mp this
       simp [liftOptBlockRule, hgt]
   | FoldedTrampoline =>
-      simp only [ok.injEq] at h
-      have hgt : 0 < bi.val := by
-        have := of_decide_eq_true h
-        exact (uscalar_lt_iff 0#usize bi).mp this
-      simp [liftOptBlockRule, hgt]
+      by_cases hgt : bi > 0#usize
+      · simp only [hgt, ↓reduceIte] at h
+        have hgtNat : 0 < bi.val := (uscalar_lt_iff 0#usize bi).mp hgt
+        have hRef := is_hop_referenced_in_live_rules_spec fc bi h
+        simp [liftOptBlockRule, hgtNat, ← hRef]
+      · simp only [hgt, ↓reduceIte, ok.injEq] at h; cases h
   | Live ob h1 h2 =>
       rcases ok_bind_elim h with ⟨bv, hbv, hLive⟩
       have ⟨_, hgbv⟩ := vec_index_ok hbv
