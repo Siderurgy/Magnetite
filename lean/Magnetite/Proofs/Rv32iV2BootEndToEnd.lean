@@ -19,7 +19,7 @@ exact deployed flat image bytes (`startup_stub ++ verified_text`) starting direc
   (`Magnetite.Proofs.Rv32iV2BootRefinement.build_rv32i_v2_boot_image_refines`), taking the
   untrusted Gate 1 witness `cert : OptCert` and Gate 2 register plan `plan : Rv32iPlan` and
   erasing both from all semantic conclusions.
-* **Verified DAL-A boot-image branch traceability (`crates/magnetite-v2-validator/src/rv32i_trace.rs`):**
+* **Verified boot-image branch traceability (`crates/magnetite-v2-validator/src/rv32i_trace.rs`):**
   `extract_rv32i_v2_boot_branch_trace` maps every `TermV2.brIf` in `orig` either to an emitted
   RV32I conditional branch decoded directly from the flat image at absolute address
   `branchPc = cfg.imageBase + stubBytesLen + branchPcOffset` (with exact `then`/`else` edge and
@@ -90,7 +90,7 @@ exact deployed flat image bytes (`startup_stub ++ verified_text`) starting direc
 * **Extraction, toolchain, frontend, and ELF packaging:** Charon/Aeneas extraction fidelity,
   host OOM/stack exhaustion, `rustc`/LLVM compilation of the validator binary,
   `rustc_codegen_magnetite` MIR lowering, `ET_REL` ELF headers/symbols, Lean 4 kernel soundness,
-  WCET, and DO-178C certification credit remain outside these theorems (see `Rv32iV2EndToEnd.lean`).
+  WCET, and certification credit remain outside these theorems (see `Rv32iV2EndToEnd.lean`).
 -/
 
 namespace Magnetite.Proofs.Rv32iV2BootEndToEnd

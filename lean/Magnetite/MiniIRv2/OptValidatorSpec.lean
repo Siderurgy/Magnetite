@@ -6,7 +6,7 @@ import Magnetite.MiniIRv2.Spec
 Clean Lean 4 model of `crates/magnetite-v2-validator/src/ir_opt.rs`, used as the
 specification target for:
 1. Soundness & active call-stack peak preservation (`Magnetite.Proofs.V2OptValidator`)
-2. Target-independent DAL-A branch provenance soundness & completeness
+2. Target-independent branch provenance soundness & completeness
 3. Direct Aeneas refinement (`Magnetite.Proofs.V2IrOptRefinement`)
 -/
 

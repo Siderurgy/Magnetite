@@ -3,7 +3,7 @@ import Magnetite.Rv32i.V2ValidatorSpec
 import Magnetite.Rv32i.V2BootImageSpec
 
 /-!
-# DAL-A RV32I & Boot-Image Branch Traceability Specification (`V2BranchTraceSpec`)
+# RV32I & Boot-Image Branch Traceability Specification (`V2BranchTraceSpec`)
 
 Pure, structurally recursive Lean 4 specification mirroring
 `crates/magnetite-v2-validator/src/rv32i_trace.rs`.

@@ -1,4 +1,4 @@
-//! Verified DAL-A branch traceability across Gate 1 (`OptCert`), Gate 2 (`Rv32iPlan` + raw `.text`
+//! Verified branch traceability across Gate 1 (`OptCert`), Gate 2 (`Rv32iPlan` + raw `.text`
 //! bytes), and standalone bootable RV32I flat images (`BootImage`).
 //!
 //! Strictly `#![no_std]`, `#![forbid(unsafe_code)]`, zero panics, extracted with Charon + Aeneas
@@ -46,7 +46,7 @@ pub enum Rv32iBranchTraceKind {
     DeadBlock,
 }
 
-/// Verified DAL-A branch-traceability entry for `orig.functions[func_idx].blocks[orig_block]`
+/// Verified branch-traceability entry for `orig.functions[func_idx].blocks[orig_block]`
 /// in an RV32I `.text` binary.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rv32iBranchTraceEntry {
@@ -77,7 +77,7 @@ pub enum Rv32iBootBranchTraceKind {
     DeadBlock,
 }
 
-/// Verified DAL-A branch-traceability entry for `orig.functions[func_idx].blocks[orig_block]`
+/// Verified branch-traceability entry for `orig.functions[func_idx].blocks[orig_block]`
 /// in a standalone bootable RV32I flat image.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rv32iBootBranchTraceEntry {
@@ -204,7 +204,7 @@ fn build_rv32i_trace_at(
     }
 }
 
-/// Fail-closed DAL-A branch-traceability extractor for verified MiniIR v2 RV32I `.text` bytes.
+/// Fail-closed branch-traceability extractor for verified MiniIR v2 RV32I `.text` bytes.
 ///
 /// Maps every `TermV2::BrIf` in `orig` either to its exact emitted RV32I `beq`/`bne` PC offset
 /// and both `then`/`else` target PC offsets in `.text`, or to its verified Gate 1 elimination
@@ -280,7 +280,7 @@ fn lift_boot_trace_at(
     }
 }
 
-/// Fail-closed DAL-A branch-traceability extractor for a standalone bootable RV32I flat image.
+/// Fail-closed branch-traceability extractor for a standalone bootable RV32I flat image.
 ///
 /// Validates the full bootable image via `build_rv32i_v2_boot_image` and translates every
 /// surviving `.text` branch PC offset and target offset to its exact absolute PC in

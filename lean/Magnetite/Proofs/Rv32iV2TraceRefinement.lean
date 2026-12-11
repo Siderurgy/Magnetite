@@ -7,14 +7,14 @@ import Magnetite.Proofs.Rv32iV2BootRefinement
 import Magnetite.Proofs.Rv32iV2BranchTrace
 
 /-!
-# Aeneas Implementation Refinement for DAL-A RV32I & Boot-Image Branch Traceability
+# Aeneas Implementation Refinement for RV32I & Boot-Image Branch Traceability
 
 Connects the Charon+Aeneas-extracted Rust branch-traceability extractors
 `magnetite_v2_validator::rv32i_trace::extract_rv32i_v2_branch_trace` and
 `magnetite_v2_validator::rv32i_trace::extract_rv32i_v2_boot_branch_trace` in
 `Magnetite.Extracted.MagnetiteV2Core` directly to the pure Lean 4 specifications
 in `Magnetite.Rv32i.V2BranchTraceSpec`, and composes them with
-`Magnetite.Proofs.Rv32iV2BranchTrace` to obtain end-to-end DAL-A soundness,
+`Magnetite.Proofs.Rv32iV2BranchTrace` to obtain end-to-end soundness,
 completeness (totality over every `TermV2.brIf` in `orig`), and strict ordering
 theorems directly on the extracted Rust functions.
 
@@ -552,10 +552,10 @@ theorem extract_rv32i_v2_boot_branch_trace_refines
           rw [u32_wrapping_add_ofNat] at hLift
           simpa [List.map_map, Function.comp_def] using congrArg some hLift.symm
 
-/-! ## 6. End-to-End Rust DAL-A Branch Traceability Theorems -/
+/-! ## 6. End-to-End Rust Branch Traceability Theorems -/
 
 /--
-  **End-to-End DAL-A Branch Traceability Theorem on the Extracted Rust Extractor.**
+  **End-to-End Branch Traceability Theorem on the Extracted Rust Extractor.**
 
   Whenever the Charon+Aeneas-extracted Rust function
   `magnetite_v2_validator::rv32i_trace::extract_rv32i_v2_branch_trace` accepts
@@ -564,7 +564,7 @@ theorem extract_rv32i_v2_boot_branch_trace_refines
   2. Every entry in `entries` is sound (every surviving branch decodes directly from
      `codeBytes` at `branch_pc_offset` with exact `then`/`else` edge and block PC offsets;
      every eliminated branch carries proved Gate 1 elimination soundness);
-  3. Every `TermV2.brIf` in `orig` has a corresponding entry in `entries` (DAL-A totality);
+  3. Every `TermV2.brIf` in `orig` has a corresponding entry in `entries` (totality);
   4. Entries are strictly ordered and unique by `(funcIdx, origBlock)`.
 -/
 theorem rust_v2_branch_trace_sound_and_complete
@@ -590,7 +590,7 @@ theorem rust_v2_branch_trace_sound_and_complete
     (extract_rv32i_v2_branch_trace_refines orig opt cert plan codeBytes entries h)
 
 /--
-  **End-to-End Bootable Flat-Image DAL-A Branch Traceability Theorem on the Extracted Rust Extractor.**
+  **End-to-End Bootable Flat-Image Branch Traceability Theorem on the Extracted Rust Extractor.**
 
   Whenever the Charon+Aeneas-extracted Rust function
   `magnetite_v2_validator::rv32i_trace::extract_rv32i_v2_boot_branch_trace` accepts
@@ -600,7 +600,7 @@ theorem rust_v2_branch_trace_sound_and_complete
      `bootImg.imageBytes` at `bootImg.stubBytesLen + branchPcOffset` with exact non-wrapping
      absolute boot PCs `branchPc`, `thenEdgePc`, `elseEdgePc`, `thenBlockPc`, and `elseBlockPc`,
      while eliminated branches carry proved Gate 1 elimination soundness;
-  3. Every `TermV2.brIf` in `orig` has a corresponding entry in `entries` (DAL-A totality);
+  3. Every `TermV2.brIf` in `orig` has a corresponding entry in `entries` (totality);
   4. Entries are strictly ordered and unique by `(funcIdx, origBlock)`.
 -/
 theorem rust_v2_boot_branch_trace_sound_and_complete

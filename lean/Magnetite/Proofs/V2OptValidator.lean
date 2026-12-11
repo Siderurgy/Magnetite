@@ -12,7 +12,7 @@ Proves:
    (folded trampoline hops perform zero effects/calls).
 3. `validateIrOpt_dead_unreachable`: every block classified `.dead` by a validated `OptCert`
    is semantically unreachable from every function entry on all runs.
-4. `extractIrBranchProvenance_sound_and_complete`: target-independent DAL-A branch provenance
+4. `extractIrBranchProvenance_sound_and_complete`: target-independent branch provenance
    soundness and completeness for every `TermV2.brIf` in `orig`.
 
 Zero `sorry`, zero custom axioms.
@@ -7892,7 +7892,7 @@ private theorem extractIrBranchesFuncsAux_spec {orig opt : ModuleV2} {cert : Opt
                             rcases hTComp k' f bi b hk hb hbr with ⟨out', hmem'⟩
                             exact ⟨out', List.mem_append_right head (by simpa [Nat.add_assoc, Nat.add_comm 1 k'] using hmem')⟩
 
-/-- **Target-Independent DAL-A Gate 1 Branch Provenance Theorem
+/-- **Target-Independent Gate 1 Branch Provenance Theorem
     (`extractIrBranchProvenance_sound_and_complete`)**:
     Whenever `extractIrBranchProvenance orig opt cert = some prov`:
     1. `validateIrOpt orig opt cert = true`;

@@ -42,7 +42,7 @@ Magnetite's v2 compiler pipeline separates **untrusted optimization & code gener
     + `Magnetite.Proofs.Rv32iV2ValRefinement` + `Magnetite.Proofs.Rv32iV2Validator`).
   - Composed entry point (`magnetite_v2_validator::validate_v2_pipeline`): runs Gate 1 then Gate 2
     on `(orig, opt, cert, plan, code_bytes)`.
-  - DAL-A branch traceability (`magnetite_v2_validator::ir_opt::extract_ir_branch_provenance` +
+  - Branch traceability (`magnetite_v2_validator::ir_opt::extract_ir_branch_provenance` +
     `magnetite_v2_validator::rv32i_trace::extract_rv32i_v2_branch_trace`): maps every
     `TermV2.brIf` in `orig` either to a surviving RV32I `beq`/`bne` instruction decoded directly
     from `code_bytes` at its exact `.text` offset (with `then`/`else` edge and block PC offsets)
@@ -129,7 +129,7 @@ Not claimed:
 * **Completeness of the translation validators:** an optimization or register plan outside the
   validators' symbolic/plan rules may be rejected with `false`, which is fail-closed and safe.
 * **WCET on pipelined/cached hardware**, **semantic correctness of `rustc`'s frontend or
-  `rustc_codegen_magnetite` MIR lowering**, or **DO-178C certification credit**.
+  `rustc_codegen_magnetite` MIR lowering**, or **certification credit**.
 
 ## Structure
 

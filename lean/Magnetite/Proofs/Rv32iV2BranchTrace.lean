@@ -10,7 +10,7 @@ import Magnetite.Proofs.Rv32iV2Validator
 import Magnetite.Proofs.Rv32iV2BootImage
 
 /-!
-# DAL-A RV32I & Boot-Image Branch Traceability Soundness and Completeness
+# RV32I & Boot-Image Branch Traceability Soundness and Completeness
 
 Proves soundness, completeness (totality over every `TermV2.brIf` in `orig`),
 and strict `(funcIdx, origBlock)` ordering/uniqueness for:
@@ -281,9 +281,9 @@ private theorem u32_ofNat_mul4_eq (n : Nat) :
   apply BitVec.eq_of_toNat_eq
   simp [Nat.mul_mod]
 
-/-! ## 2. Standalone `.text` DAL-A Branch Trace Soundness & Completeness -/
+/-! ## 2. Standalone `.text` Branch Trace Soundness & Completeness -/
 
-/-- Direct-binary and semantic soundness of a single `.text` DAL-A branch-trace entry. -/
+/-- Direct-binary and semantic soundness of a single `.text` branch-trace entry. -/
 def Rv32iBranchTraceEntrySound (orig opt : ModuleV2) (cert : OptCert) (plan : Rv32iPlan)
     (codeBytes : List UInt8) (entry : Rv32iBranchTraceEntry) : Prop :=
   match entry.kind with
@@ -505,14 +505,14 @@ private theorem buildRv32iTraceList_spec {opt : ModuleV2} {plan : Rv32iPlan} {pr
                   exact hAt i' p' e' hp' he'
 
 /--
-  **Standalone `.text` DAL-A Branch Traceability Soundness & Completeness Theorem.**
+  **Standalone `.text` Branch Traceability Soundness & Completeness Theorem.**
 
   Whenever `extractRv32iV2BranchTrace orig opt cert plan codeBytes = some entries`:
   1. Both Gate 1 (`validateIrOpt`) and Gate 2 (`validateRv32iV2`) succeeded;
   2. Every entry in `entries` is sound: surviving branches decode directly from `codeBytes`
      at the exact reported PC offset with proved taken/fallthrough and target-block offsets,
      while eliminated branches carry proved Gate 1 elimination soundness;
-  3. Every `TermV2.brIf` in `orig` has a corresponding entry in `entries` (DAL-A totality);
+  3. Every `TermV2.brIf` in `orig` has a corresponding entry in `entries` (totality);
   4. Entries are strictly ordered and unique by `(funcIdx, origBlock)`.
 -/
 theorem extractRv32iV2BranchTrace_sound_and_complete
@@ -576,9 +576,9 @@ theorem extractRv32iV2BranchTrace_sound_and_complete
                 rw [h1f, h1b, h2f, h2b]
                 exact hIrOrd i j provs[i] provs[j] hij hp1 hp2
 
-/-! ## 3. Bootable Flat-Image DAL-A Branch Trace Soundness & Completeness -/
+/-! ## 3. Bootable Flat-Image Branch Trace Soundness & Completeness -/
 
-/-- Direct-binary and semantic soundness of a single boot-image DAL-A branch-trace entry. -/
+/-- Direct-binary and semantic soundness of a single boot-image branch-trace entry. -/
 def Rv32iBootBranchTraceEntrySound (orig opt : ModuleV2) (cert : OptCert) (plan : Rv32iPlan)
     (_codeBytes : List UInt8) (cfg : BootImageConfig) (bootImg : BootImage)
     (entry : Rv32iBootBranchTraceEntry) : Prop :=
@@ -728,7 +728,7 @@ private theorem u32_add_ofNat_toNat_exact (base : UInt32) (n : Nat)
   exact Nat.mod_eq_of_lt h
 
 /--
-  **Bootable Flat-Image DAL-A Branch Traceability Soundness & Completeness Theorem.**
+  **Bootable Flat-Image Branch Traceability Soundness & Completeness Theorem.**
 
   Whenever `extractRv32iV2BootBranchTrace orig opt cert plan codeBytes cfg = some entries`:
   1. `buildRv32iV2BootImage orig opt cert plan codeBytes cfg = some bootImg`;
@@ -736,7 +736,7 @@ private theorem u32_add_ofNat_toNat_exact (base : UInt32) (n : Nat)
      `bootImg.imageBytes` at `bootImg.stubBytesLen + branchPcOffset` with exact non-wrapping
      absolute boot PCs `branchPc`, `thenEdgePc`, `elseEdgePc`, `thenBlockPc`, and `elseBlockPc`,
      while eliminated branches carry proved Gate 1 elimination soundness;
-  3. Every `TermV2.brIf` in `orig` has a corresponding entry in `entries` (DAL-A totality);
+  3. Every `TermV2.brIf` in `orig` has a corresponding entry in `entries` (totality);
   4. Entries are strictly ordered and unique by `(funcIdx, origBlock)`.
 -/
 theorem extractRv32iV2BootBranchTrace_sound_and_complete

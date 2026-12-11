@@ -58,7 +58,7 @@ fn count_ir_blocks(m: &ModuleV2) -> usize {
 ///   4. Run untrusted RV32I register allocator + peephole codegen (`codegen_rv32i_v2`).
 ///   5. Gate 2 (Lean-verified): `validate_rv32i_v2(&opt, &plan, &code_bytes)` and combined
 ///      `validate_v2_pipeline(orig, &opt, &opt_cert, &plan, &code_bytes)`.
-///   6. Extract verified DAL-A branch traceability table (`extract_rv32i_v2_branch_trace`).
+///   6. Extract verified branch traceability table (`extract_rv32i_v2_branch_trace`).
 ///
 /// No output can ever be returned unless both Lean-verified Rust translation validators accept it.
 pub fn compile_v2_verified(orig: &ModuleV2) -> Result<VerifiedRv32iV2Artifact, CompileV2Error> {
@@ -798,7 +798,7 @@ mod tests {
             }
         );
 
-        // Verify DAL-A branch trace covers ALL 4 orig BrIf blocks:
+        // Verify branch trace covers ALL 4 orig BrIf blocks:
         //  block 0 -> ConstantFolded { taken: true }
         //  block 1 -> DeadBlock
         //  block 2 -> Emitted { opt_block: 1, ... }

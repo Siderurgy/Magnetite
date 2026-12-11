@@ -278,7 +278,7 @@ impl CodegenBackend for MagnetiteCodegenBackend {
             }
             Err(CompileV2Error::BranchTraceExtractionFailed) => {
                 tcx.dcx().fatal(format!(
-                    "rustc_codegen_magnetite: VERIFIED DAL-A branch traceability extraction failed for `{crate_name}`"
+                    "rustc_codegen_magnetite: VERIFIED branch traceability extraction failed for `{crate_name}`"
                 ));
             }
         };

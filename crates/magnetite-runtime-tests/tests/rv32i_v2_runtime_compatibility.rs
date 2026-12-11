@@ -1746,7 +1746,7 @@ fn boot_image_builder_rejects_invalid_configs_and_recursive_modules() {
 // ============================================================================
 // External Frontend Binary Interchange (--dump-ir / --in-ir),
 // Gate 1 Witness-Driven CFG & CSE Negative Tests,
-// and DAL-A Branch Traceability Verification on Sail v0.17 & rrs-lib
+// and Branch Traceability Verification on Sail v0.17 & rrs-lib
 // ============================================================================
 
 /// Multi-branch CFG fixture exercising EVERY Gate 1 CFG + CSE optimization and
