@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Extract the Rust evaluator (`magnetite-ir`) and backend core (`magnetite-wasm-core`)
-# into Lean 4 using pinned Charon + Aeneas.
+# Extract the Rust evaluator (`magnetite-ir`) and backend cores (`magnetite-wasm-core`,
+# `magnetite-rv32i-core`) into Lean 4 using pinned Charon + Aeneas.
 # Pass `--check` to verify that the committed Lean extraction matches the Rust source with zero drift.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CHARON="$ROOT_DIR/.tools/aeneas/charon"
 AENEAS="$ROOT_DIR/.tools/aeneas/aeneas"
-OUT_FILE="$ROOT_DIR/lean/Magnetite/Extracted/MagnetiteWasmCore.lean"
+OUT_FILE="$ROOT_DIR/lean/Magnetite/Extracted/MagnetiteCore.lean"
 
 CHECK_MODE=0
 if [[ "${1:-}" == "--check" ]]; then
@@ -30,23 +30,26 @@ fi
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
-LLBC_FILE="$TMP_DIR/magnetite_wasm_core.llbc"
+LLBC_FILE="$TMP_DIR/magnetite_core.llbc"
 GEN_DIR="$TMP_DIR/gen"
 mkdir -p "$GEN_DIR"
 
 export PATH="$HOME/.cargo/bin:$PATH"
 export RUSTUP_TOOLCHAIN="$CHARON_RUST_TOOLCHAIN"
 
-echo "==> Running Charon on crates/magnetite-ir + crates/magnetite-wasm-core..."
-# `--merge-crates` translates both crates as one local crate. Without it, roots that live in
-# `magnetite-ir` (the evaluator) are treated as foreign and Aeneas silently drops them.
-# Each root exists in only one of the two crates, hence `--start-from-if-exists`; the grep
+echo "==> Running Charon on crates/magnetite-ir + crates/magnetite-wasm-core + crates/magnetite-rv32i-core..."
+# `--merge-crates` translates all crates as one local crate so they share one set of
+# extracted `magnetite_ir` types and functions (compiler + evaluator + RV32I backend).
+# Each root exists in only one crate, hence `--start-from-if-exists`; the grep
 # after Aeneas checks that every root actually made it into the output.
 ROOTS=(
   magnetite_ir::eval_module
   magnetite_wasm_core::compile_module_with_config
   magnetite_wasm_core::compile_module
   magnetite_wasm_core::CompileConfig::milestone1
+  magnetite_rv32i_core::compile_module_with_config
+  magnetite_rv32i_core::compile_module
+  magnetite_rv32i_core::Rv32iConfig::milestone2
 )
 START_FROM=()
 for root in "${ROOTS[@]}"; do
@@ -56,14 +59,14 @@ done
   cd "$ROOT_DIR"
   "$CHARON" cargo --preset=aeneas --merge-crates "${START_FROM[@]}" \
     --dest-file "$LLBC_FILE" \
-    -- -p magnetite-ir -p magnetite-wasm-core
+    -- -p magnetite-ir -p magnetite-wasm-core -p magnetite-rv32i-core
 )
 
 echo "==> Running Aeneas (Lean 4 backend)..."
 "$AENEAS" -backend lean -use-lean-modules false -abort-on-error -warnings-as-errors \
   -dest "$GEN_DIR" "$LLBC_FILE"
 
-GEN_FILE="$GEN_DIR/MagnetiteWasmCore.lean"
+GEN_FILE="$GEN_DIR/MagnetiteCore.lean"
 if [[ ! -f "$GEN_FILE" ]]; then
   echo "ERROR: Expected generated file $GEN_FILE not found." >&2
   exit 1
@@ -94,7 +97,7 @@ if [[ "$CHECK_MODE" -eq 1 ]]; then
     echo "ERROR: Extracted Lean file is out of sync with Rust source! Run ./scripts/extract-rust.sh." >&2
     exit 1
   fi
-  echo "==> Extraction check PASSED: lean/Magnetite/Extracted/MagnetiteWasmCore.lean matches Rust source byte-for-byte."
+  echo "==> Extraction check PASSED: lean/Magnetite/Extracted/MagnetiteCore.lean matches Rust source byte-for-byte."
 else
   mkdir -p "$(dirname "$OUT_FILE")"
   cp "$GEN_FILE" "$OUT_FILE"

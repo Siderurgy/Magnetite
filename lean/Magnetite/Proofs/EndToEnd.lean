@@ -13,7 +13,7 @@ The theorems below are only as strong as the following, none of which they prove
 * **Extraction.** Charon and Aeneas translate `crates/magnetite-wasm-core` and
   `crates/magnetite-ir` faithfully, and the Aeneas Lean library models Rust scalars, `Vec`,
   and slices correctly. `scripts/extract-rust.sh --check` only rules out drift between
-  the Rust source and `Magnetite.Extracted.MagnetiteWasmCore`.
+  the Rust source and `Magnetite.Extracted.MagnetiteCore`.
 * **Resource exhaustion.** The extracted model has unbounded stack and heap. The Rust functions
   recurse on `Expr`, and the well-formedness check runs before the node-count limit, so a
   sufficiently deep input overflows the native stack and aborts instead of returning `Err`.
