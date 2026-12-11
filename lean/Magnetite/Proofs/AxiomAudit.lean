@@ -1,0 +1,55 @@
+import Lean
+import Magnetite.Proofs.EndToEnd
+
+/-!
+# Programmatic Axiom Audit
+
+Inspects every core Magnetite verification theorem in the Lean environment and **fails
+compilation** if any theorem depends on:
+- `sorryAx`
+- `Lean.ofReduceBool` or `Lean.trustCompiler`
+- any non-standard or custom axiom
+
+Only the three standard Lean 4 foundational axioms (`propext`, `Classical.choice`, `Quot.sound`)
+are permitted.
+-/
+
+namespace Magnetite.Proofs.AxiomAudit
+
+open Lean
+
+def allowedAxioms : List Name :=
+  [``propext, ``Classical.choice, ``Quot.sound]
+
+/-- Fail elaboration if any of `thms` depends on an axiom outside `allowedAxioms`.
+    Also used by generated per-output certificates to audit their own theorem. -/
+def assertStandardAxioms (thms : List Name) : Lean.Elab.Command.CommandElabM Unit := do
+  for thm in thms do
+    let axioms ← Lean.collectAxioms thm
+    let forbidden := axioms.toList.filter fun ax => !allowedAxioms.contains ax
+    if !forbidden.isEmpty then
+      throwError "Axiom audit FAILED for {thm}: forbidden axioms {forbidden}"
+    IO.println s!"[AXIOM AUDIT OK] {thm}: {axioms.toList}"
+
+private def auditedTheorems : List Name :=
+  [ ``Magnetite.Proofs.Leb128.decodeU32_encodeU32,
+    ``Magnetite.Proofs.Leb128.decodeS32_encodeS32,
+    ``Magnetite.Proofs.BinaryRoundTrip.decodeModule_encodeModule_compiled,
+    ``Magnetite.Proofs.SemanticPreservation.validateModuleProfile_compiled,
+    ``Magnetite.Proofs.SemanticPreservation.instantiate_compiled,
+    ``Magnetite.Proofs.SemanticPreservation.invoke_compiled_correct,
+    ``Magnetite.Proofs.RustRefinement.compile_module_spec,
+    ``Magnetite.Proofs.RustRefinement.compile_module_with_config_spec,
+    ``Magnetite.Proofs.EvalRefinement.eval_binop_spec,
+    ``Magnetite.Proofs.EvalRefinement.eval_expr_spec,
+    ``Magnetite.Proofs.EvalRefinement.eval_module_spec,
+    ``Magnetite.Proofs.EvalRefinement.eval_module_spec_of_supported,
+    ``Magnetite.Proofs.EndToEnd.rust_backend_end_to_end_correct,
+    ``Magnetite.Proofs.EndToEnd.rust_backend_rejects_unsupported,
+    ``Magnetite.Proofs.EndToEnd.rust_backend_supported_iff,
+    ``Magnetite.Proofs.EndToEnd.rust_backend_agrees_with_rust_evaluator,
+    ``Magnetite.Proofs.EndToEnd.rust_backend_concrete_artifact_correct ]
+
+#eval assertStandardAxioms auditedTheorems
+
+end Magnetite.Proofs.AxiomAudit

@@ -1,0 +1,46 @@
+name: verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        # One runner per platform pinned in scripts/setup-tools.sh.
+        os: [macos-15, ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      # Everything setup-tools.sh installs, plus Lake's dependency checkouts and build
+      # outputs. Keyed on the files that pin them, so a pin change starts from scratch.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .tools
+            ~/.elan
+            lean/.lake
+          key: tools-${{ matrix.os }}-${{ hashFiles('scripts/setup-tools.sh', 'lean/lake-manifest.json', 'lean/lean-toolchain') }}
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}
+
+      - run: ./scripts/setup-tools.sh
+      - run: ./scripts/verify-all.sh

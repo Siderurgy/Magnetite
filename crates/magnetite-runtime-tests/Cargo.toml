@@ -1,0 +1,19 @@
+[package]
+name = "magnetite-runtime-tests"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Cross-engine compatibility and execution tests on pinned NASA SpaceWasm v0.7.1, Wasmi 2.0.5, and wasmparser 0.264.0"
+
+[dependencies]
+magnetite-ir = { path = "../magnetite-ir" }
+magnetite-wasm-core = { path = "../magnetite-wasm-core" }
+magnetite-cli = { path = "../magnetite-cli" }
+
+[dev-dependencies]
+spacewasm = { git = "https://github.com/nasa/spacewasm.git", rev = "3351f27b35c1082e99ce34cf1ddec6c0d460b62a", features = ["strict-assertions"] }
+wasmi = "=2.0.5"
+wasmparser = "=0.264.0"

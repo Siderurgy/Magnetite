@@ -1,0 +1,11 @@
+[package]
+name = "magnetite-wasm-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Rust backend core compiling MiniIR v1 directly to restricted WebAssembly Core 1.0 binary modules, verified in Lean 4"
+
+[dependencies]
+magnetite-ir = { path = "../magnetite-ir" }

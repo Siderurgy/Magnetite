@@ -1,0 +1,20 @@
+{
+  "schema": "magnetite-artifact-manifest-v1",
+  "artifact_name": "clamp_u32",
+  "export_name": "clamp_u32",
+  "mini_ir_version": 1,
+  "wasm_spec_revision": "WebAssembly Core Specification, Version 1.0 (W3C Recommendation, 5 December 2019)",
+  "profile": {
+    "profile_id": 1,
+    "max_params": 4,
+    "max_extra_locals": 16,
+    "max_stack_depth": 64,
+    "max_control_depth": 32,
+    "max_expr_nodes": 1024,
+    "max_export_name_len": 64
+  },
+  "input_ir_sha256": "f317ed4c87c2ff8baf267cffd330d052e658d3d446d9e37d2dd2164232292867",
+  "wasm_sha256": "6256478833e8e9842ffbf06684172ebf989c5a89d0bd8960809806d011f669f0",
+  "wasm_byte_len": 103,
+  "post_processing": "none (direct verified bytes; no wasm-opt or proposal lowering)"
+}

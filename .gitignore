@@ -1,0 +1,27 @@
+# Rust build artifacts
+/target/
+**/target/
+
+# Lean / Lake build artifacts
+/lean/.lake/
+/lean/lake-packages/
+**/*.olean
+**/*.olean.server
+**/*.olean.private
+**/*.ilean
+
+# Local pinned verification tool binaries (fetched by scripts/setup-tools.sh)
+/.tools/
+
+# Temporary extraction / scratch outputs
+/*.llbc
+/artifacts/tmp/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
