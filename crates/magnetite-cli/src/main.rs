@@ -18,6 +18,7 @@ use magnetite_cli::elf32::{
 };
 use magnetite_cli::examples::{all_examples, find_example};
 use magnetite_cli::examples_v2::{all_examples_v2, find_example_v2};
+use magnetite_ir_v2::{decode_module_v2, encode_module_v2};
 use magnetite_rv32i_core::{
     compile_module_with_config as compile_rv32i_with_config, Rv32iConfig,
 };
@@ -46,7 +47,7 @@ fn usage() -> ! {
            magnetite-cli list-v2\n\
            magnetite-cli compile <example-name> --out-wasm <file.wasm> [--out-manifest <file.json>] [--emit-cert <file.lean> --cert-ns <Lean.Namespace>]\n\
            magnetite-cli compile-rv32i <example-name> [--out-bin <file.bin>] [--out-elf <file.elf>] [--out-manifest <file.json>] [--emit-cert <file.lean> --cert-ns <Lean.Namespace>]\n\
-           magnetite-cli compile-rv32i-v2 <example-name> [--out-bin <file.bin>] [--out-elf <file.elf>] [--out-manifest <file.json>] [--emit-cert <file.lean> --cert-ns <Lean.Namespace>] [--out-boot-img <file.bin>] [--out-boot-manifest <file.json>] [--emit-boot-cert <file.lean> --boot-cert-ns <Lean.Namespace>] [--image-base <u32>] [--stack-top <u32>] [--stack-budget <u32>] [--mem-base <u32>] [--args-base <u32>]\n"
+           magnetite-cli compile-rv32i-v2 (<example-name> | --in-ir <file.mni2>) [--dump-ir <file.mni2>] [--out-bin <file.bin>] [--out-elf <file.elf>] [--out-manifest <file.json>] [--emit-cert <file.lean> --cert-ns <Lean.Namespace>] [--out-boot-img <file.bin>] [--out-boot-manifest <file.json>] [--emit-boot-cert <file.lean> --boot-cert-ns <Lean.Namespace>] [--image-base <u32>] [--stack-top <u32>] [--stack-budget <u32>] [--mem-base <u32>] [--args-base <u32>]\n"
     );
     process::exit(2);
 }
@@ -263,14 +264,10 @@ fn main() {
             if args.len() < 2 {
                 usage();
             }
-            let example_name = &args[1];
-            let module = find_example_v2(example_name).unwrap_or_else(|| {
-                eprintln!(
-                    "ERROR: unknown MiniIR v2 example '{example_name}'. Run `magnetite-cli list-v2`."
-                );
-                process::exit(1);
-            });
 
+            let mut example_name_opt: Option<String> = None;
+            let mut in_ir: Option<PathBuf> = None;
+            let mut dump_ir: Option<PathBuf> = None;
             let mut out_bin: Option<PathBuf> = None;
             let mut out_elf: Option<PathBuf> = None;
             let mut out_manifest: Option<PathBuf> = None;
@@ -282,9 +279,17 @@ fn main() {
             let mut boot_cert_ns = String::from("Magnetite.Certificates.SampleRv32iV2BootCert");
             let mut boot_cfg = DEFAULT_BOOT_IMAGE_CONFIG;
 
-            let mut i = 2;
+            let mut i = 1;
             while i < args.len() {
                 match args[i].as_str() {
+                    "--in-ir" => {
+                        i += 1;
+                        in_ir = Some(PathBuf::from(args.get(i).unwrap_or_else(|| usage())));
+                    }
+                    "--dump-ir" => {
+                        i += 1;
+                        dump_ir = Some(PathBuf::from(args.get(i).unwrap_or_else(|| usage())));
+                    }
                     "--out-bin" => {
                         i += 1;
                         out_bin = Some(PathBuf::from(args.get(i).unwrap_or_else(|| usage())));
@@ -349,12 +354,68 @@ fn main() {
                         boot_cfg.args_base =
                             parse_u32_flag("--args-base", args.get(i).unwrap_or_else(|| usage()));
                     }
+                    other if !other.starts_with('-') && example_name_opt.is_none() => {
+                        example_name_opt = Some(other.to_string());
+                    }
                     other => {
                         eprintln!("ERROR: unrecognized argument '{other}'");
                         usage();
                     }
                 }
                 i += 1;
+            }
+
+            let (artifact_name, module) = match (example_name_opt, in_ir) {
+                (Some(_), Some(_)) => {
+                    eprintln!("ERROR: cannot specify both a built-in example name and --in-ir");
+                    process::exit(2);
+                }
+                (None, None) => {
+                    eprintln!("ERROR: expected either a built-in example name or --in-ir <file.mni2>");
+                    usage();
+                }
+                (Some(name), None) => {
+                    let m = find_example_v2(&name).unwrap_or_else(|| {
+                        eprintln!(
+                            "ERROR: unknown MiniIR v2 example '{name}'. Run `magnetite-cli list-v2`."
+                        );
+                        process::exit(1);
+                    });
+                    (name, m)
+                }
+                (None, Some(path)) => {
+                    let bytes = fs::read(&path).unwrap_or_else(|e| {
+                        eprintln!("ERROR: failed to read --in-ir '{}': {e}", path.display());
+                        process::exit(1);
+                    });
+                    let m = decode_module_v2(&bytes).unwrap_or_else(|| {
+                        eprintln!(
+                            "ERROR: failed to decode MiniIR v2 binary '{}' (bad magic/version, unknown feature_flags, or malformed payload)",
+                            path.display()
+                        );
+                        process::exit(1);
+                    });
+                    let stem = path
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or("external_ir")
+                        .to_string();
+                    (stem, m)
+                }
+            };
+            let example_name = artifact_name.as_str();
+
+            if let Some(path) = dump_ir {
+                ensure_parent_dir(&path);
+                let ir_bytes = encode_module_v2(&module);
+                fs::write(&path, &ir_bytes).expect("write --dump-ir .mni2 artifact");
+                println!(
+                    "Wrote {} ({} bytes, sha256={})",
+                    path.display(),
+                    ir_bytes.len(),
+                    magnetite_cli::sha256::sha256_hex(&ir_bytes)
+                );
             }
 
             let art = compile_v2_verified(&module).unwrap_or_else(|e| {
@@ -435,6 +496,7 @@ fn main() {
                 let boot_img = build_rv32i_v2_boot_image(
                     &module,
                     &art.opt_module,
+                    &art.opt_cert,
                     &art.plan,
                     &art.code_bytes,
                     boot_cfg,

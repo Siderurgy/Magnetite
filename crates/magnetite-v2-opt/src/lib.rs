@@ -3,10 +3,11 @@ pub mod rv32i_regalloc;
 
 use magnetite_ir_v2::{validate_v2_module, ModuleV2};
 use magnetite_v2_validator::{
-    validate_ir_opt, validate_rv32i_v2, validate_v2_pipeline, Rv32iPlan,
+    extract_rv32i_v2_branch_trace, identity_opt_cert, validate_ir_opt, validate_rv32i_v2,
+    validate_v2_pipeline, OptCert, Rv32iBranchTraceEntry, Rv32iPlan,
 };
 
-pub use ir_passes::optimize_v2_module;
+pub use ir_passes::{optimize_v2_module, optimize_v2_module_with_cert};
 pub use rv32i_regalloc::{codegen_rv32i_v2, CodegenOpts};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -15,12 +16,15 @@ pub enum CompileV2Error {
     Gate1IrOptRejected,
     CodegenFailed(String),
     Gate2Rv32iBytesRejected,
+    BranchTraceExtractionFailed,
 }
 
 #[derive(Clone, Debug)]
 pub struct CompileV2Stats {
     pub orig_ir_instrs: usize,
     pub opt_ir_instrs: usize,
+    pub orig_ir_blocks: usize,
+    pub opt_ir_blocks: usize,
     pub rv32i_instrs: usize,
     pub rv32i_bytes: usize,
 }
@@ -28,8 +32,10 @@ pub struct CompileV2Stats {
 #[derive(Clone, Debug)]
 pub struct VerifiedRv32iV2Artifact {
     pub opt_module: ModuleV2,
+    pub opt_cert: OptCert,
     pub plan: Rv32iPlan,
     pub code_bytes: Vec<u8>,
+    pub branch_trace: Vec<Rv32iBranchTraceEntry>,
     pub stats: CompileV2Stats,
 }
 
@@ -41,39 +47,51 @@ fn count_ir_instrs(m: &ModuleV2) -> usize {
         .sum()
 }
 
+fn count_ir_blocks(m: &ModuleV2) -> usize {
+    m.functions.iter().map(|f| f.blocks.len()).sum()
+}
+
 /// Verified MiniIR v2 -> RV32I compilation pipeline:
 ///   1. Validate input `MiniIR v2` module.
-///   2. Run untrusted IR optimization passes (`optimize_v2_module`).
-///   3. Gate 1 (Lean-verified): `validate_ir_opt(orig, &opt)`.
+///   2. Run untrusted IR + CFG optimization passes (`optimize_v2_module_with_cert`).
+///   3. Gate 1 (Lean-verified): `validate_ir_opt(orig, &opt, &opt_cert)`.
 ///   4. Run untrusted RV32I register allocator + peephole codegen (`codegen_rv32i_v2`).
-///   5. Gate 2 (Lean-verified): `validate_rv32i_v2(&opt, &plan, &code_bytes)` (and combined `validate_v2_pipeline`).
+///   5. Gate 2 (Lean-verified): `validate_rv32i_v2(&opt, &plan, &code_bytes)` and combined
+///      `validate_v2_pipeline(orig, &opt, &opt_cert, &plan, &code_bytes)`.
+///   6. Extract verified DAL-A branch traceability table (`extract_rv32i_v2_branch_trace`).
 ///
 /// No output can ever be returned unless both Lean-verified Rust translation validators accept it.
 pub fn compile_v2_verified(orig: &ModuleV2) -> Result<VerifiedRv32iV2Artifact, CompileV2Error> {
     if !validate_v2_module(orig) {
         return Err(CompileV2Error::InvalidInputModule);
     }
-    let opt = optimize_v2_module(orig);
-    if !validate_ir_opt(orig, &opt) {
+    let (opt, opt_cert) = optimize_v2_module_with_cert(orig);
+    if !validate_ir_opt(orig, &opt, &opt_cert) {
         return Err(CompileV2Error::Gate1IrOptRejected);
     }
     let (plan, code_bytes) = codegen_rv32i_v2(&opt, CodegenOpts::default())
         .map_err(CompileV2Error::CodegenFailed)?;
     if !validate_rv32i_v2(&opt, &plan, &code_bytes)
-        || !validate_v2_pipeline(orig, &opt, &plan, &code_bytes)
+        || !validate_v2_pipeline(orig, &opt, &opt_cert, &plan, &code_bytes)
     {
         return Err(CompileV2Error::Gate2Rv32iBytesRejected);
     }
+    let branch_trace = extract_rv32i_v2_branch_trace(orig, &opt, &opt_cert, &plan, &code_bytes)
+        .ok_or(CompileV2Error::BranchTraceExtractionFailed)?;
     let stats = CompileV2Stats {
         orig_ir_instrs: count_ir_instrs(orig),
         opt_ir_instrs: count_ir_instrs(&opt),
+        orig_ir_blocks: count_ir_blocks(orig),
+        opt_ir_blocks: count_ir_blocks(&opt),
         rv32i_instrs: code_bytes.len() / 4,
         rv32i_bytes: code_bytes.len(),
     };
     Ok(VerifiedRv32iV2Artifact {
         opt_module: opt,
+        opt_cert,
         plan,
         code_bytes,
+        branch_trace,
         stats,
     })
 }
@@ -84,6 +102,7 @@ pub fn compile_v2_baseline(orig: &ModuleV2) -> Result<VerifiedRv32iV2Artifact, C
     if !validate_v2_module(orig) {
         return Err(CompileV2Error::InvalidInputModule);
     }
+    let opt_cert = identity_opt_cert(orig);
     let (plan, code_bytes) = codegen_rv32i_v2(
         orig,
         CodegenOpts {
@@ -95,16 +114,22 @@ pub fn compile_v2_baseline(orig: &ModuleV2) -> Result<VerifiedRv32iV2Artifact, C
     if !validate_rv32i_v2(orig, &plan, &code_bytes) {
         return Err(CompileV2Error::Gate2Rv32iBytesRejected);
     }
+    let branch_trace = extract_rv32i_v2_branch_trace(orig, orig, &opt_cert, &plan, &code_bytes)
+        .ok_or(CompileV2Error::BranchTraceExtractionFailed)?;
     let stats = CompileV2Stats {
         orig_ir_instrs: count_ir_instrs(orig),
         opt_ir_instrs: count_ir_instrs(orig),
+        orig_ir_blocks: count_ir_blocks(orig),
+        opt_ir_blocks: count_ir_blocks(orig),
         rv32i_instrs: code_bytes.len() / 4,
         rv32i_bytes: code_bytes.len(),
     };
     Ok(VerifiedRv32iV2Artifact {
         opt_module: orig.clone(),
+        opt_cert,
         plan,
         code_bytes,
+        branch_trace,
         stats,
     })
 }
@@ -284,7 +309,7 @@ mod tests {
             *val = 2;
         }
         assert!(
-            !validate_ir_opt(&orig, &buggy_opt),
+            !validate_ir_opt(&orig, &buggy_opt, &art.opt_cert),
             "Gate 1 must reject buggy constant change!"
         );
 
@@ -346,7 +371,7 @@ mod tests {
     fn gate1_rejects_diverse_ir_mutations() {
         let orig = sample_gcd_module();
         let art = compile_v2_verified(&orig).unwrap();
-        assert!(validate_ir_opt(&orig, &art.opt_module));
+        assert!(validate_ir_opt(&orig, &art.opt_module, &art.opt_cert));
 
         // 1. Mutated constant (`+ 1` -> `+ 2`).
         let mut m = art.opt_module.clone();
@@ -354,8 +379,8 @@ mod tests {
             InstrV2::Const { val, .. } => *val = 2,
             other => panic!("expected Const, got {other:?}"),
         }
-        assert!(!validate_ir_opt(&orig, &m), "mutated constant must fail Gate 1");
-        assert!(!validate_v2_pipeline(&orig, &m, &art.plan, &art.code_bytes));
+        assert!(!validate_ir_opt(&orig, &m, &art.opt_cert), "mutated constant must fail Gate 1");
+        assert!(!validate_v2_pipeline(&orig, &m, &art.opt_cert, &art.plan, &art.code_bytes));
 
         // 2. Mutated binary opcode (`Add` -> `Sub` in caller).
         let mut m = art.opt_module.clone();
@@ -363,7 +388,7 @@ mod tests {
             InstrV2::Binary { op, .. } => *op = BinOpV2::Sub,
             other => panic!("expected Binary, got {other:?}"),
         }
-        assert!(!validate_ir_opt(&orig, &m), "mutated opcode must fail Gate 1");
+        assert!(!validate_ir_opt(&orig, &m, &art.opt_cert), "mutated opcode must fail Gate 1");
 
         // 3. Swapped non-commutative binary operands (`a - b` -> `b - a` in gcd block 3).
         let mut m = art.opt_module.clone();
@@ -371,7 +396,7 @@ mod tests {
             InstrV2::Binary { lhs, rhs, .. } => core::mem::swap(lhs, rhs),
             other => panic!("expected Sub, got {other:?}"),
         }
-        assert!(!validate_ir_opt(&orig, &m), "swapped Sub operands must fail Gate 1");
+        assert!(!validate_ir_opt(&orig, &m, &art.opt_cert), "swapped Sub operands must fail Gate 1");
 
         // 4. Swapped BrIf targets (`then_target` <-> `else_target` in gcd block 2).
         let mut m = art.opt_module.clone();
@@ -379,7 +404,7 @@ mod tests {
             TermV2::BrIf { then_target, else_target, .. } => core::mem::swap(then_target, else_target),
             other => panic!("expected BrIf, got {other:?}"),
         }
-        assert!(!validate_ir_opt(&orig, &m), "swapped BrIf targets must fail Gate 1");
+        assert!(!validate_ir_opt(&orig, &m, &art.opt_cert), "swapped BrIf targets must fail Gate 1");
 
         // 5. Swapped jump arguments (`[11, 10]` -> `[10, 11]` in gcd block 3).
         let mut m = art.opt_module.clone();
@@ -387,12 +412,12 @@ mod tests {
             TermV2::Jump { args, .. } => args.swap(0, 1),
             other => panic!("expected Jump, got {other:?}"),
         }
-        assert!(!validate_ir_opt(&orig, &m), "swapped Jump args must fail Gate 1");
+        assert!(!validate_ir_opt(&orig, &m, &art.opt_cert), "swapped Jump args must fail Gate 1");
 
         // 6. Dropped Call instruction in caller (replace with Const 0).
         let mut m = art.opt_module.clone();
         m.functions[1].blocks[0].instrs[0] = InstrV2::Const { dst: 2, ty: IntTy::U32, val: 0 };
-        assert!(!validate_ir_opt(&orig, &m), "dropped Call must fail Gate 1");
+        assert!(!validate_ir_opt(&orig, &m, &art.opt_cert), "dropped Call must fail Gate 1");
 
         // 7. Changed Call callee (`0` -> `1`, turning call into self-recursion).
         let mut m = art.opt_module.clone();
@@ -400,27 +425,27 @@ mod tests {
             InstrV2::Call { callee, .. } => *callee = 1,
             other => panic!("expected Call, got {other:?}"),
         }
-        assert!(!validate_ir_opt(&orig, &m), "changed Call callee must fail Gate 1");
+        assert!(!validate_ir_opt(&orig, &m, &art.opt_cert), "changed Call callee must fail Gate 1");
 
         // 8. Changed mem_size mismatch.
         let mut m = art.opt_module.clone();
         m.mem_size = 16;
-        assert!(!validate_ir_opt(&orig, &m), "mem_size mismatch must fail Gate 1");
+        assert!(!validate_ir_opt(&orig, &m, &art.opt_cert), "mem_size mismatch must fail Gate 1");
 
         // 9. Missing block (CFG shape mismatch).
         let mut m = art.opt_module.clone();
         m.functions[0].blocks.pop();
-        assert!(!validate_ir_opt(&orig, &m), "missing block must fail Gate 1");
+        assert!(!validate_ir_opt(&orig, &m, &art.opt_cert), "missing block must fail Gate 1");
 
         // 10. Memory effect mutations on u64_mem: dropped Store, mutated Store width, mutated Load signedness, mutated Cast.
         let mem_orig = sample_u64_mem_module();
         let mem_art = compile_v2_verified(&mem_orig).unwrap();
-        assert!(validate_ir_opt(&mem_orig, &mem_art.opt_module));
+        assert!(validate_ir_opt(&mem_orig, &mem_art.opt_module, &mem_art.opt_cert));
 
         // 10a. Dropped trailing Store.
         let mut mm = mem_art.opt_module.clone();
         mm.functions[0].blocks[0].instrs.pop();
-        assert!(!validate_ir_opt(&mem_orig, &mm), "dropped Store must fail Gate 1");
+        assert!(!validate_ir_opt(&mem_orig, &mm, &mem_art.opt_cert), "dropped Store must fail Gate 1");
 
         // 10b. Mutated Store width (DWord -> Word).
         let mut mm = mem_art.opt_module.clone();
@@ -428,7 +453,7 @@ mod tests {
             InstrV2::Store { width, .. } => *width = MemWidth::Word,
             other => panic!("expected Store, got {other:?}"),
         }
-        assert!(!validate_ir_opt(&mem_orig, &mm), "mutated Store width must fail Gate 1");
+        assert!(!validate_ir_opt(&mem_orig, &mm, &mem_art.opt_cert), "mutated Store width must fail Gate 1");
 
         // 10c. Reordered Load before earlier Load (swapped effect order).
         let mut mm = mem_art.opt_module.clone();
@@ -447,7 +472,7 @@ mod tests {
         let const6 = mm.functions[0].blocks[0].instrs.remove(load1_pos - 1);
         mm.functions[0].blocks[0].instrs.insert(load0_pos, load1);
         mm.functions[0].blocks[0].instrs.insert(load0_pos, const6);
-        assert!(!validate_ir_opt(&mem_orig, &mm), "reordered Loads must fail Gate 1");
+        assert!(!validate_ir_opt(&mem_orig, &mm, &mem_art.opt_cert), "reordered Loads must fail Gate 1");
 
         // 10d. Mutated Cast (SExt -> ZExt).
         let mut mm = mem_art.opt_module.clone();
@@ -459,7 +484,7 @@ mod tests {
                 }
             }
         }
-        assert!(!validate_ir_opt(&mem_orig, &mm), "mutated SExt -> ZExt must fail Gate 1");
+        assert!(!validate_ir_opt(&mem_orig, &mm, &mem_art.opt_cert), "mutated SExt -> ZExt must fail Gate 1");
     }
 
     #[test]
@@ -469,7 +494,7 @@ mod tests {
         let orig = sample_gcd_module();
         let art = compile_v2_verified(&orig).unwrap();
         assert!(validate_rv32i_v2(&art.opt_module, &art.plan, &art.code_bytes));
-        assert!(validate_v2_pipeline(&orig, &art.opt_module, &art.plan, &art.code_bytes));
+        assert!(validate_v2_pipeline(&orig, &art.opt_module, &art.opt_cert, &art.plan, &art.code_bytes));
 
         // 1. Empty code bytes.
         assert!(!validate_rv32i_v2(&art.opt_module, &art.plan, &[]));
@@ -484,7 +509,7 @@ mod tests {
         let entry_byte = (art.plan.funcs[0].entry_idx as usize) * 4;
         bad_pro[entry_byte + 3] ^= 0x01;
         assert!(!validate_rv32i_v2(&art.opt_module, &art.plan, &bad_pro));
-        assert!(!validate_v2_pipeline(&orig, &art.opt_module, &art.plan, &bad_pro));
+        assert!(!validate_v2_pipeline(&orig, &art.opt_module, &art.opt_cert, &art.plan, &bad_pro));
 
         // 4. Corrupted epilogue `ret` instruction word (last 4 bytes of caller).
         let mut bad_epi = art.code_bytes.clone();
@@ -589,5 +614,262 @@ mod tests {
         let m = sample_u64_mem_module();
         let art = compile_v2_verified(&m).expect("u64 + linear memory must pass Gate 1 & Gate 2");
         assert!(art.stats.rv32i_bytes > 0);
+    }
+
+    #[test]
+    fn cfg_opt_dead_blocks_jump_threading_cse_and_witness_rejection() {
+        use magnetite_v2_validator::{OptBlockRule, Rv32iBranchTraceKind};
+
+        // Module exercising:
+        //  - Block 0: commutative CSE (`a+b` == `b+a`), swapped-cmp CSE (`a>b` == `b<a`),
+        //    associative reassociation (`((x+3)+5)-8 == x`, `(x^7)^7 == x`),
+        //    variable cancellation (`(a+b)-b == a`), constant-folded BrIf (`1 != 0 -> block 2`),
+        //    making block 1 completely DEAD (containing a DeadBlock BrIf!).
+        //  - Block 1 (Dead): unreachable block with a BrIf.
+        //  - Block 2: real surviving BrIf (`a > b`) -> block 3 (trampoline -> block 5) / block 4 (value-specialized trampoline -> block 6).
+        //  - Block 3 (FoldedTrampoline): empty trampoline forwarding to block 5.
+        //  - Block 4 (FoldedTrampoline): value-specialized BrIf trampoline (`flag` passed as constant 0 from block 2 -> jumps to block 6!).
+        //  - Block 5: return `x + 10`.
+        //  - Block 6: return `x + 20`.
+        let f = FunctionV2 {
+            name: b"cfg_showcase".to_vec(),
+            value_types: vec![
+                IntTy::U32, // 0: b0 param a
+                IntTy::U32, // 1: b0 param b
+                IntTy::U32, // 2: c1 = 1
+                IntTy::U32, // 3: c3 = 3
+                IntTy::U32, // 4: c5 = 5
+                IntTy::U32, // 5: c8 = 8
+                IntTy::U32, // 6: c7 = 7
+                IntTy::U32, // 7: a + b
+                IntTy::U32, // 8: b + a (CSE with 7!)
+                IntTy::U32, // 9: (a + b) - b (cancels to a!)
+                IntTy::U32, // 10: a + 3
+                IntTy::U32, // 11: (a + 3) + 5
+                IntTy::U32, // 12: ((a + 3) + 5) - 8 (cancels to a!)
+                IntTy::U32, // 13: b ^ 7
+                IntTy::U32, // 14: (b ^ 7) ^ 7 (cancels to b!)
+                IntTy::U32, // 15: s = v7 + v8
+                // b1 (dead)
+                IntTy::U32, // 16: b1 param p
+                // b2
+                IntTy::U32, // 17: b2 param x
+                IntTy::U32, // 18: b2 param y
+                IntTy::U32, // 19: b2 param s2
+                IntTy::U32, // 20: cmp1 = x >u y
+                IntTy::U32, // 21: cmp2 = y <u x (swapped-cmp CSE with 20!)
+                IntTy::U32, // 22: zero = 0 (const flag passed to b4)
+                IntTy::U32, // 23: c_or = cmp1 | cmp2 (simplifies to cmp1!)
+                // b3 (empty trampoline)
+                IntTy::U32, // 24: b3 param t
+                // b4 (value-specialized BrIf trampoline)
+                IntTy::U32, // 25: b4 param flag
+                IntTy::U32, // 26: b4 param val
+                // b5
+                IntTy::U32, // 27: b5 param r1
+                IntTy::U32, // 28: c10 = 10
+                IntTy::U32, // 29: r1 + 10
+                // b6
+                IntTy::U32, // 30: b6 param r2
+                IntTy::U32, // 31: c20 = 20
+                IntTy::U32, // 32: r2 + 20
+            ],
+            param_count: 2,
+            ret_ty: IntTy::U32,
+            blocks: vec![
+                // Block 0
+                BlockV2 {
+                    params: vec![0, 1],
+                    instrs: vec![
+                        InstrV2::Const { dst: 2, ty: IntTy::U32, val: 1 },
+                        InstrV2::Const { dst: 3, ty: IntTy::U32, val: 3 },
+                        InstrV2::Const { dst: 4, ty: IntTy::U32, val: 5 },
+                        InstrV2::Const { dst: 5, ty: IntTy::U32, val: 8 },
+                        InstrV2::Const { dst: 6, ty: IntTy::U32, val: 7 },
+                        InstrV2::Binary { dst: 7, op: BinOpV2::Add, op_ty: IntTy::U32, lhs: 0, rhs: 1 },
+                        InstrV2::Binary { dst: 8, op: BinOpV2::Add, op_ty: IntTy::U32, lhs: 1, rhs: 0 },
+                        InstrV2::Binary { dst: 9, op: BinOpV2::Sub, op_ty: IntTy::U32, lhs: 7, rhs: 1 },
+                        InstrV2::Binary { dst: 10, op: BinOpV2::Add, op_ty: IntTy::U32, lhs: 9, rhs: 3 },
+                        InstrV2::Binary { dst: 11, op: BinOpV2::Add, op_ty: IntTy::U32, lhs: 10, rhs: 4 },
+                        InstrV2::Binary { dst: 12, op: BinOpV2::Sub, op_ty: IntTy::U32, lhs: 11, rhs: 5 },
+                        InstrV2::Binary { dst: 13, op: BinOpV2::Xor, op_ty: IntTy::U32, lhs: 1, rhs: 6 },
+                        InstrV2::Binary { dst: 14, op: BinOpV2::Xor, op_ty: IntTy::U32, lhs: 13, rhs: 6 },
+                        InstrV2::Binary { dst: 15, op: BinOpV2::Add, op_ty: IntTy::U32, lhs: 7, rhs: 8 },
+                    ],
+                    term: TermV2::BrIf {
+                        cond: 2,
+                        then_target: 2,
+                        then_args: vec![12, 14, 15],
+                        else_target: 1,
+                        else_args: vec![15],
+                    },
+                },
+                // Block 1 (dead because block 0's BrIf always takes then!)
+                BlockV2 {
+                    params: vec![16],
+                    instrs: vec![],
+                    term: TermV2::BrIf {
+                        cond: 16,
+                        then_target: 5,
+                        then_args: vec![16],
+                        else_target: 6,
+                        else_args: vec![16],
+                    },
+                },
+                // Block 2 (surviving branch)
+                BlockV2 {
+                    params: vec![17, 18, 19],
+                    instrs: vec![
+                        InstrV2::Binary { dst: 20, op: BinOpV2::GtU, op_ty: IntTy::U32, lhs: 17, rhs: 18 },
+                        InstrV2::Binary { dst: 21, op: BinOpV2::LtU, op_ty: IntTy::U32, lhs: 18, rhs: 17 },
+                        InstrV2::Const { dst: 22, ty: IntTy::U32, val: 0 },
+                        InstrV2::Binary { dst: 23, op: BinOpV2::Or, op_ty: IntTy::U32, lhs: 20, rhs: 21 },
+                    ],
+                    term: TermV2::BrIf {
+                        cond: 23,
+                        then_target: 3,
+                        then_args: vec![19],
+                        else_target: 4,
+                        else_args: vec![22, 19],
+                    },
+                },
+                // Block 3 (empty trampoline -> block 5)
+                BlockV2 {
+                    params: vec![24],
+                    instrs: vec![],
+                    term: TermV2::Jump { target: 5, args: vec![24] },
+                },
+                // Block 4 (value-specialized BrIf trampoline -> block 6 when flag == 0)
+                BlockV2 {
+                    params: vec![25, 26],
+                    instrs: vec![],
+                    term: TermV2::BrIf {
+                        cond: 25,
+                        then_target: 5,
+                        then_args: vec![26],
+                        else_target: 6,
+                        else_args: vec![26],
+                    },
+                },
+                // Block 5
+                BlockV2 {
+                    params: vec![27],
+                    instrs: vec![
+                        InstrV2::Const { dst: 28, ty: IntTy::U32, val: 10 },
+                        InstrV2::Binary { dst: 29, op: BinOpV2::Add, op_ty: IntTy::U32, lhs: 27, rhs: 28 },
+                    ],
+                    term: TermV2::Return { val: 29 },
+                },
+                // Block 6
+                BlockV2 {
+                    params: vec![30],
+                    instrs: vec![
+                        InstrV2::Const { dst: 31, ty: IntTy::U32, val: 20 },
+                        InstrV2::Binary { dst: 32, op: BinOpV2::Add, op_ty: IntTy::U32, lhs: 30, rhs: 31 },
+                    ],
+                    term: TermV2::Return { val: 32 },
+                },
+            ],
+        };
+        let orig = ModuleV2 {
+            version: MINI_IR_V2_VERSION,
+            feature_flags: 0,
+            mem_size: 0,
+            entry_func: 0,
+            functions: vec![f],
+        };
+
+        let art = compile_v2_verified(&orig).expect("CFG + CSE showcase must pass Gate 1 + Gate 2");
+        // Dead block 1 + trampolines 3 & 4 eliminated: 7 blocks -> 4 blocks!
+        assert_eq!(art.stats.orig_ir_blocks, 7);
+        assert_eq!(art.stats.opt_ir_blocks, 4);
+        assert!(art.stats.opt_ir_instrs < art.stats.orig_ir_instrs);
+
+        // Verify OptCert recorded Dead (1) and FoldedTrampoline (3, 4) and hops [3]/[4] on block 2!
+        assert_eq!(art.opt_cert.funcs[0].blocks[1], OptBlockRule::Dead);
+        assert_eq!(art.opt_cert.funcs[0].blocks[3], OptBlockRule::FoldedTrampoline);
+        assert_eq!(art.opt_cert.funcs[0].blocks[4], OptBlockRule::FoldedTrampoline);
+        assert_eq!(
+            art.opt_cert.funcs[0].blocks[2],
+            OptBlockRule::Live {
+                opt_block: 1,
+                edge1_hops: vec![3],
+                edge2_hops: vec![4],
+            }
+        );
+
+        // Verify DAL-A branch trace covers ALL 4 orig BrIf blocks:
+        //  block 0 -> ConstantFolded { taken: true }
+        //  block 1 -> DeadBlock
+        //  block 2 -> Emitted { opt_block: 1, ... }
+        //  block 4 -> JumpThreaded
+        assert_eq!(art.branch_trace.len(), 4);
+        assert_eq!(art.branch_trace[0].orig_block, 0);
+        assert_eq!(art.branch_trace[0].kind, Rv32iBranchTraceKind::ConstantFolded { taken: true });
+        assert_eq!(art.branch_trace[1].orig_block, 1);
+        assert_eq!(art.branch_trace[1].kind, Rv32iBranchTraceKind::DeadBlock);
+        assert_eq!(art.branch_trace[2].orig_block, 2);
+        assert!(matches!(
+            art.branch_trace[2].kind,
+            Rv32iBranchTraceKind::Emitted { opt_block: 1, .. }
+        ));
+        assert_eq!(art.branch_trace[3].orig_block, 4);
+        assert_eq!(art.branch_trace[3].kind, Rv32iBranchTraceKind::JumpThreaded);
+
+        // Semantic agreement on both branches
+        for (a, b, expect) in [(10u64, 3u64, 36u64), (3, 10, 46), (5, 5, 40)] {
+            let r_orig = eval_v2_module(&orig, 0, &[a, b], &[], 50).unwrap();
+            let r_opt = eval_v2_module(&art.opt_module, 0, &[a, b], &[], 50).unwrap();
+            assert_eq!(r_orig.value, expect);
+            assert_eq!(r_opt.value, expect);
+        }
+
+        // Negative witness tests: corrupted OptCert MUST be rejected by Gate 1!
+        // N1: Mark entry block 0 as Dead
+        let mut bad_cert = art.opt_cert.clone();
+        bad_cert.funcs[0].blocks[0] = OptBlockRule::Dead;
+        assert!(!validate_ir_opt(&orig, &art.opt_module, &bad_cert));
+
+        // N2: Mark trampoline hop 3 as Dead (live block 2 threads through 3 -> must reject!)
+        let mut bad_cert = art.opt_cert.clone();
+        bad_cert.funcs[0].blocks[3] = OptBlockRule::Dead;
+        assert!(!validate_ir_opt(&orig, &art.opt_module, &bad_cert));
+
+        // N3: Drop hop [3] from block 2's edge1_hops
+        let mut bad_cert = art.opt_cert.clone();
+        bad_cert.funcs[0].blocks[2] = OptBlockRule::Live {
+            opt_block: 1,
+            edge1_hops: vec![],
+            edge2_hops: vec![4],
+        };
+        assert!(!validate_ir_opt(&orig, &art.opt_module, &bad_cert));
+
+        // N4: Wrong opt_block renumbering (swap opt_block 2 and 3 for orig blocks 5 and 6)
+        let mut bad_cert = art.opt_cert.clone();
+        bad_cert.funcs[0].blocks[5] = OptBlockRule::Live {
+            opt_block: 3,
+            edge1_hops: vec![],
+            edge2_hops: vec![],
+        };
+        bad_cert.funcs[0].blocks[6] = OptBlockRule::Live {
+            opt_block: 2,
+            edge1_hops: vec![],
+            edge2_hops: vec![],
+        };
+        assert!(!validate_ir_opt(&orig, &art.opt_module, &bad_cert));
+
+        // N5: Mark live target block 5 as FoldedTrampoline
+        let mut bad_cert = art.opt_cert.clone();
+        bad_cert.funcs[0].blocks[5] = OptBlockRule::FoldedTrampoline;
+        assert!(!validate_ir_opt(&orig, &art.opt_module, &bad_cert));
+
+        // N6: Corrupt entry opt_block to 1 instead of 0
+        let mut bad_cert = art.opt_cert.clone();
+        bad_cert.funcs[0].blocks[0] = OptBlockRule::Live {
+            opt_block: 1,
+            edge1_hops: vec![],
+            edge2_hops: vec![],
+        };
+        assert!(!validate_ir_opt(&orig, &art.opt_module, &bad_cert));
     }
 }

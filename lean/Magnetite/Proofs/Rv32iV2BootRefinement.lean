@@ -681,12 +681,14 @@ the pure Lean specification `buildRv32iV2BootImage` succeeds on the lifted input
 the exact lifted `BootImage` (`liftBootImage rustImg`).
 -/
 theorem build_rv32i_v2_boot_image_refines
-    (orig opt : magnetite_ir_v2.ModuleV2) (plan : RPlan) (codeBytes : Slice Std.U8)
+    (orig opt : magnetite_ir_v2.ModuleV2)
+    (cert : magnetite_ir_v2.magnetite_v2_validator.ir_opt.OptCert)
+    (plan : RPlan) (codeBytes : Slice Std.U8)
     (cfg : RBootConfig) (rustImg : RBootImage)
     (h : magnetite_ir_v2.magnetite_v2_validator.rv32i_image.build_rv32i_v2_boot_image
-      orig opt plan codeBytes cfg = ok (some rustImg)) :
-    buildRv32iV2BootImage (liftModuleV2 orig) (liftModuleV2 opt) (liftRv32iPlan plan)
-      (bytesToList codeBytes.val) (liftBootImageConfig cfg) =
+      orig opt cert plan codeBytes cfg = ok (some rustImg)) :
+    buildRv32iV2BootImage (liftModuleV2 orig) (liftModuleV2 opt) (liftOptCert cert)
+      (liftRv32iPlan plan) (bytesToList codeBytes.val) (liftBootImageConfig cfg) =
       some (liftBootImage rustImg) := by
   unfold magnetite_ir_v2.magnetite_v2_validator.rv32i_image.build_rv32i_v2_boot_image at h
   rcases ok_bind_elim h with ⟨bPipe, hbPipe, h⟩
@@ -694,11 +696,11 @@ theorem build_rv32i_v2_boot_image_refines
   | false => simp at h
   | true =>
       simp only [↓reduceIte, lift, bind_ok] at h
-      have ⟨hIr, hRv⟩ := validate_v2_pipeline_refines orig opt plan codeBytes hbPipe
+      have ⟨hIr, hRv⟩ := validate_v2_pipeline_refines orig opt cert plan codeBytes hbPipe
       have hOrigOptLen : orig.functions.val.length = opt.functions.val.length := by
         unfold validateIrOpt at hIr
         simp only [Bool.and_eq_true, beq_iff_eq, liftModuleV2, List.length_map] at hIr
-        exact hIr.1.2
+        exact hIr.1.1.2
       have hPlanOptLen : plan.funcs.val.length = opt.functions.val.length := by
         unfold validateRv32iV2 at hRv
         cases hvo : validateModuleV2 (liftModuleV2 opt) with

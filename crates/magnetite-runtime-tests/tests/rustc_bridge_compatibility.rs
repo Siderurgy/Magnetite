@@ -1256,3 +1256,107 @@ fn rustc_bridge_rejects_non_rv32i_host_target_cleanly() {
         "expected clear diagnostic rejecting host target, got:\n{stderr}"
     );
 }
+
+#[test]
+fn rustc_bridge_dump_ir_feeds_magnetite_cli_in_ir_to_verified_boot_image() {
+    use magnetite_ir_v2::{decode_module_v2, encode_module_v2, eval_v2_module};
+
+    let dylib = backend_dylib_path();
+    let src = repo_root().join("crates/rustc_codegen_magnetite/fixtures/linear_mem_checksum.rs");
+    let uid = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let tmp_dir = std::env::temp_dir().join(format!("magnetite-rustc-dump-ir-{pid}-{uid}"));
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+    let out_obj = tmp_dir.join("out.o");
+    let ir_path = tmp_dir.join("linear_mem_checksum.mni2");
+
+    // 1. Lower real `#![no_std]` Rust fixture via `rustc_codegen_magnetite` and dump `.mni2` wire IR.
+    let out = Command::new("rustc")
+        .env("MAGNETITE_DUMP_IR", ir_path.to_str().unwrap())
+        .args([
+            &format!("+{NIGHTLY_TOOLCHAIN}"),
+            &format!("--target={RV32I_TARGET}"),
+            "-Z",
+            &format!("codegen-backend={}", dylib.display()),
+            "--crate-type=lib",
+            "--edition=2021",
+            "-C",
+            "opt-level=2",
+            "-C",
+            "overflow-checks=off",
+            "-C",
+            "panic=abort",
+            "-o",
+            out_obj.to_str().unwrap(),
+            src.to_str().unwrap(),
+        ])
+        .output()
+        .expect("failed to invoke rustc with MAGNETITE_DUMP_IR");
+    assert!(
+        out.status.success(),
+        "rustc_codegen_magnetite failed:\nstderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    // 2. Verify `.mni2` decodes cleanly and round-trips byte-for-byte via the verified codec.
+    let ir_bytes = std::fs::read(&ir_path).expect("MAGNETITE_DUMP_IR output missing");
+    let decoded = decode_module_v2(&ir_bytes).expect("dumped .mni2 must decode cleanly");
+    assert_eq!(encode_module_v2(&decoded), ir_bytes);
+
+    // 3. Feed `.mni2` into `magnetite-cli compile-rv32i-v2 --in-ir` without touching rustc internals.
+    let cli_bin = tmp_dir.join("cli.bin");
+    let cli_manifest = tmp_dir.join("cli.manifest.json");
+    let cli_boot = tmp_dir.join("cli.boot.bin");
+    let cli_boot_manifest = tmp_dir.join("cli.boot.manifest.json");
+
+    let cli_out = Command::new("cargo")
+        .current_dir(repo_root())
+        .args([
+            "run",
+            "--quiet",
+            "-p",
+            "magnetite-cli",
+            "--",
+            "compile-rv32i-v2",
+            "--in-ir",
+            ir_path.to_str().unwrap(),
+            "--out-bin",
+            cli_bin.to_str().unwrap(),
+            "--out-manifest",
+            cli_manifest.to_str().unwrap(),
+            "--out-boot-img",
+            cli_boot.to_str().unwrap(),
+            "--out-boot-manifest",
+            cli_boot_manifest.to_str().unwrap(),
+        ])
+        .output()
+        .expect("invoke magnetite-cli --in-ir");
+    assert!(
+        cli_out.status.success(),
+        "magnetite-cli --in-ir failed on rustc-dumped .mni2:\nstdout={}\nstderr={}",
+        String::from_utf8_lossy(&cli_out.stdout),
+        String::from_utf8_lossy(&cli_out.stderr)
+    );
+
+    let rustc_bin = std::fs::read(out_obj.with_extension("rv32i.bin")).unwrap();
+    let cli_code = std::fs::read(&cli_bin).unwrap();
+    assert_eq!(
+        cli_code, rustc_bin,
+        "magnetite-cli --in-ir must reproduce the exact verified RV32I .text bytes emitted by rustc_codegen_magnetite"
+    );
+    let cli_boot_bytes = std::fs::read(&cli_boot).unwrap();
+    let cli_boot_man = std::fs::read_to_string(&cli_boot_manifest).unwrap();
+    assert!(cli_boot_man.contains("\"branch_trace\": ["));
+    validate_disassembly(&cli_boot_bytes);
+
+    // 4. Cross-check the decoded module's entry function via eval_v2_module (confirming the
+    //    dumped wire module is valid and executable through the verified stack).
+    let entry_fn = &decoded.functions[decoded.entry_func as usize];
+    let entry_args: Vec<u64> = vec![0x1234_5678u64; entry_fn.param_count as usize];
+    let init_mem = vec![0u8; decoded.mem_size as usize];
+    let ev = eval_v2_module(&decoded, decoded.entry_func, &entry_args, &init_mem, 500)
+        .expect("eval_v2_module on rustc-dumped wire module must succeed");
+    assert_eq!(ev.mem.len(), decoded.mem_size as usize);
+
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}

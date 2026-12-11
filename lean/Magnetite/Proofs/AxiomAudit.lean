@@ -1,8 +1,10 @@
 import Lean
 import Magnetite.Proofs.EndToEnd
 import Magnetite.Proofs.Rv32iEndToEnd
+import Magnetite.Proofs.V2CodecRefinement
 import Magnetite.Proofs.Rv32iV2EndToEnd
 import Magnetite.Proofs.Rv32iV2BootEndToEnd
+import Magnetite.Proofs.Rv32iV2TraceRefinement
 
 /-!
 # Programmatic Axiom Audit
@@ -67,14 +69,25 @@ private def auditedTheorems : List Name :=
     ``Magnetite.MiniIRv2.evalFuncV2Peak_le_staticPeakStack,
     ``Magnetite.MiniIRv2.evalModuleV2CallDepth_le_funcs_len,
     ``Magnetite.MiniIRv2.evalModuleV2CallDepth_le_fuel,
+    ``Magnetite.Proofs.V2CodecRoundTrip.decodeModuleV2_encodeModuleV2,
+    ``Magnetite.Proofs.V2CodecRoundTrip.decodeModuleV2_rejects_unknown_version,
+    ``Magnetite.Proofs.V2CodecRoundTrip.decodeModuleV2_rejects_unknown_feature_flags,
+    ``Magnetite.Proofs.V2CodecRefinement.encode_module_v2_refines,
+    ``Magnetite.Proofs.V2CodecRefinement.decode_module_v2_refines,
+    ``Magnetite.Proofs.V2CodecRefinement.rust_codec_round_trip,
+    ``Magnetite.Proofs.V2CodecRefinement.rust_codec_rejects_unknown_version,
+    ``Magnetite.Proofs.V2CodecRefinement.rust_codec_rejects_unknown_feature_flags,
     ``Magnetite.Proofs.V2OptValidator.validateIrOpt_sound,
     ``Magnetite.Proofs.V2OptValidator.validateIrOpt_peak_eq,
+    ``Magnetite.Proofs.V2OptValidator.validateIrOpt_dead_unreachable,
+    ``Magnetite.Proofs.V2OptValidator.extractIrBranchProvenance_sound_and_complete,
     ``Magnetite.Proofs.Rv32iV2Lowering.lowerIrBlockSym_sim,
     ``Magnetite.Proofs.Rv32iV2Validator.validateRv32iV2_peakStack_le_callDepth,
     ``Magnetite.Proofs.Rv32iV2Validator.validateRv32iV2_sound,
     ``Magnetite.Proofs.V2EvalRefinement.validate_v2_module_spec,
     ``Magnetite.Proofs.V2EvalRefinement.eval_v2_module_spec,
     ``Magnetite.Proofs.V2IrOptRefinement.validate_ir_opt_refines,
+    ``Magnetite.Proofs.V2IrOptRefinement.extract_ir_branch_provenance_refines,
     ``Magnetite.Proofs.Rv32iV2IsaSymRefinement.decode_code_bytes_spec,
     ``Magnetite.Proofs.Rv32iV2IsaSymRefinement.lower_ir_block_sym_refines,
     ``Magnetite.Proofs.Rv32iV2ValRefinement.validate_rv32i_v2_refines,
@@ -90,7 +103,15 @@ private def auditedTheorems : List Name :=
     ``Magnetite.Proofs.Rv32iV2BootRefinement.build_rv32i_v2_boot_image_refines,
     ``Magnetite.Proofs.Rv32iV2BootEndToEnd.rust_v2_boot_image_correct,
     ``Magnetite.Proofs.Rv32iV2BootEndToEnd.rust_v2_boot_image_correct_of_rust_eval,
-    ``Magnetite.Proofs.Rv32iV2BootEndToEnd.v2_concrete_boot_image_correct ]
+    ``Magnetite.Proofs.Rv32iV2BootEndToEnd.v2_concrete_boot_image_correct,
+    ``Magnetite.Proofs.Rv32iV2BranchTrace.extractRv32iV2BranchTrace_sound_and_complete,
+    ``Magnetite.Proofs.Rv32iV2BranchTrace.extractRv32iV2BootBranchTrace_sound_and_complete,
+    ``Magnetite.Proofs.Rv32iV2BranchTrace.v2_concrete_branch_trace_verified,
+    ``Magnetite.Proofs.Rv32iV2BranchTrace.v2_concrete_boot_branch_trace_verified,
+    ``Magnetite.Proofs.Rv32iV2TraceRefinement.extract_rv32i_v2_branch_trace_refines,
+    ``Magnetite.Proofs.Rv32iV2TraceRefinement.extract_rv32i_v2_boot_branch_trace_refines,
+    ``Magnetite.Proofs.Rv32iV2TraceRefinement.rust_v2_branch_trace_sound_and_complete,
+    ``Magnetite.Proofs.Rv32iV2TraceRefinement.rust_v2_boot_branch_trace_sound_and_complete ]
 
 #eval assertStandardAxioms auditedTheorems
 

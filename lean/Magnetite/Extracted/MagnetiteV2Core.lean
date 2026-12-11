@@ -18,13 +18,20 @@ set_option maxRecDepth 2048
 
 namespace magnetite_ir_v2
 
-/-- [magnetite_ir_v2::MINI_IR_V2_VERSION]
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 10:0-10:38
+/-- [magnetite_ir_v2::codec::MINI_IR_V2_KNOWN_FEATURE_FLAGS]
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 36:0-36:50
     Visibility: public -/
-@[global_simps, irreducible] def MINI_IR_V2_VERSION : Std.U32 := 2#u32
+@[global_simps, irreducible]
+def codec.MINI_IR_V2_KNOWN_FEATURE_FLAGS : Std.U32 := 0#u32
+
+/-- [magnetite_ir_v2::codec::MINI_IR_V2_MAGIC_LEN]
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 39:0-39:43
+    Visibility: public -/
+@[global_simps, irreducible]
+def codec.MINI_IR_V2_MAGIC_LEN : Std.Usize := 19#usize
 
 /-- [magnetite_ir_v2::IntTy]
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 17:0-26:1
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 23:0-32:1
     Visibility: public -/
 @[discriminant isize]
 inductive IntTy where
@@ -37,96 +44,35 @@ inductive IntTy where
 | U64 : IntTy
 | I64 : IntTy
 
-/-- [magnetite_ir_v2::{impl core::cmp::PartialEq<magnetite_ir_v2::IntTy> for magnetite_ir_v2::IntTy}::eq]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 16:29-16:38
-    Visibility: public -/
-def IntTy.Insts.CoreCmpPartialEqIntTy.eq
-  (self : IntTy) (other : IntTy) : Result Bool := do
-  let self1 := read_discriminant self
-  let other1 := read_discriminant other
-  ok (self1 = other1)
+/-- [magnetite_ir_v2::codec::encode_int_ty]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 41:0-52:1 -/
+def codec.encode_int_ty (ty : IntTy) : Result Std.U8 := do
+  match ty with
+  | IntTy.U8 => ok 0#u8
+  | IntTy.I8 => ok 1#u8
+  | IntTy.U16 => ok 2#u8
+  | IntTy.I16 => ok 3#u8
+  | IntTy.U32 => ok 4#u8
+  | IntTy.I32 => ok 5#u8
+  | IntTy.U64 => ok 6#u8
+  | IntTy.I64 => ok 7#u8
 
-/-- Trait implementation: [magnetite_ir_v2::{impl core::cmp::PartialEq<magnetite_ir_v2::IntTy> for magnetite_ir_v2::IntTy}]
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 16:29-16:38 -/
-@[reducible]
-impl_def IntTy.Insts.CoreCmpPartialEqIntTy : core.cmp.PartialEq IntTy IntTy
-  := {
-  eq := IntTy.Insts.CoreCmpPartialEqIntTy.eq
-  ne := core.cmp.PartialEq.ne.trait_default IntTy.Insts.CoreCmpPartialEqIntTy
-}
-
-/-- [magnetite_ir_v2::{magnetite_ir_v2::IntTy}::bit_width]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 29:4-36:5
-    Visibility: public -/
-def IntTy.bit_width (self : IntTy) : Result Std.U32 := do
-  match self with
-  | IntTy.U8 => ok 8#u32
-  | IntTy.I8 => ok 8#u32
-  | IntTy.U16 => ok 16#u32
-  | IntTy.I16 => ok 16#u32
-  | IntTy.U32 => ok 32#u32
-  | IntTy.I32 => ok 32#u32
-  | IntTy.U64 => ok 64#u32
-  | IntTy.I64 => ok 64#u32
-
-/-- [magnetite_ir_v2::{magnetite_ir_v2::IntTy}::is_64]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 45:4-50:5
-    Visibility: public -/
-def IntTy.is_64 (self : IntTy) : Result Bool := do
-  match self with
-  | IntTy.U8 => ok false
-  | IntTy.I8 => ok false
-  | IntTy.U16 => ok false
-  | IntTy.I16 => ok false
-  | IntTy.U32 => ok false
-  | IntTy.I32 => ok false
-  | IntTy.U64 => ok true
-  | IntTy.I64 => ok true
-
-/-- [magnetite_ir_v2::{magnetite_ir_v2::IntTy}::mask]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 52:4-59:5
-    Visibility: public -/
-def IntTy.mask (self : IntTy) : Result Std.U64 := do
-  match self with
-  | IntTy.U8 => ok 255#u64
-  | IntTy.I8 => ok 255#u64
-  | IntTy.U16 => ok 65535#u64
-  | IntTy.I16 => ok 65535#u64
-  | IntTy.U32 => ok 4294967295#u64
-  | IntTy.I32 => ok 4294967295#u64
-  | IntTy.U64 => ok 18446744073709551615#u64
-  | IntTy.I64 => ok 18446744073709551615#u64
-
-/-- [magnetite_ir_v2::{magnetite_ir_v2::IntTy}::sign_bit]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 61:4-68:5
-    Visibility: public -/
-def IntTy.sign_bit (self : IntTy) : Result Std.U64 := do
-  match self with
-  | IntTy.U8 => ok 128#u64
-  | IntTy.I8 => ok 128#u64
-  | IntTy.U16 => ok 32768#u64
-  | IntTy.I16 => ok 32768#u64
-  | IntTy.U32 => ok 2147483648#u64
-  | IntTy.I32 => ok 2147483648#u64
-  | IntTy.U64 => ok 9223372036854775808#u64
-  | IntTy.I64 => ok 9223372036854775808#u64
-
-/-- [magnetite_ir_v2::{magnetite_ir_v2::IntTy}::shift_mask]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 70:4-77:5
-    Visibility: public -/
-def IntTy.shift_mask (self : IntTy) : Result Std.U32 := do
-  match self with
-  | IntTy.U8 => ok 7#u32
-  | IntTy.I8 => ok 7#u32
-  | IntTy.U16 => ok 15#u32
-  | IntTy.I16 => ok 15#u32
-  | IntTy.U32 => ok 31#u32
-  | IntTy.I32 => ok 31#u32
-  | IntTy.U64 => ok 63#u32
-  | IntTy.I64 => ok 63#u32
+/-- [magnetite_ir_v2::codec::decode_int_ty]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 54:0-66:1 -/
+def codec.decode_int_ty (tag : Std.U8) : Result (Option IntTy) := do
+  match tag with
+  | 0#uscalar => ok (some IntTy.U8)
+  | 1#uscalar => ok (some IntTy.I8)
+  | 2#uscalar => ok (some IntTy.U16)
+  | 3#uscalar => ok (some IntTy.I16)
+  | 4#uscalar => ok (some IntTy.U32)
+  | 5#uscalar => ok (some IntTy.I32)
+  | 6#uscalar => ok (some IntTy.U64)
+  | 7#uscalar => ok (some IntTy.I64)
+  | _ => ok none
 
 /-- [magnetite_ir_v2::BinOpV2]
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 84:0-103:1
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 90:0-109:1
     Visibility: public -/
 @[discriminant isize]
 inductive BinOpV2 where
@@ -149,8 +95,1271 @@ inductive BinOpV2 where
 | GtS : BinOpV2
 | GeS : BinOpV2
 
+/-- [magnetite_ir_v2::codec::encode_binop_v2]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 68:0-89:1 -/
+def codec.encode_binop_v2 (op : BinOpV2) : Result Std.U8 := do
+  match op with
+  | BinOpV2.Add => ok 0#u8
+  | BinOpV2.Sub => ok 1#u8
+  | BinOpV2.And => ok 2#u8
+  | BinOpV2.Or => ok 3#u8
+  | BinOpV2.Xor => ok 4#u8
+  | BinOpV2.Shl => ok 5#u8
+  | BinOpV2.ShrU => ok 6#u8
+  | BinOpV2.ShrS => ok 7#u8
+  | BinOpV2.Eq => ok 8#u8
+  | BinOpV2.Ne => ok 9#u8
+  | BinOpV2.LtU => ok 10#u8
+  | BinOpV2.LeU => ok 11#u8
+  | BinOpV2.GtU => ok 12#u8
+  | BinOpV2.GeU => ok 13#u8
+  | BinOpV2.LtS => ok 14#u8
+  | BinOpV2.LeS => ok 15#u8
+  | BinOpV2.GtS => ok 16#u8
+  | BinOpV2.GeS => ok 17#u8
+
+/-- [magnetite_ir_v2::codec::decode_binop_v2]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 91:0-113:1 -/
+def codec.decode_binop_v2 (tag : Std.U8) : Result (Option BinOpV2) := do
+  match tag with
+  | 0#uscalar => ok (some BinOpV2.Add)
+  | 1#uscalar => ok (some BinOpV2.Sub)
+  | 2#uscalar => ok (some BinOpV2.And)
+  | 3#uscalar => ok (some BinOpV2.Or)
+  | 4#uscalar => ok (some BinOpV2.Xor)
+  | 5#uscalar => ok (some BinOpV2.Shl)
+  | 6#uscalar => ok (some BinOpV2.ShrU)
+  | 7#uscalar => ok (some BinOpV2.ShrS)
+  | 8#uscalar => ok (some BinOpV2.Eq)
+  | 9#uscalar => ok (some BinOpV2.Ne)
+  | 10#uscalar => ok (some BinOpV2.LtU)
+  | 11#uscalar => ok (some BinOpV2.LeU)
+  | 12#uscalar => ok (some BinOpV2.GtU)
+  | 13#uscalar => ok (some BinOpV2.GeU)
+  | 14#uscalar => ok (some BinOpV2.LtS)
+  | 15#uscalar => ok (some BinOpV2.LeS)
+  | 16#uscalar => ok (some BinOpV2.GtS)
+  | 17#uscalar => ok (some BinOpV2.GeS)
+  | _ => ok none
+
+/-- [magnetite_ir_v2::CastOp]
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 139:0-148:1
+    Visibility: public -/
+@[discriminant isize]
+inductive CastOp where
+| ZExt : CastOp
+| SExt : CastOp
+| Trunc : CastOp
+| Bitcast : CastOp
+
+/-- [magnetite_ir_v2::codec::encode_cast_op]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 115:0-122:1 -/
+def codec.encode_cast_op (op : CastOp) : Result Std.U8 := do
+  match op with
+  | CastOp.ZExt => ok 0#u8
+  | CastOp.SExt => ok 1#u8
+  | CastOp.Trunc => ok 2#u8
+  | CastOp.Bitcast => ok 3#u8
+
+/-- [magnetite_ir_v2::codec::decode_cast_op]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 124:0-132:1 -/
+def codec.decode_cast_op (tag : Std.U8) : Result (Option CastOp) := do
+  match tag with
+  | 0#uscalar => ok (some CastOp.ZExt)
+  | 1#uscalar => ok (some CastOp.SExt)
+  | 2#uscalar => ok (some CastOp.Trunc)
+  | 3#uscalar => ok (some CastOp.Bitcast)
+  | _ => ok none
+
+/-- [magnetite_ir_v2::MemWidth]
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 152:0-157:1
+    Visibility: public -/
+@[discriminant isize]
+inductive MemWidth where
+| Byte : MemWidth
+| Half : MemWidth
+| Word : MemWidth
+| DWord : MemWidth
+
+/-- [magnetite_ir_v2::codec::encode_mem_width]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 134:0-141:1 -/
+def codec.encode_mem_width (w : MemWidth) : Result Std.U8 := do
+  match w with
+  | MemWidth.Byte => ok 0#u8
+  | MemWidth.Half => ok 1#u8
+  | MemWidth.Word => ok 2#u8
+  | MemWidth.DWord => ok 3#u8
+
+/-- [magnetite_ir_v2::codec::decode_mem_width]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 143:0-151:1 -/
+def codec.decode_mem_width (tag : Std.U8) : Result (Option MemWidth) := do
+  match tag with
+  | 0#uscalar => ok (some MemWidth.Byte)
+  | 1#uscalar => ok (some MemWidth.Half)
+  | 2#uscalar => ok (some MemWidth.Word)
+  | 3#uscalar => ok (some MemWidth.DWord)
+  | _ => ok none
+
+/-- [magnetite_ir_v2::codec::write_magic]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 153:0-174:1 -/
+def codec.write_magic
+  (out : alloc.vec.Vec Std.U8) : Result (alloc.vec.Vec Std.U8) := do
+  let out1 ← alloc.vec.Vec.push out 77#u8
+  let out2 ← alloc.vec.Vec.push out1 65#u8
+  let out3 ← alloc.vec.Vec.push out2 71#u8
+  let out4 ← alloc.vec.Vec.push out3 78#u8
+  let out5 ← alloc.vec.Vec.push out4 69#u8
+  let out6 ← alloc.vec.Vec.push out5 84#u8
+  let out7 ← alloc.vec.Vec.push out6 73#u8
+  let out8 ← alloc.vec.Vec.push out7 84#u8
+  let out9 ← alloc.vec.Vec.push out8 69#u8
+  let out10 ← alloc.vec.Vec.push out9 45#u8
+  let out11 ← alloc.vec.Vec.push out10 77#u8
+  let out12 ← alloc.vec.Vec.push out11 73#u8
+  let out13 ← alloc.vec.Vec.push out12 78#u8
+  let out14 ← alloc.vec.Vec.push out13 73#u8
+  let out15 ← alloc.vec.Vec.push out14 73#u8
+  let out16 ← alloc.vec.Vec.push out15 82#u8
+  let out17 ← alloc.vec.Vec.push out16 45#u8
+  let out18 ← alloc.vec.Vec.push out17 86#u8
+  alloc.vec.Vec.push out18 50#u8
+
+/-- [magnetite_ir_v2::codec::magic_byte]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 176:0-198:1 -/
+def codec.magic_byte (i : Std.Usize) : Result Std.U8 := do
+  match i.val with
+  | 0 => ok 77#u8
+  | 1 => ok 65#u8
+  | 2 => ok 71#u8
+  | 3 => ok 78#u8
+  | 4 => ok 69#u8
+  | 5 => ok 84#u8
+  | 6 => ok 73#u8
+  | 7 => ok 84#u8
+  | 8 => ok 69#u8
+  | 9 => ok 45#u8
+  | 10 => ok 77#u8
+  | 11 => ok 73#u8
+  | 12 => ok 78#u8
+  | 13 => ok 73#u8
+  | 14 => ok 73#u8
+  | 15 => ok 82#u8
+  | 16 => ok 45#u8
+  | 17 => ok 86#u8
+  | _ => ok 50#u8
+
+/-- [magnetite_ir_v2::codec::check_magic_at]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 200:0-208:1 -/
+def codec.check_magic_at
+  (bytes : Slice Std.U8) (i : Std.Usize) : Result Bool := do
+  if i >= codec.MINI_IR_V2_MAGIC_LEN
+  then ok true
+  else
+    let i1 ← Slice.index_usize bytes i
+    let i2 ← codec.magic_byte i
+    if i1 != i2
+    then ok false
+    else let i3 ← i + 1#usize
+         codec.check_magic_at bytes i3
+partial_fixpoint
+
+/-- [magnetite_ir_v2::codec::check_magic]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 210:0-212:1 -/
+def codec.check_magic (bytes : Slice Std.U8) : Result Bool := do
+  let i := Slice.len bytes
+  if i >= codec.MINI_IR_V2_MAGIC_LEN
+  then codec.check_magic_at bytes 0#usize
+  else ok false
+
+/-- [magnetite_ir_v2::codec::write_u32_le]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 214:0-219:1 -/
+def codec.write_u32_le
+  (out : alloc.vec.Vec Std.U8) (v : Std.U32) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  let i ← lift (v &&& 255#u32)
+  let i1 ← lift (UScalar.cast .U8 i)
+  let out1 ← alloc.vec.Vec.push out i1
+  let i2 ← v >>> 8#i32
+  let i3 ← lift (i2 &&& 255#u32)
+  let i4 ← lift (UScalar.cast .U8 i3)
+  let out2 ← alloc.vec.Vec.push out1 i4
+  let i5 ← v >>> 16#i32
+  let i6 ← lift (i5 &&& 255#u32)
+  let i7 ← lift (UScalar.cast .U8 i6)
+  let out3 ← alloc.vec.Vec.push out2 i7
+  let i8 ← v >>> 24#i32
+  let i9 ← lift (i8 &&& 255#u32)
+  let i10 ← lift (UScalar.cast .U8 i9)
+  alloc.vec.Vec.push out3 i10
+
+/-- [magnetite_ir_v2::codec::write_u64_le]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 221:0-226:1 -/
+def codec.write_u64_le
+  (out : alloc.vec.Vec Std.U8) (v : Std.U64) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  let i ← lift (v &&& 4294967295#u64)
+  let lo ← lift (UScalar.cast .U32 i)
+  let i1 ← v >>> 32#i32
+  let hi ← lift (UScalar.cast .U32 i1)
+  let out1 ← codec.write_u32_le out lo
+  codec.write_u32_le out1 hi
+
+/-- [magnetite_ir_v2::codec::write_bytes_at]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 228:0-233:1 -/
+def codec.write_bytes_at
+  (out : alloc.vec.Vec Std.U8) (src : Slice Std.U8) (i : Std.Usize) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  let i1 := Slice.len src
+  if i < i1
+  then
+    let i2 ← Slice.index_usize src i
+    let out1 ← alloc.vec.Vec.push out i2
+    let i3 ← i + 1#usize
+    codec.write_bytes_at out1 src i3
+  else ok out
+partial_fixpoint
+
+/-- [magnetite_ir_v2::codec::write_u32_slice_at]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 235:0-240:1 -/
+def codec.write_u32_slice_at
+  (out : alloc.vec.Vec Std.U8) (src : Slice Std.U32) (i : Std.Usize) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  let i1 := Slice.len src
+  if i < i1
+  then
+    let i2 ← Slice.index_usize src i
+    let out1 ← codec.write_u32_le out i2
+    let i3 ← i + 1#usize
+    codec.write_u32_slice_at out1 src i3
+  else ok out
+partial_fixpoint
+
+/-- [magnetite_ir_v2::codec::write_int_ty_slice_at]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 242:0-247:1 -/
+def codec.write_int_ty_slice_at
+  (out : alloc.vec.Vec Std.U8) (src : Slice IntTy) (i : Std.Usize) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  let i1 := Slice.len src
+  if i < i1
+  then
+    let it ← Slice.index_usize src i
+    let i2 ← codec.encode_int_ty it
+    let out1 ← alloc.vec.Vec.push out i2
+    let i3 ← i + 1#usize
+    codec.write_int_ty_slice_at out1 src i3
+  else ok out
+partial_fixpoint
+
+/-- [magnetite_ir_v2::InstrV2]
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 190:0-231:1
+    Visibility: public -/
+@[discriminant isize]
+inductive InstrV2 where
+| Const : Std.U32 → IntTy → Std.U64 → InstrV2
+| Copy : Std.U32 → Std.U32 → InstrV2
+| Binary : Std.U32 → BinOpV2 → IntTy → Std.U32 → Std.U32 → InstrV2
+| Cast : Std.U32 → CastOp → IntTy → IntTy → Std.U32 → InstrV2
+| Load : Std.U32 → MemWidth → Bool → IntTy → Std.U32 → InstrV2
+| Store : MemWidth → Std.U32 → Std.U32 → InstrV2
+| Call : Std.U32 → Std.U32 → alloc.vec.Vec Std.U32 → InstrV2
+
+/-- [magnetite_ir_v2::codec::write_instr_v2]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 249:0-318:1 -/
+def codec.write_instr_v2
+  (out : alloc.vec.Vec Std.U8) (ins : InstrV2) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  match ins with
+  | InstrV2.Const dst ty val =>
+    let out1 ← alloc.vec.Vec.push out 1#u8
+    let out2 ← codec.write_u32_le out1 dst
+    let i ← codec.encode_int_ty ty
+    let out3 ← alloc.vec.Vec.push out2 i
+    codec.write_u64_le out3 val
+  | InstrV2.Copy dst src =>
+    let out1 ← alloc.vec.Vec.push out 2#u8
+    let out2 ← codec.write_u32_le out1 dst
+    codec.write_u32_le out2 src
+  | InstrV2.Binary dst op op_ty lhs rhs =>
+    let out1 ← alloc.vec.Vec.push out 3#u8
+    let out2 ← codec.write_u32_le out1 dst
+    let i ← codec.encode_binop_v2 op
+    let out3 ← alloc.vec.Vec.push out2 i
+    let i1 ← codec.encode_int_ty op_ty
+    let out4 ← alloc.vec.Vec.push out3 i1
+    let out5 ← codec.write_u32_le out4 lhs
+    codec.write_u32_le out5 rhs
+  | InstrV2.Cast dst op src_ty dst_ty src =>
+    let out1 ← alloc.vec.Vec.push out 4#u8
+    let out2 ← codec.write_u32_le out1 dst
+    let i ← codec.encode_cast_op op
+    let out3 ← alloc.vec.Vec.push out2 i
+    let i1 ← codec.encode_int_ty src_ty
+    let out4 ← alloc.vec.Vec.push out3 i1
+    let i2 ← codec.encode_int_ty dst_ty
+    let out5 ← alloc.vec.Vec.push out4 i2
+    codec.write_u32_le out5 src
+  | InstrV2.Load dst width signed dst_ty addr =>
+    let out1 ← alloc.vec.Vec.push out 5#u8
+    let out2 ← codec.write_u32_le out1 dst
+    let i ← codec.encode_mem_width width
+    let out3 ← alloc.vec.Vec.push out2 i
+    if signed
+    then
+      let out4 ← alloc.vec.Vec.push out3 1#u8
+      let i1 ← codec.encode_int_ty dst_ty
+      let out5 ← alloc.vec.Vec.push out4 i1
+      codec.write_u32_le out5 addr
+    else
+      let out4 ← alloc.vec.Vec.push out3 0#u8
+      let i1 ← codec.encode_int_ty dst_ty
+      let out5 ← alloc.vec.Vec.push out4 i1
+      codec.write_u32_le out5 addr
+  | InstrV2.Store width addr val =>
+    let out1 ← alloc.vec.Vec.push out 6#u8
+    let i ← codec.encode_mem_width width
+    let out2 ← alloc.vec.Vec.push out1 i
+    let out3 ← codec.write_u32_le out2 addr
+    codec.write_u32_le out3 val
+  | InstrV2.Call dst callee args =>
+    let out1 ← alloc.vec.Vec.push out 7#u8
+    let out2 ← codec.write_u32_le out1 dst
+    let out3 ← codec.write_u32_le out2 callee
+    let i := alloc.vec.Vec.len args
+    let i1 ← lift (UScalar.cast .U32 i)
+    let out4 ← codec.write_u32_le out3 i1
+    let s := alloc.vec.Vec.deref args
+    codec.write_u32_slice_at out4 s 0#usize
+
+/-- [magnetite_ir_v2::codec::write_instrs_at]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 320:0-325:1 -/
+def codec.write_instrs_at
+  (out : alloc.vec.Vec Std.U8) (instrs : Slice InstrV2) (i : Std.Usize) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  let i1 := Slice.len instrs
+  if i < i1
+  then
+    let iv ← Slice.index_usize instrs i
+    let out1 ← codec.write_instr_v2 out iv
+    let i2 ← i + 1#usize
+    codec.write_instrs_at out1 instrs i2
+  else ok out
+partial_fixpoint
+
+/-- [magnetite_ir_v2::TermV2]
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 235:0-248:1
+    Visibility: public -/
+@[discriminant isize]
+inductive TermV2 where
+| Jump : Std.U32 → alloc.vec.Vec Std.U32 → TermV2
+| BrIf :
+  Std.U32 →
+  Std.U32 →
+  alloc.vec.Vec Std.U32 →
+  Std.U32 →
+  alloc.vec.Vec Std.U32 →
+  TermV2
+| Return : Std.U32 → TermV2
+
+/-- [magnetite_ir_v2::codec::write_term_v2]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 327:0-356:1 -/
+def codec.write_term_v2
+  (out : alloc.vec.Vec Std.U8) (term : TermV2) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  match term with
+  | TermV2.Jump target args =>
+    let out1 ← alloc.vec.Vec.push out 16#u8
+    let out2 ← codec.write_u32_le out1 target
+    let i := alloc.vec.Vec.len args
+    let i1 ← lift (UScalar.cast .U32 i)
+    let out3 ← codec.write_u32_le out2 i1
+    let s := alloc.vec.Vec.deref args
+    codec.write_u32_slice_at out3 s 0#usize
+  | TermV2.BrIf cond then_target then_args else_target else_args =>
+    let out1 ← alloc.vec.Vec.push out 17#u8
+    let out2 ← codec.write_u32_le out1 cond
+    let out3 ← codec.write_u32_le out2 then_target
+    let i := alloc.vec.Vec.len then_args
+    let i1 ← lift (UScalar.cast .U32 i)
+    let out4 ← codec.write_u32_le out3 i1
+    let s := alloc.vec.Vec.deref then_args
+    let out5 ← codec.write_u32_slice_at out4 s 0#usize
+    let out6 ← codec.write_u32_le out5 else_target
+    let i2 := alloc.vec.Vec.len else_args
+    let i3 ← lift (UScalar.cast .U32 i2)
+    let out7 ← codec.write_u32_le out6 i3
+    let s1 := alloc.vec.Vec.deref else_args
+    codec.write_u32_slice_at out7 s1 0#usize
+  | TermV2.Return val =>
+    let out1 ← alloc.vec.Vec.push out 18#u8
+    codec.write_u32_le out1 val
+
+/-- [magnetite_ir_v2::BlockV2]
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 256:0-260:1
+    Visibility: public -/
+structure BlockV2 where
+  params : alloc.vec.Vec Std.U32
+  instrs : alloc.vec.Vec InstrV2
+  term : TermV2
+
+/-- [magnetite_ir_v2::codec::write_block_v2]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 358:0-364:1 -/
+def codec.write_block_v2
+  (out : alloc.vec.Vec Std.U8) (b : BlockV2) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  let i := alloc.vec.Vec.len b.params
+  let i1 ← lift (UScalar.cast .U32 i)
+  let out1 ← codec.write_u32_le out i1
+  let s := alloc.vec.Vec.deref b.params
+  let out2 ← codec.write_u32_slice_at out1 s 0#usize
+  let i2 := alloc.vec.Vec.len b.instrs
+  let i3 ← lift (UScalar.cast .U32 i2)
+  let out3 ← codec.write_u32_le out2 i3
+  let s1 := alloc.vec.Vec.deref b.instrs
+  let out4 ← codec.write_instrs_at out3 s1 0#usize
+  codec.write_term_v2 out4 b.term
+
+/-- [magnetite_ir_v2::codec::write_blocks_at]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 366:0-371:1 -/
+def codec.write_blocks_at
+  (out : alloc.vec.Vec Std.U8) (blocks : Slice BlockV2) (i : Std.Usize) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  let i1 := Slice.len blocks
+  if i < i1
+  then
+    let bv ← Slice.index_usize blocks i
+    let out1 ← codec.write_block_v2 out bv
+    let i2 ← i + 1#usize
+    codec.write_blocks_at out1 blocks i2
+  else ok out
+partial_fixpoint
+
+/-- [magnetite_ir_v2::FunctionV2]
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 264:0-270:1
+    Visibility: public -/
+structure FunctionV2 where
+  «name» : alloc.vec.Vec Std.U8
+  value_types : alloc.vec.Vec IntTy
+  param_count : Std.U32
+  ret_ty : IntTy
+  blocks : alloc.vec.Vec BlockV2
+
+/-- [magnetite_ir_v2::codec::write_function_v2]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 373:0-382:1 -/
+def codec.write_function_v2
+  (out : alloc.vec.Vec Std.U8) (f : FunctionV2) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  let i := alloc.vec.Vec.len f.name
+  let i1 ← lift (UScalar.cast .U32 i)
+  let out1 ← codec.write_u32_le out i1
+  let s := alloc.vec.Vec.deref f.name
+  let out2 ← codec.write_bytes_at out1 s 0#usize
+  let i2 := alloc.vec.Vec.len f.value_types
+  let i3 ← lift (UScalar.cast .U32 i2)
+  let out3 ← codec.write_u32_le out2 i3
+  let s1 := alloc.vec.Vec.deref f.value_types
+  let out4 ← codec.write_int_ty_slice_at out3 s1 0#usize
+  let out5 ← codec.write_u32_le out4 f.param_count
+  let i4 ← codec.encode_int_ty f.ret_ty
+  let out6 ← alloc.vec.Vec.push out5 i4
+  let i5 := alloc.vec.Vec.len f.blocks
+  let i6 ← lift (UScalar.cast .U32 i5)
+  let out7 ← codec.write_u32_le out6 i6
+  let s2 := alloc.vec.Vec.deref f.blocks
+  codec.write_blocks_at out7 s2 0#usize
+
+/-- [magnetite_ir_v2::codec::write_functions_at]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 384:0-389:1 -/
+def codec.write_functions_at
+  (out : alloc.vec.Vec Std.U8) (funcs : Slice FunctionV2) (i : Std.Usize) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  let i1 := Slice.len funcs
+  if i < i1
+  then
+    let fv ← Slice.index_usize funcs i
+    let out1 ← codec.write_function_v2 out fv
+    let i2 ← i + 1#usize
+    codec.write_functions_at out1 funcs i2
+  else ok out
+partial_fixpoint
+
+/-- [magnetite_ir_v2::ModuleV2]
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 274:0-282:1
+    Visibility: public -/
+structure ModuleV2 where
+  version : Std.U32
+  feature_flags : Std.U32
+  mem_size : Std.U32
+  entry_func : Std.U32
+  functions : alloc.vec.Vec FunctionV2
+
+/-- [magnetite_ir_v2::codec::encode_module_v2]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 392:0-402:1
+    Visibility: public -/
+def codec.encode_module_v2
+  (module : ModuleV2) : Result (alloc.vec.Vec Std.U8) := do
+  let out ← codec.write_magic (alloc.vec.Vec.new Std.U8)
+  let out1 ← codec.write_u32_le out module.version
+  let out2 ← codec.write_u32_le out1 module.feature_flags
+  let out3 ← codec.write_u32_le out2 module.mem_size
+  let out4 ← codec.write_u32_le out3 module.entry_func
+  let i := alloc.vec.Vec.len module.functions
+  let i1 ← lift (UScalar.cast .U32 i)
+  let out5 ← codec.write_u32_le out4 i1
+  let s := alloc.vec.Vec.deref module.functions
+  codec.write_functions_at out5 s 0#usize
+
+/-- [magnetite_ir_v2::codec::read_u8]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 404:0-410:1 -/
+def codec.read_u8
+  (bytes : Slice Std.U8) (pos : Std.Usize) :
+  Result (Option (Std.U8 × Std.Usize))
+  := do
+  let i := Slice.len bytes
+  if pos >= i
+  then ok none
+  else
+    let i1 ← Slice.index_usize bytes pos
+    let i2 ← pos + 1#usize
+    ok (some (i1, i2))
+
+/-- [magnetite_ir_v2::codec::read_bool]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 412:0-418:1 -/
+def codec.read_bool
+  (bytes : Slice Std.U8) (pos : Std.Usize) :
+  Result (Option (Bool × Std.Usize))
+  := do
+  let o ← codec.read_u8 bytes pos
+  match o with
+  | none => ok none
+  | some p =>
+    let (i, p1) := p
+    match i with
+    | 0#uscalar => ok (some (false, p1))
+    | 1#uscalar => ok (some (true, p1))
+    | _ => ok none
+
+/-- [magnetite_ir_v2::codec::read_int_ty]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 420:0-428:1 -/
+def codec.read_int_ty
+  (bytes : Slice Std.U8) (pos : Std.Usize) :
+  Result (Option (IntTy × Std.Usize))
+  := do
+  let o ← codec.read_u8 bytes pos
+  match o with
+  | none => ok none
+  | some p =>
+    let (tag, p1) := p
+    let o1 ← codec.decode_int_ty tag
+    match o1 with
+    | none => ok none
+    | some ty => ok (some (ty, p1))
+
+/-- [magnetite_ir_v2::codec::read_binop_v2]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 430:0-438:1 -/
+def codec.read_binop_v2
+  (bytes : Slice Std.U8) (pos : Std.Usize) :
+  Result (Option (BinOpV2 × Std.Usize))
+  := do
+  let o ← codec.read_u8 bytes pos
+  match o with
+  | none => ok none
+  | some p =>
+    let (tag, p1) := p
+    let o1 ← codec.decode_binop_v2 tag
+    match o1 with
+    | none => ok none
+    | some op => ok (some (op, p1))
+
+/-- [magnetite_ir_v2::codec::read_cast_op]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 440:0-448:1 -/
+def codec.read_cast_op
+  (bytes : Slice Std.U8) (pos : Std.Usize) :
+  Result (Option (CastOp × Std.Usize))
+  := do
+  let o ← codec.read_u8 bytes pos
+  match o with
+  | none => ok none
+  | some p =>
+    let (tag, p1) := p
+    let o1 ← codec.decode_cast_op tag
+    match o1 with
+    | none => ok none
+    | some op => ok (some (op, p1))
+
+/-- [magnetite_ir_v2::codec::read_mem_width]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 450:0-458:1 -/
+def codec.read_mem_width
+  (bytes : Slice Std.U8) (pos : Std.Usize) :
+  Result (Option (MemWidth × Std.Usize))
+  := do
+  let o ← codec.read_u8 bytes pos
+  match o with
+  | none => ok none
+  | some p =>
+    let (tag, p1) := p
+    let o1 ← codec.decode_mem_width tag
+    match o1 with
+    | none => ok none
+    | some w => ok (some (w, p1))
+
+/-- [magnetite_ir_v2::codec::read_u32_le]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 460:0-471:1 -/
+def codec.read_u32_le
+  (bytes : Slice Std.U8) (pos : Std.Usize) :
+  Result (Option (Std.U32 × Std.Usize))
+  := do
+  let i := Slice.len bytes
+  if pos > i
+  then ok none
+  else
+    let i1 := Slice.len bytes
+    let i2 ← i1 - pos
+    if i2 < 4#usize
+    then ok none
+    else
+      let i3 ← Slice.index_usize bytes pos
+      let b0 ← lift (UScalar.cast .U32 i3)
+      let i4 ← pos + 1#usize
+      let i5 ← Slice.index_usize bytes i4
+      let b1 ← lift (UScalar.cast .U32 i5)
+      let i6 ← pos + 2#usize
+      let i7 ← Slice.index_usize bytes i6
+      let b2 ← lift (UScalar.cast .U32 i7)
+      let i8 ← pos + 3#usize
+      let i9 ← Slice.index_usize bytes i8
+      let b3 ← lift (UScalar.cast .U32 i9)
+      let i10 ← b1 <<< 8#i32
+      let i11 ← lift (b0 ||| i10)
+      let i12 ← b2 <<< 16#i32
+      let i13 ← lift (i11 ||| i12)
+      let i14 ← b3 <<< 24#i32
+      let v ← lift (i13 ||| i14)
+      let i15 ← pos + 4#usize
+      ok (some (v, i15))
+
+/-- [magnetite_ir_v2::codec::read_u64_le]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 473:0-484:1 -/
+def codec.read_u64_le
+  (bytes : Slice Std.U8) (pos : Std.Usize) :
+  Result (Option (Std.U64 × Std.Usize))
+  := do
+  let o ← codec.read_u32_le bytes pos
+  match o with
+  | none => ok none
+  | some p =>
+    let (lo, p1) := p
+    let o1 ← codec.read_u32_le bytes p1
+    match o1 with
+    | none => ok none
+    | some p2 =>
+      let (hi, p21) := p2
+      let i ← lift (UScalar.cast .U64 lo)
+      let i1 ← lift (UScalar.cast .U64 hi)
+      let i2 ← i1 <<< 32#i32
+      let v ← lift (i ||| i2)
+      ok (some (v, p21))
+
+/-- [magnetite_ir_v2::codec::read_bytes_n]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 486:0-503:1 -/
+def codec.read_bytes_n
+  (bytes : Slice Std.U8) (pos : Std.Usize) (rem : Std.U32)
+  (out : alloc.vec.Vec Std.U8) :
+  Result (Option ((alloc.vec.Vec Std.U8) × Std.Usize))
+  := do
+  if rem = 0#u32
+  then ok (some (out, pos))
+  else
+    let o ← codec.read_u8 bytes pos
+    match o with
+    | none => ok none
+    | some p =>
+      let (b, p1) := p
+      let out1 ← alloc.vec.Vec.push out b
+      let i ← rem - 1#u32
+      codec.read_bytes_n bytes p1 i out1
+partial_fixpoint
+
+/-- [magnetite_ir_v2::codec::read_u32_vec_n]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 505:0-522:1 -/
+def codec.read_u32_vec_n
+  (bytes : Slice Std.U8) (pos : Std.Usize) (rem : Std.U32)
+  (out : alloc.vec.Vec Std.U32) :
+  Result (Option ((alloc.vec.Vec Std.U32) × Std.Usize))
+  := do
+  if rem = 0#u32
+  then ok (some (out, pos))
+  else
+    let o ← codec.read_u32_le bytes pos
+    match o with
+    | none => ok none
+    | some p =>
+      let (v, p1) := p
+      let out1 ← alloc.vec.Vec.push out v
+      let i ← rem - 1#u32
+      codec.read_u32_vec_n bytes p1 i out1
+partial_fixpoint
+
+/-- [magnetite_ir_v2::codec::read_u32_vec]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 524:0-529:1 -/
+def codec.read_u32_vec
+  (bytes : Slice Std.U8) (pos : Std.Usize) :
+  Result (Option ((alloc.vec.Vec Std.U32) × Std.Usize))
+  := do
+  let o ← codec.read_u32_le bytes pos
+  match o with
+  | none => ok none
+  | some p =>
+    let (n, p1) := p
+    codec.read_u32_vec_n bytes p1 n (alloc.vec.Vec.new Std.U32)
+
+/-- [magnetite_ir_v2::codec::read_int_ty_vec_n]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 531:0-548:1 -/
+def codec.read_int_ty_vec_n
+  (bytes : Slice Std.U8) (pos : Std.Usize) (rem : Std.U32)
+  (out : alloc.vec.Vec IntTy) :
+  Result (Option ((alloc.vec.Vec IntTy) × Std.Usize))
+  := do
+  if rem = 0#u32
+  then ok (some (out, pos))
+  else
+    let o ← codec.read_int_ty bytes pos
+    match o with
+    | none => ok none
+    | some p =>
+      let (ty, p1) := p
+      let out1 ← alloc.vec.Vec.push out ty
+      let i ← rem - 1#u32
+      codec.read_int_ty_vec_n bytes p1 i out1
+partial_fixpoint
+
+/-- [magnetite_ir_v2::codec::read_instr_v2]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 550:0-710:1 -/
+def codec.read_instr_v2
+  (bytes : Slice Std.U8) (pos : Std.Usize) :
+  Result (Option (InstrV2 × Std.Usize))
+  := do
+  let o ← codec.read_u8 bytes pos
+  match o with
+  | none => ok none
+  | some v =>
+    let (tag, p0) := v
+    match tag with
+    | 1#uscalar =>
+      let o1 ← codec.read_u32_le bytes p0
+      match o1 with
+      | none => ok none
+      | some v1 =>
+        let (dst, p1) := v1
+        let o2 ← codec.read_int_ty bytes p1
+        match o2 with
+        | none => ok none
+        | some v2 =>
+          let (ty, p2) := v2
+          let o3 ← codec.read_u64_le bytes p2
+          match o3 with
+          | none => ok none
+          | some v3 =>
+            let (val, p3) := v3
+            ok (some (InstrV2.Const dst ty val, p3))
+    | 2#uscalar =>
+      let o1 ← codec.read_u32_le bytes p0
+      match o1 with
+      | none => ok none
+      | some v1 =>
+        let (dst, p1) := v1
+        let o2 ← codec.read_u32_le bytes p1
+        match o2 with
+        | none => ok none
+        | some v2 => let (src, p2) := v2
+                     ok (some (InstrV2.Copy dst src, p2))
+    | 3#uscalar =>
+      let o1 ← codec.read_u32_le bytes p0
+      match o1 with
+      | none => ok none
+      | some v1 =>
+        let (dst, p1) := v1
+        let o2 ← codec.read_binop_v2 bytes p1
+        match o2 with
+        | none => ok none
+        | some v2 =>
+          let (op, p2) := v2
+          let o3 ← codec.read_int_ty bytes p2
+          match o3 with
+          | none => ok none
+          | some v3 =>
+            let (op_ty, p3) := v3
+            let o4 ← codec.read_u32_le bytes p3
+            match o4 with
+            | none => ok none
+            | some v4 =>
+              let (lhs, p4) := v4
+              let o5 ← codec.read_u32_le bytes p4
+              match o5 with
+              | none => ok none
+              | some v5 =>
+                let (rhs, p5) := v5
+                ok (some (InstrV2.Binary dst op op_ty lhs rhs, p5))
+    | 4#uscalar =>
+      let o1 ← codec.read_u32_le bytes p0
+      match o1 with
+      | none => ok none
+      | some v1 =>
+        let (dst, p1) := v1
+        let o2 ← codec.read_cast_op bytes p1
+        match o2 with
+        | none => ok none
+        | some v2 =>
+          let (op, p2) := v2
+          let o3 ← codec.read_int_ty bytes p2
+          match o3 with
+          | none => ok none
+          | some v3 =>
+            let (src_ty, p3) := v3
+            let o4 ← codec.read_int_ty bytes p3
+            match o4 with
+            | none => ok none
+            | some v4 =>
+              let (dst_ty, p4) := v4
+              let o5 ← codec.read_u32_le bytes p4
+              match o5 with
+              | none => ok none
+              | some v5 =>
+                let (src, p5) := v5
+                ok (some (InstrV2.Cast dst op src_ty dst_ty src, p5))
+    | 5#uscalar =>
+      let o1 ← codec.read_u32_le bytes p0
+      match o1 with
+      | none => ok none
+      | some v1 =>
+        let (dst, p1) := v1
+        let o2 ← codec.read_mem_width bytes p1
+        match o2 with
+        | none => ok none
+        | some v2 =>
+          let (width, p2) := v2
+          let o3 ← codec.read_bool bytes p2
+          match o3 with
+          | none => ok none
+          | some v3 =>
+            let (signed, p3) := v3
+            let o4 ← codec.read_int_ty bytes p3
+            match o4 with
+            | none => ok none
+            | some v4 =>
+              let (dst_ty, p4) := v4
+              let o5 ← codec.read_u32_le bytes p4
+              match o5 with
+              | none => ok none
+              | some v5 =>
+                let (addr, p5) := v5
+                ok (some (InstrV2.Load dst width signed dst_ty addr, p5))
+    | 6#uscalar =>
+      let o1 ← codec.read_mem_width bytes p0
+      match o1 with
+      | none => ok none
+      | some v1 =>
+        let (width, p1) := v1
+        let o2 ← codec.read_u32_le bytes p1
+        match o2 with
+        | none => ok none
+        | some v2 =>
+          let (addr, p2) := v2
+          let o3 ← codec.read_u32_le bytes p2
+          match o3 with
+          | none => ok none
+          | some v3 =>
+            let (val, p3) := v3
+            ok (some (InstrV2.Store width addr val, p3))
+    | 7#uscalar =>
+      let o1 ← codec.read_u32_le bytes p0
+      match o1 with
+      | none => ok none
+      | some v1 =>
+        let (dst, p1) := v1
+        let o2 ← codec.read_u32_le bytes p1
+        match o2 with
+        | none => ok none
+        | some v2 =>
+          let (callee, p2) := v2
+          let o3 ← codec.read_u32_vec bytes p2
+          match o3 with
+          | none => ok none
+          | some v3 =>
+            let (args, p3) := v3
+            ok (some (InstrV2.Call dst callee args, p3))
+    | _ => ok none
+
+/-- [magnetite_ir_v2::codec::read_instrs_n]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 712:0-729:1 -/
+def codec.read_instrs_n
+  (bytes : Slice Std.U8) (pos : Std.Usize) (rem : Std.U32)
+  (out : alloc.vec.Vec InstrV2) :
+  Result (Option ((alloc.vec.Vec InstrV2) × Std.Usize))
+  := do
+  if rem = 0#u32
+  then ok (some (out, pos))
+  else
+    let o ← codec.read_instr_v2 bytes pos
+    match o with
+    | none => ok none
+    | some p =>
+      let (ins, p1) := p
+      let out1 ← alloc.vec.Vec.push out ins
+      let i ← rem - 1#u32
+      codec.read_instrs_n bytes p1 i out1
+partial_fixpoint
+
+/-- [magnetite_ir_v2::codec::read_term_v2]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 731:0-789:1 -/
+def codec.read_term_v2
+  (bytes : Slice Std.U8) (pos : Std.Usize) :
+  Result (Option (TermV2 × Std.Usize))
+  := do
+  let o ← codec.read_u8 bytes pos
+  match o with
+  | none => ok none
+  | some v =>
+    let (tag, p0) := v
+    match tag with
+    | 16#uscalar =>
+      let o1 ← codec.read_u32_le bytes p0
+      match o1 with
+      | none => ok none
+      | some v1 =>
+        let (target, p1) := v1
+        let o2 ← codec.read_u32_vec bytes p1
+        match o2 with
+        | none => ok none
+        | some v2 =>
+          let (args, p2) := v2
+          ok (some (TermV2.Jump target args, p2))
+    | 17#uscalar =>
+      let o1 ← codec.read_u32_le bytes p0
+      match o1 with
+      | none => ok none
+      | some v1 =>
+        let (cond, p1) := v1
+        let o2 ← codec.read_u32_le bytes p1
+        match o2 with
+        | none => ok none
+        | some v2 =>
+          let (then_target, p2) := v2
+          let o3 ← codec.read_u32_vec bytes p2
+          match o3 with
+          | none => ok none
+          | some v3 =>
+            let (then_args, p3) := v3
+            let o4 ← codec.read_u32_le bytes p3
+            match o4 with
+            | none => ok none
+            | some v4 =>
+              let (else_target, p4) := v4
+              let o5 ← codec.read_u32_vec bytes p4
+              match o5 with
+              | none => ok none
+              | some v5 =>
+                let (else_args, p5) := v5
+                ok (some (TermV2.BrIf cond then_target then_args else_target
+                  else_args, p5))
+    | 18#uscalar =>
+      let o1 ← codec.read_u32_le bytes p0
+      match o1 with
+      | none => ok none
+      | some v1 => let (val, p1) := v1
+                   ok (some (TermV2.Return val, p1))
+    | _ => ok none
+
+/-- [magnetite_ir_v2::codec::read_block_v2]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 791:0-816:1 -/
+def codec.read_block_v2
+  (bytes : Slice Std.U8) (pos : Std.Usize) :
+  Result (Option (BlockV2 × Std.Usize))
+  := do
+  let o ← codec.read_u32_vec bytes pos
+  match o with
+  | none => ok none
+  | some v =>
+    let (params, p1) := v
+    let o1 ← codec.read_u32_le bytes p1
+    match o1 with
+    | none => ok none
+    | some v1 =>
+      let (instr_count, p2) := v1
+      let o2 ←
+        codec.read_instrs_n bytes p2 instr_count (alloc.vec.Vec.new InstrV2)
+      match o2 with
+      | none => ok none
+      | some v2 =>
+        let (instrs, p3) := v2
+        let o3 ← codec.read_term_v2 bytes p3
+        match o3 with
+        | none => ok none
+        | some v3 =>
+          let (term, p4) := v3
+          ok (some ({ params, instrs, term }, p4))
+
+/-- [magnetite_ir_v2::codec::read_blocks_n]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 818:0-835:1 -/
+def codec.read_blocks_n
+  (bytes : Slice Std.U8) (pos : Std.Usize) (rem : Std.U32)
+  (out : alloc.vec.Vec BlockV2) :
+  Result (Option ((alloc.vec.Vec BlockV2) × Std.Usize))
+  := do
+  if rem = 0#u32
+  then ok (some (out, pos))
+  else
+    let o ← codec.read_block_v2 bytes pos
+    match o with
+    | none => ok none
+    | some p =>
+      let (b, p1) := p
+      let out1 ← alloc.vec.Vec.push out b
+      let i ← rem - 1#u32
+      codec.read_blocks_n bytes p1 i out1
+partial_fixpoint
+
+/-- [magnetite_ir_v2::codec::read_function_v2]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 837:0-880:1 -/
+def codec.read_function_v2
+  (bytes : Slice Std.U8) (pos : Std.Usize) :
+  Result (Option (FunctionV2 × Std.Usize))
+  := do
+  let o ← codec.read_u32_le bytes pos
+  match o with
+  | none => ok none
+  | some v =>
+    let (name_len, p1) := v
+    let o1 ← codec.read_bytes_n bytes p1 name_len (alloc.vec.Vec.new Std.U8)
+    match o1 with
+    | none => ok none
+    | some v1 =>
+      let («name», p2) := v1
+      let o2 ← codec.read_u32_le bytes p2
+      match o2 with
+      | none => ok none
+      | some v2 =>
+        let (vt_len, p3) := v2
+        let o3 ←
+          codec.read_int_ty_vec_n bytes p3 vt_len (alloc.vec.Vec.new IntTy)
+        match o3 with
+        | none => ok none
+        | some v3 =>
+          let (value_types, p4) := v3
+          let o4 ← codec.read_u32_le bytes p4
+          match o4 with
+          | none => ok none
+          | some v4 =>
+            let (param_count, p5) := v4
+            let o5 ← codec.read_int_ty bytes p5
+            match o5 with
+            | none => ok none
+            | some v5 =>
+              let (ret_ty, p6) := v5
+              let o6 ← codec.read_u32_le bytes p6
+              match o6 with
+              | none => ok none
+              | some v6 =>
+                let (block_count, p7) := v6
+                let o7 ←
+                  codec.read_blocks_n bytes p7 block_count (alloc.vec.Vec.new
+                    BlockV2)
+                match o7 with
+                | none => ok none
+                | some v7 =>
+                  let (blocks, p8) := v7
+                  ok (some
+                    ({ «name», value_types, param_count, ret_ty, blocks },
+                    p8))
+
+/-- [magnetite_ir_v2::codec::read_functions_n]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 882:0-899:1 -/
+def codec.read_functions_n
+  (bytes : Slice Std.U8) (pos : Std.Usize) (rem : Std.U32)
+  (out : alloc.vec.Vec FunctionV2) :
+  Result (Option ((alloc.vec.Vec FunctionV2) × Std.Usize))
+  := do
+  if rem = 0#u32
+  then ok (some (out, pos))
+  else
+    let o ← codec.read_function_v2 bytes pos
+    match o with
+    | none => ok none
+    | some p =>
+      let (f, p1) := p
+      let out1 ← alloc.vec.Vec.push out f
+      let i ← rem - 1#u32
+      codec.read_functions_n bytes p1 i out1
+partial_fixpoint
+
+/-- [magnetite_ir_v2::MINI_IR_V2_VERSION]
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 16:0-16:38
+    Visibility: public -/
+@[global_simps, irreducible] def MINI_IR_V2_VERSION : Std.U32 := 2#u32
+
+/-- [magnetite_ir_v2::codec::decode_module_v2]:
+    Source: 'crates/magnetite-ir-v2/src/codec.rs', lines 909:0-953:1
+    Visibility: public -/
+def codec.decode_module_v2
+  (bytes : Slice Std.U8) : Result (Option ModuleV2) := do
+  let b ← codec.check_magic bytes
+  if b
+  then
+    let o ← codec.read_u32_le bytes codec.MINI_IR_V2_MAGIC_LEN
+    match o with
+    | none => ok none
+    | some v =>
+      let (version, p1) := v
+      if version != MINI_IR_V2_VERSION
+      then ok none
+      else
+        let o1 ← codec.read_u32_le bytes p1
+        match o1 with
+        | none => ok none
+        | some v1 =>
+          let (feature_flags, p2) := v1
+          let i ← lift (~~~ codec.MINI_IR_V2_KNOWN_FEATURE_FLAGS)
+          let i1 ← lift (feature_flags &&& i)
+          if i1 != 0#u32
+          then ok none
+          else
+            let o2 ← codec.read_u32_le bytes p2
+            match o2 with
+            | none => ok none
+            | some v2 =>
+              let (mem_size, p3) := v2
+              let o3 ← codec.read_u32_le bytes p3
+              match o3 with
+              | none => ok none
+              | some v3 =>
+                let (entry_func, p4) := v3
+                let o4 ← codec.read_u32_le bytes p4
+                match o4 with
+                | none => ok none
+                | some v4 =>
+                  let (fn_count, p5) := v4
+                  let o5 ←
+                    codec.read_functions_n bytes p5 fn_count (alloc.vec.Vec.new
+                      FunctionV2)
+                  match o5 with
+                  | none => ok none
+                  | some v5 =>
+                    let (functions, p6) := v5
+                    let i2 := Slice.len bytes
+                    if p6 != i2
+                    then ok none
+                    else
+                      ok (some
+                        {
+                          version,
+                          feature_flags,
+                          mem_size,
+                          entry_func,
+                          functions
+                        })
+  else ok none
+
+/-- [magnetite_ir_v2::{impl core::cmp::PartialEq<magnetite_ir_v2::IntTy> for magnetite_ir_v2::IntTy}::eq]:
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 22:29-22:38
+    Visibility: public -/
+def IntTy.Insts.CoreCmpPartialEqIntTy.eq
+  (self : IntTy) (other : IntTy) : Result Bool := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [magnetite_ir_v2::{impl core::cmp::PartialEq<magnetite_ir_v2::IntTy> for magnetite_ir_v2::IntTy}]
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 22:29-22:38 -/
+@[reducible]
+impl_def IntTy.Insts.CoreCmpPartialEqIntTy : core.cmp.PartialEq IntTy IntTy
+  := {
+  eq := IntTy.Insts.CoreCmpPartialEqIntTy.eq
+  ne := core.cmp.PartialEq.ne.trait_default IntTy.Insts.CoreCmpPartialEqIntTy
+}
+
+/-- [magnetite_ir_v2::{magnetite_ir_v2::IntTy}::bit_width]:
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 35:4-42:5
+    Visibility: public -/
+def IntTy.bit_width (self : IntTy) : Result Std.U32 := do
+  match self with
+  | IntTy.U8 => ok 8#u32
+  | IntTy.I8 => ok 8#u32
+  | IntTy.U16 => ok 16#u32
+  | IntTy.I16 => ok 16#u32
+  | IntTy.U32 => ok 32#u32
+  | IntTy.I32 => ok 32#u32
+  | IntTy.U64 => ok 64#u32
+  | IntTy.I64 => ok 64#u32
+
+/-- [magnetite_ir_v2::{magnetite_ir_v2::IntTy}::is_64]:
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 51:4-56:5
+    Visibility: public -/
+def IntTy.is_64 (self : IntTy) : Result Bool := do
+  match self with
+  | IntTy.U8 => ok false
+  | IntTy.I8 => ok false
+  | IntTy.U16 => ok false
+  | IntTy.I16 => ok false
+  | IntTy.U32 => ok false
+  | IntTy.I32 => ok false
+  | IntTy.U64 => ok true
+  | IntTy.I64 => ok true
+
+/-- [magnetite_ir_v2::{magnetite_ir_v2::IntTy}::mask]:
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 58:4-65:5
+    Visibility: public -/
+def IntTy.mask (self : IntTy) : Result Std.U64 := do
+  match self with
+  | IntTy.U8 => ok 255#u64
+  | IntTy.I8 => ok 255#u64
+  | IntTy.U16 => ok 65535#u64
+  | IntTy.I16 => ok 65535#u64
+  | IntTy.U32 => ok 4294967295#u64
+  | IntTy.I32 => ok 4294967295#u64
+  | IntTy.U64 => ok 18446744073709551615#u64
+  | IntTy.I64 => ok 18446744073709551615#u64
+
+/-- [magnetite_ir_v2::{magnetite_ir_v2::IntTy}::sign_bit]:
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 67:4-74:5
+    Visibility: public -/
+def IntTy.sign_bit (self : IntTy) : Result Std.U64 := do
+  match self with
+  | IntTy.U8 => ok 128#u64
+  | IntTy.I8 => ok 128#u64
+  | IntTy.U16 => ok 32768#u64
+  | IntTy.I16 => ok 32768#u64
+  | IntTy.U32 => ok 2147483648#u64
+  | IntTy.I32 => ok 2147483648#u64
+  | IntTy.U64 => ok 9223372036854775808#u64
+  | IntTy.I64 => ok 9223372036854775808#u64
+
+/-- [magnetite_ir_v2::{magnetite_ir_v2::IntTy}::shift_mask]:
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 76:4-83:5
+    Visibility: public -/
+def IntTy.shift_mask (self : IntTy) : Result Std.U32 := do
+  match self with
+  | IntTy.U8 => ok 7#u32
+  | IntTy.I8 => ok 7#u32
+  | IntTy.U16 => ok 15#u32
+  | IntTy.I16 => ok 15#u32
+  | IntTy.U32 => ok 31#u32
+  | IntTy.I32 => ok 31#u32
+  | IntTy.U64 => ok 63#u32
+  | IntTy.I64 => ok 63#u32
+
 /-- [magnetite_ir_v2::{impl core::cmp::PartialEq<magnetite_ir_v2::BinOpV2> for magnetite_ir_v2::BinOpV2}::eq]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 83:29-83:38
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 89:29-89:38
     Visibility: public -/
 def BinOpV2.Insts.CoreCmpPartialEqBinOpV2.eq
   (self : BinOpV2) (other : BinOpV2) : Result Bool := do
@@ -159,7 +1368,7 @@ def BinOpV2.Insts.CoreCmpPartialEqBinOpV2.eq
   ok (self1 = other1)
 
 /-- Trait implementation: [magnetite_ir_v2::{impl core::cmp::PartialEq<magnetite_ir_v2::BinOpV2> for magnetite_ir_v2::BinOpV2}]
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 83:29-83:38 -/
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 89:29-89:38 -/
 @[reducible]
 impl_def BinOpV2.Insts.CoreCmpPartialEqBinOpV2 : core.cmp.PartialEq BinOpV2
   BinOpV2 := {
@@ -169,7 +1378,7 @@ impl_def BinOpV2.Insts.CoreCmpPartialEqBinOpV2 : core.cmp.PartialEq BinOpV2
 }
 
 /-- [magnetite_ir_v2::{magnetite_ir_v2::BinOpV2}::is_comparison]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 106:4-120:5
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 112:4-126:5
     Visibility: public -/
 def BinOpV2.is_comparison (self : BinOpV2) : Result Bool := do
   match self with
@@ -193,7 +1402,7 @@ def BinOpV2.is_comparison (self : BinOpV2) : Result Bool := do
   | BinOpV2.GeS => ok true
 
 /-- [magnetite_ir_v2::{magnetite_ir_v2::BinOpV2}::result_ty]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 122:4-128:5
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 128:4-134:5
     Visibility: public -/
 def BinOpV2.result_ty (self : BinOpV2) (op_ty : IntTy) : Result IntTy := do
   let b ← BinOpV2.is_comparison self
@@ -201,18 +1410,8 @@ def BinOpV2.result_ty (self : BinOpV2) (op_ty : IntTy) : Result IntTy := do
   then ok IntTy.U32
   else ok op_ty
 
-/-- [magnetite_ir_v2::CastOp]
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 133:0-142:1
-    Visibility: public -/
-@[discriminant isize]
-inductive CastOp where
-| ZExt : CastOp
-| SExt : CastOp
-| Trunc : CastOp
-| Bitcast : CastOp
-
 /-- [magnetite_ir_v2::{impl core::cmp::PartialEq<magnetite_ir_v2::CastOp> for magnetite_ir_v2::CastOp}::eq]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 132:29-132:38
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 138:29-138:38
     Visibility: public -/
 def CastOp.Insts.CoreCmpPartialEqCastOp.eq
   (self : CastOp) (other : CastOp) : Result Bool := do
@@ -221,7 +1420,7 @@ def CastOp.Insts.CoreCmpPartialEqCastOp.eq
   ok (self1 = other1)
 
 /-- Trait implementation: [magnetite_ir_v2::{impl core::cmp::PartialEq<magnetite_ir_v2::CastOp> for magnetite_ir_v2::CastOp}]
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 132:29-132:38 -/
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 138:29-138:38 -/
 @[reducible]
 impl_def CastOp.Insts.CoreCmpPartialEqCastOp : core.cmp.PartialEq CastOp CastOp
   := {
@@ -229,18 +1428,8 @@ impl_def CastOp.Insts.CoreCmpPartialEqCastOp : core.cmp.PartialEq CastOp CastOp
   ne := core.cmp.PartialEq.ne.trait_default CastOp.Insts.CoreCmpPartialEqCastOp
 }
 
-/-- [magnetite_ir_v2::MemWidth]
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 146:0-151:1
-    Visibility: public -/
-@[discriminant isize]
-inductive MemWidth where
-| Byte : MemWidth
-| Half : MemWidth
-| Word : MemWidth
-| DWord : MemWidth
-
 /-- [magnetite_ir_v2::{impl core::cmp::PartialEq<magnetite_ir_v2::MemWidth> for magnetite_ir_v2::MemWidth}::eq]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 145:29-145:38
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 151:29-151:38
     Visibility: public -/
 def MemWidth.Insts.CoreCmpPartialEqMemWidth.eq
   (self : MemWidth) (other : MemWidth) : Result Bool := do
@@ -249,7 +1438,7 @@ def MemWidth.Insts.CoreCmpPartialEqMemWidth.eq
   ok (self1 = other1)
 
 /-- [magnetite_ir_v2::{magnetite_ir_v2::MemWidth}::bytes]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 154:4-161:5
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 160:4-167:5
     Visibility: public -/
 def MemWidth.bytes (self : MemWidth) : Result Std.U32 := do
   match self with
@@ -259,7 +1448,7 @@ def MemWidth.bytes (self : MemWidth) : Result Std.U32 := do
   | MemWidth.DWord => ok 8#u32
 
 /-- [magnetite_ir_v2::{magnetite_ir_v2::MemWidth}::bits]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 163:4-170:5
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 169:4-176:5
     Visibility: public -/
 def MemWidth.bits (self : MemWidth) : Result Std.U32 := do
   match self with
@@ -269,7 +1458,7 @@ def MemWidth.bits (self : MemWidth) : Result Std.U32 := do
   | MemWidth.DWord => ok 64#u32
 
 /-- [magnetite_ir_v2::{magnetite_ir_v2::MemWidth}::as_int_ty]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 172:4-179:5
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 178:4-185:5
     Visibility: public -/
 def MemWidth.as_int_ty (self : MemWidth) : Result IntTy := do
   match self with
@@ -278,64 +1467,8 @@ def MemWidth.as_int_ty (self : MemWidth) : Result IntTy := do
   | MemWidth.Word => ok IntTy.U32
   | MemWidth.DWord => ok IntTy.U64
 
-/-- [magnetite_ir_v2::InstrV2]
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 184:0-225:1
-    Visibility: public -/
-@[discriminant isize]
-inductive InstrV2 where
-| Const : Std.U32 → IntTy → Std.U64 → InstrV2
-| Copy : Std.U32 → Std.U32 → InstrV2
-| Binary : Std.U32 → BinOpV2 → IntTy → Std.U32 → Std.U32 → InstrV2
-| Cast : Std.U32 → CastOp → IntTy → IntTy → Std.U32 → InstrV2
-| Load : Std.U32 → MemWidth → Bool → IntTy → Std.U32 → InstrV2
-| Store : MemWidth → Std.U32 → Std.U32 → InstrV2
-| Call : Std.U32 → Std.U32 → alloc.vec.Vec Std.U32 → InstrV2
-
-/-- [magnetite_ir_v2::TermV2]
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 229:0-242:1
-    Visibility: public -/
-@[discriminant isize]
-inductive TermV2 where
-| Jump : Std.U32 → alloc.vec.Vec Std.U32 → TermV2
-| BrIf :
-  Std.U32 →
-  Std.U32 →
-  alloc.vec.Vec Std.U32 →
-  Std.U32 →
-  alloc.vec.Vec Std.U32 →
-  TermV2
-| Return : Std.U32 → TermV2
-
-/-- [magnetite_ir_v2::BlockV2]
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 250:0-254:1
-    Visibility: public -/
-structure BlockV2 where
-  params : alloc.vec.Vec Std.U32
-  instrs : alloc.vec.Vec InstrV2
-  term : TermV2
-
-/-- [magnetite_ir_v2::FunctionV2]
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 258:0-264:1
-    Visibility: public -/
-structure FunctionV2 where
-  «name» : alloc.vec.Vec Std.U8
-  value_types : alloc.vec.Vec IntTy
-  param_count : Std.U32
-  ret_ty : IntTy
-  blocks : alloc.vec.Vec BlockV2
-
-/-- [magnetite_ir_v2::ModuleV2]
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 268:0-276:1
-    Visibility: public -/
-structure ModuleV2 where
-  version : Std.U32
-  feature_flags : Std.U32
-  mem_size : Std.U32
-  entry_func : Std.U32
-  functions : alloc.vec.Vec FunctionV2
-
 /-- [magnetite_ir_v2::EvalErrorV2]
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 280:0-289:1
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 286:0-295:1
     Visibility: public -/
 @[discriminant isize]
 inductive EvalErrorV2 where
@@ -349,21 +1482,21 @@ inductive EvalErrorV2 where
 | InternalInvariant : EvalErrorV2
 
 /-- [magnetite_ir_v2::EvalOutcomeV2]
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 293:0-296:1
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 299:0-302:1
     Visibility: public -/
 structure EvalOutcomeV2 where
   value : Std.U64
   mem : alloc.vec.Vec Std.U8
 
 /-- [magnetite_ir_v2::mask_val]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 299:0-301:1
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 305:0-307:1
     Visibility: public -/
 def mask_val (ty : IntTy) (val : Std.U64) : Result Std.U64 := do
   let i ← IntTy.mask ty
   ok (val &&& i)
 
 /-- [magnetite_ir_v2::sext_to_u64]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 304:0-311:1
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 310:0-317:1
     Visibility: public -/
 def sext_to_u64 (ty : IntTy) (val : Std.U64) : Result Std.U64 := do
   let i ← IntTy.mask ty
@@ -376,7 +1509,7 @@ def sext_to_u64 (ty : IntTy) (val : Std.U64) : Result Std.U64 := do
   else ok m
 
 /-- [magnetite_ir_v2::signed_lt]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 314:0-319:1
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 320:0-325:1
     Visibility: public -/
 def signed_lt (ty : IntTy) (a : Std.U64) (b : Std.U64) : Result Bool := do
   let sb ← IntTy.sign_bit ty
@@ -388,7 +1521,7 @@ def signed_lt (ty : IntTy) (a : Std.U64) (b : Std.U64) : Result Bool := do
   ok (ma < mb)
 
 /-- [magnetite_ir_v2::shr_s_val]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 322:0-335:1
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 328:0-341:1
     Visibility: public -/
 def shr_s_val (ty : IntTy) (a : Std.U64) (b : Std.U64) : Result Std.U64 := do
   let i ← lift (UScalar.cast .U32 b)
@@ -414,7 +1547,7 @@ def shr_s_val (ty : IntTy) (a : Std.U64) (b : Std.U64) : Result Std.U64 := do
          ok (i3 &&& i4)
 
 /-- [magnetite_ir_v2::eval_binop_v2]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 338:0-422:1
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 344:0-428:1
     Visibility: public -/
 def eval_binop_v2
   (op : BinOpV2) (op_ty : IntTy) (lhs : Std.U64) (rhs : Std.U64) :
@@ -480,7 +1613,7 @@ def eval_binop_v2
     else ok 1#u64
 
 /-- [magnetite_ir_v2::eval_cast_v2]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 425:0-432:1
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 431:0-438:1
     Visibility: public -/
 def eval_cast_v2
   (op : CastOp) (src_ty : IntTy) (dst_ty : IntTy) (val : Std.U64) :
@@ -495,7 +1628,7 @@ def eval_cast_v2
   | CastOp.Bitcast => mask_val dst_ty val
 
 /-- [magnetite_ir_v2::cast_op_valid]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 435:0-443:1
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 441:0-449:1
     Visibility: public -/
 def cast_op_valid
   (op : CastOp) (src_ty : IntTy) (dst_ty : IntTy) : Result Bool := do
@@ -508,7 +1641,7 @@ def cast_op_valid
   | CastOp.Bitcast => ok (sw = dw)
 
 /-- [magnetite_ir_v2::is_valid_ascii_name_at]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 445:0-456:1 -/
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 451:0-462:1 -/
 def is_valid_ascii_name_at
   («name» : Slice Std.U8) (i : Std.Usize) : Result Bool := do
   let i1 := Slice.len «name»
@@ -526,7 +1659,7 @@ def is_valid_ascii_name_at
 partial_fixpoint
 
 /-- [magnetite_ir_v2::is_valid_ascii_name]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 458:0-464:1 -/
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 464:0-470:1 -/
 def is_valid_ascii_name («name» : Slice Std.U8) : Result Bool := do
   let b ← core.slice.Slice.is_empty «name»
   if b
@@ -534,7 +1667,7 @@ def is_valid_ascii_name («name» : Slice Std.U8) : Result Bool := do
   else is_valid_ascii_name_at «name» 0#usize
 
 /-- [magnetite_ir_v2::check_edge_args_at]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 466:0-487:1 -/
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 472:0-493:1 -/
 def check_edge_args_at
   (f : FunctionV2) (defined_in_block : Slice Bool)
   (target_params : Slice Std.U32) (args : Slice Std.U32) (i : Std.Usize) :
@@ -580,7 +1713,7 @@ def check_edge_args_at
 partial_fixpoint
 
 /-- [magnetite_ir_v2::check_edge_args]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 489:0-504:1 -/
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 495:0-510:1 -/
 def check_edge_args
   (f : FunctionV2) (defined_in_block : Slice Bool) (target : Std.U32)
   (args : Slice Std.U32) :
@@ -603,7 +1736,7 @@ def check_edge_args
       check_edge_args_at f defined_in_block s args 0#usize
 
 /-- [magnetite_ir_v2::check_call_args_at]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 506:0-532:1 -/
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 512:0-538:1 -/
 def check_call_args_at
   (f : FunctionV2) (callee_fn : FunctionV2) (defined_in_block : Slice Bool)
   (callee_params : Slice Std.U32) (args : Slice Std.U32) (k : Std.Usize) :
@@ -651,7 +1784,7 @@ def check_call_args_at
 partial_fixpoint
 
 /-- [magnetite_ir_v2::check_call_args]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 534:0-560:1 -/
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 540:0-566:1 -/
 def check_call_args
   (m : ModuleV2) (f : FunctionV2) (defined_in_block : Slice Bool)
   (callee : Std.U32) (args : Slice Std.U32) (dst : Std.U32) :
@@ -700,7 +1833,7 @@ def check_call_args
               check_call_args_at f callee_fn defined_in_block s args 0#usize
 
 /-- [magnetite_ir_v2::validate_block_instrs_at]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 562:0-697:1 -/
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 568:0-703:1 -/
 def validate_block_instrs_at
   (m : ModuleV2) (f : FunctionV2) (instrs : Slice InstrV2) (i : Std.Usize)
   (defined_globally : Slice Bool) (defined_in_block : Slice Bool) :
@@ -1007,7 +2140,7 @@ def validate_block_instrs_at
 partial_fixpoint
 
 /-- [magnetite_ir_v2::validate_block_params_at]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 699:0-720:1 -/
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 705:0-726:1 -/
 def validate_block_params_at
   (params : Slice Std.U32) (num_vals : Std.Usize) (pi : Std.Usize)
   (defined_globally : Slice Bool) (defined_in_block : Slice Bool) :
@@ -1042,7 +2175,7 @@ def validate_block_params_at
 partial_fixpoint
 
 /-- [magnetite_ir_v2::validate_single_block_v2]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 722:0-762:1 -/
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 728:0-768:1 -/
 def validate_single_block_v2
   (m : ModuleV2) (f : FunctionV2) (block : BlockV2)
   (defined_globally : Slice Bool) :
@@ -1115,7 +2248,7 @@ def validate_single_block_v2
   else ok (false, defined_globally1)
 
 /-- [magnetite_ir_v2::validate_blocks_at]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 764:0-777:1 -/
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 770:0-783:1 -/
 def validate_blocks_at
   (m : ModuleV2) (f : FunctionV2) (bi : Std.Usize)
   (defined_globally : Slice Bool) :
@@ -1137,7 +2270,7 @@ def validate_blocks_at
 partial_fixpoint
 
 /-- [magnetite_ir_v2::validate_function_v2]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 779:0-789:1 -/
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 785:0-795:1 -/
 def validate_function_v2 (m : ModuleV2) (f : FunctionV2) : Result Bool := do
   let s := alloc.vec.Vec.deref f.name
   let b ← is_valid_ascii_name s
@@ -1164,7 +2297,7 @@ def validate_function_v2 (m : ModuleV2) (f : FunctionV2) : Result Bool := do
   else ok false
 
 /-- [magnetite_ir_v2::validate_functions_at]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 791:0-799:1 -/
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 797:0-805:1 -/
 def validate_functions_at (m : ModuleV2) (fi : Std.Usize) : Result Bool := do
   let i := alloc.vec.Vec.len m.functions
   if fi >= i
@@ -1181,7 +2314,7 @@ def validate_functions_at (m : ModuleV2) (fi : Std.Usize) : Result Bool := do
 partial_fixpoint
 
 /-- [magnetite_ir_v2::validate_v2_module]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 802:0-810:1
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 808:0-816:1
     Visibility: public -/
 def validate_v2_module (m : ModuleV2) : Result Bool := do
   if m.version != MINI_IR_V2_VERSION
@@ -1201,7 +2334,7 @@ def validate_v2_module (m : ModuleV2) : Result Bool := do
         else validate_functions_at m 0#usize
 
 /-- [magnetite_ir_v2::mem_load_le]: loop body 0:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 824:4-829:5 -/
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 830:4-835:5 -/
 @[rust_loop_body]
 def mem_load_le_loop.body
   (mem : Slice Std.U8) (n_usize : Std.Usize) (a : Std.Usize) (acc : Std.U64)
@@ -1222,7 +2355,7 @@ def mem_load_le_loop.body
   else ok (done acc)
 
 /-- [magnetite_ir_v2::mem_load_le]: loop 0:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 824:4-829:5 -/
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 830:4-835:5 -/
 @[rust_loop]
 def mem_load_le_loop
   (mem : Slice Std.U8) (n_usize : Std.Usize) (a : Std.Usize) (acc : Std.U64)
@@ -1234,7 +2367,7 @@ def mem_load_le_loop
     (acc, i)
 
 /-- [magnetite_ir_v2::mem_load_le]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 812:0-831:1 -/
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 818:0-837:1 -/
 def mem_load_le
   (mem : Slice Std.U8) (addr : Std.U32) (width : MemWidth) :
   Result (core.result.Result Std.U64 EvalErrorV2)
@@ -1259,7 +2392,7 @@ def mem_load_le
         ok (core.result.Result.Ok acc)
 
 /-- [magnetite_ir_v2::mem_store_le]: loop body 0:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 844:4-848:5 -/
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 850:4-854:5 -/
 @[rust_loop_body]
 def mem_store_le_loop.body
   (val : Std.U64) (n_usize : Std.Usize) (a : Std.Usize) (mem : Slice Std.U8)
@@ -1280,7 +2413,7 @@ def mem_store_le_loop.body
   else ok (done mem)
 
 /-- [magnetite_ir_v2::mem_store_le]: loop 0:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 844:4-848:5 -/
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 850:4-854:5 -/
 @[rust_loop]
 def mem_store_le_loop
   (mem : Slice Std.U8) (val : Std.U64) (n_usize : Std.Usize) (a : Std.Usize)
@@ -1292,7 +2425,7 @@ def mem_store_le_loop
     (mem, i)
 
 /-- [magnetite_ir_v2::mem_store_le]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 833:0-850:1 -/
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 839:0-856:1 -/
 def mem_store_le
   (mem : Slice Std.U8) (addr : Std.U32) (width : MemWidth) (val : Std.U64) :
   Result ((core.result.Result Unit EvalErrorV2) × (Slice Std.U8))
@@ -1317,7 +2450,7 @@ def mem_store_le
         ok (core.result.Result.Ok (), mem1)
 
 /-- [magnetite_ir_v2::bind_params_at]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 852:0-872:1 -/
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 858:0-878:1 -/
 def bind_params_at
   (value_types : Slice IntTy) (params : Slice Std.U32) (vals : Slice Std.U64)
   (i : Std.Usize) (env : alloc.vec.Vec Std.U64) :
@@ -1353,7 +2486,7 @@ def bind_params_at
 partial_fixpoint
 
 /-- [magnetite_ir_v2::bind_params]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 874:0-885:1 -/
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 880:0-891:1 -/
 def bind_params
   (num_vals : Std.Usize) (value_types : Slice IntTy) (params : Slice Std.U32)
   (vals : Slice Std.U64) :
@@ -1368,7 +2501,7 @@ def bind_params
     bind_params_at value_types params vals 0#usize env
 
 /-- [magnetite_ir_v2::gather_args_at]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 887:0-904:1 -/
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 893:0-910:1 -/
 def gather_args_at
   (env : Slice Std.U64) (arg_ids : Slice Std.U32) (i : Std.Usize)
   (out : alloc.vec.Vec Std.U64) :
@@ -1391,7 +2524,7 @@ def gather_args_at
 partial_fixpoint
 
 /-- [magnetite_ir_v2::gather_args]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 906:0-908:1 -/
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 912:0-914:1 -/
 def gather_args
   (env : Slice Std.U64) (arg_ids : Slice Std.U32) :
   Result (core.result.Result (alloc.vec.Vec Std.U64) EvalErrorV2)
@@ -1401,7 +2534,7 @@ def gather_args
 mutual
 
 /-- [magnetite_ir_v2::eval_instrs_v2]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 910:0-1012:1 -/
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 916:0-1018:1 -/
 def eval_instrs_v2
   (m : ModuleV2) (f : FunctionV2) (instrs : Slice InstrV2) (idx : Std.Usize)
   (env : alloc.vec.Vec Std.U64) (mem : alloc.vec.Vec Std.U8) (fuel : Std.U32) :
@@ -1600,7 +2733,7 @@ def eval_instrs_v2
 partial_fixpoint
 
 /-- [magnetite_ir_v2::eval_jump_v2]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 1014:0-1038:1 -/
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 1020:0-1044:1 -/
 def eval_jump_v2
   (m : ModuleV2) (f : FunctionV2) (target : Std.U32) (args : Slice Std.U32)
   (env2 : Slice Std.U64) (mem2 : alloc.vec.Vec Std.U8) (rem_fuel : Std.U32) :
@@ -1643,7 +2776,7 @@ def eval_jump_v2
 partial_fixpoint
 
 /-- [magnetite_ir_v2::eval_block_v2]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 1040:0-1083:1 -/
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 1046:0-1089:1 -/
 def eval_block_v2
   (m : ModuleV2) (f : FunctionV2) (block_idx : Std.U32)
   (env : alloc.vec.Vec Std.U64) (mem : alloc.vec.Vec Std.U8) (fuel : Std.U32) :
@@ -1705,7 +2838,7 @@ def eval_block_v2
 partial_fixpoint
 
 /-- [magnetite_ir_v2::eval_func_v2]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 1085:0-1105:1 -/
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 1091:0-1111:1 -/
 def eval_func_v2
   (m : ModuleV2) (func_idx : Std.U32) (args : Slice Std.U64)
   (mem : alloc.vec.Vec Std.U8) (fuel : Std.U32) :
@@ -1748,7 +2881,7 @@ partial_fixpoint
 end
 
 /-- [magnetite_ir_v2::eval_v2_module]: loop body 0:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 1132:4-1135:5
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 1138:4-1141:5
     Visibility: public -/
 @[rust_loop_body]
 def eval_v2_module_loop.body
@@ -1766,7 +2899,7 @@ def eval_v2_module_loop.body
   else ok (done mem)
 
 /-- [magnetite_ir_v2::eval_v2_module]: loop 0:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 1132:4-1135:5
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 1138:4-1141:5
     Visibility: public -/
 @[rust_loop]
 def eval_v2_module_loop
@@ -1778,7 +2911,7 @@ def eval_v2_module_loop
     (mem, i)
 
 /-- [magnetite_ir_v2::eval_v2_module]:
-    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 1109:0-1141:1
+    Source: 'crates/magnetite-ir-v2/src/lib.rs', lines 1115:0-1147:1
     Visibility: public -/
 def eval_v2_module
   (m : ModuleV2) (func_idx : Std.U32) (args : Slice Std.U64)
@@ -1841,7 +2974,7 @@ inductive magnetite_v2_validator.ir_opt.SymNode where
   magnetite_v2_validator.ir_opt.SymNode
 
 /-- [magnetite_v2_validator::ir_opt::{impl core::cmp::PartialEq<magnetite_v2_validator::ir_opt::SymNode> for magnetite_v2_validator::ir_opt::SymNode}::eq]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 9:23-9:32
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 9:29-9:38
     Visibility: public -/
 def magnetite_v2_validator.ir_opt.SymNode.Insts.CoreCmpPartialEqSymNode.eq
   (self : magnetite_v2_validator.ir_opt.SymNode)
@@ -1970,8 +3103,52 @@ inductive magnetite_v2_validator.ir_opt.CanonTerm where
   magnetite_v2_validator.ir_opt.CanonTerm
 | Return : Std.U32 → magnetite_v2_validator.ir_opt.CanonTerm
 
+/-- [magnetite_v2_validator::ir_opt::OptBlockRule]
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 63:0-79:1
+    Visibility: public -/
+@[discriminant isize]
+inductive magnetite_v2_validator.ir_opt.OptBlockRule where
+| Dead : magnetite_v2_validator.ir_opt.OptBlockRule
+| FoldedTrampoline : magnetite_v2_validator.ir_opt.OptBlockRule
+| Live :
+  Std.U32 →
+  alloc.vec.Vec Std.U32 →
+  alloc.vec.Vec Std.U32 →
+  magnetite_v2_validator.ir_opt.OptBlockRule
+
+/-- [magnetite_v2_validator::ir_opt::OptFuncCert]
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 83:0-85:1
+    Visibility: public -/
+structure magnetite_v2_validator.ir_opt.OptFuncCert where
+  blocks : alloc.vec.Vec magnetite_v2_validator.ir_opt.OptBlockRule
+
+/-- [magnetite_v2_validator::ir_opt::OptCert]
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 92:0-94:1
+    Visibility: public -/
+structure magnetite_v2_validator.ir_opt.OptCert where
+  funcs : alloc.vec.Vec magnetite_v2_validator.ir_opt.OptFuncCert
+
+/-- [magnetite_v2_validator::ir_opt::IrBranchOutcome]
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 98:0-109:1
+    Visibility: public -/
+@[discriminant isize]
+inductive magnetite_v2_validator.ir_opt.IrBranchOutcome where
+| Surviving : Std.U32 → magnetite_v2_validator.ir_opt.IrBranchOutcome
+| ConstantFolded : Bool → magnetite_v2_validator.ir_opt.IrBranchOutcome
+| SameTargetFolded : magnetite_v2_validator.ir_opt.IrBranchOutcome
+| JumpThreaded : magnetite_v2_validator.ir_opt.IrBranchOutcome
+| DeadBlock : magnetite_v2_validator.ir_opt.IrBranchOutcome
+
+/-- [magnetite_v2_validator::ir_opt::IrBranchProvenance]
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 113:0-117:1
+    Visibility: public -/
+structure magnetite_v2_validator.ir_opt.IrBranchProvenance where
+  func_idx : Std.U32
+  orig_block : Std.U32
+  outcome : magnetite_v2_validator.ir_opt.IrBranchOutcome
+
 /-- [magnetite_v2_validator::ir_opt::bool_eq]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 57:0-63:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 154:0-160:1 -/
 def magnetite_v2_validator.ir_opt.bool_eq
   (a : Bool) (b : Bool) : Result Bool := do
   if a
@@ -1979,7 +3156,7 @@ def magnetite_v2_validator.ir_opt.bool_eq
   else ok (¬ b)
 
 /-- [magnetite_v2_validator::ir_opt::vec_u32_eq_at]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 65:0-73:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 162:0-170:1 -/
 def magnetite_v2_validator.ir_opt.vec_u32_eq_at
   (a : Slice Std.U32) (b : Slice Std.U32) (i : Std.Usize) : Result Bool := do
   let i1 := Slice.len a
@@ -1996,7 +3173,7 @@ def magnetite_v2_validator.ir_opt.vec_u32_eq_at
 partial_fixpoint
 
 /-- [magnetite_v2_validator::ir_opt::vec_u32_eq]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 75:0-77:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 172:0-174:1 -/
 def magnetite_v2_validator.ir_opt.vec_u32_eq
   (a : Slice Std.U32) (b : Slice Std.U32) : Result Bool := do
   let i := Slice.len a
@@ -2006,7 +3183,7 @@ def magnetite_v2_validator.ir_opt.vec_u32_eq
   else ok false
 
 /-- [magnetite_v2_validator::ir_opt::sym_effect_eq]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 79:0-119:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 176:0-216:1 -/
 def magnetite_v2_validator.ir_opt.sym_effect_eq
   (a : magnetite_v2_validator.ir_opt.SymEffect)
   (b : magnetite_v2_validator.ir_opt.SymEffect) :
@@ -2054,7 +3231,7 @@ def magnetite_v2_validator.ir_opt.sym_effect_eq
       else ok false
 
 /-- [magnetite_v2_validator::ir_opt::sym_effects_eq_at]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 121:0-129:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 218:0-226:1 -/
 def magnetite_v2_validator.ir_opt.sym_effects_eq_at
   (a : Slice magnetite_v2_validator.ir_opt.SymEffect)
   (b : Slice magnetite_v2_validator.ir_opt.SymEffect) (i : Std.Usize) :
@@ -2075,7 +3252,7 @@ def magnetite_v2_validator.ir_opt.sym_effects_eq_at
 partial_fixpoint
 
 /-- [magnetite_v2_validator::ir_opt::sym_effects_eq]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 131:0-133:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 228:0-230:1 -/
 def magnetite_v2_validator.ir_opt.sym_effects_eq
   (a : Slice magnetite_v2_validator.ir_opt.SymEffect)
   (b : Slice magnetite_v2_validator.ir_opt.SymEffect) :
@@ -2088,7 +3265,7 @@ def magnetite_v2_validator.ir_opt.sym_effects_eq
   else ok false
 
 /-- [magnetite_v2_validator::ir_opt::canon_term_eq]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 135:0-172:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 232:0-269:1 -/
 def magnetite_v2_validator.ir_opt.canon_term_eq
   (a : magnetite_v2_validator.ir_opt.CanonTerm)
   (b : magnetite_v2_validator.ir_opt.CanonTerm) :
@@ -2136,13 +3313,13 @@ def magnetite_v2_validator.ir_opt.canon_term_eq
     | magnetite_v2_validator.ir_opt.CanonTerm.Return v2 => ok (v1 = v2)
 
 /-- [magnetite_v2_validator::ir_opt::SymArena]
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 175:0-177:1
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 272:0-274:1
     Visibility: public -/
 structure magnetite_v2_validator.ir_opt.SymArena where
   nodes : alloc.vec.Vec magnetite_v2_validator.ir_opt.SymNode
 
 /-- [magnetite_v2_validator::ir_opt::find_sym_node_at]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 179:0-187:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 276:0-284:1 -/
 def magnetite_v2_validator.ir_opt.find_sym_node_at
   (nodes : Slice magnetite_v2_validator.ir_opt.SymNode)
   (target : magnetite_v2_validator.ir_opt.SymNode) (i : Std.Usize) :
@@ -2165,7 +3342,7 @@ def magnetite_v2_validator.ir_opt.find_sym_node_at
 partial_fixpoint
 
 /-- [magnetite_v2_validator::ir_opt::arena_intern]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 189:0-198:1
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 286:0-295:1
     Visibility: public -/
 def magnetite_v2_validator.ir_opt.arena_intern
   (arena : magnetite_v2_validator.ir_opt.SymArena)
@@ -2182,20 +3359,29 @@ def magnetite_v2_validator.ir_opt.arena_intern
     ok (idx, { nodes := v })
   | some idx => ok (idx, arena)
 
-/-- [magnetite_v2_validator::ir_opt::arena_get_const]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 200:0-210:1 -/
-def magnetite_v2_validator.ir_opt.arena_get_const
-  (arena : magnetite_v2_validator.ir_opt.SymArena) (id : Std.U32) :
-  Result (Option (IntTy × Std.U64))
+/-- [magnetite_v2_validator::ir_opt::get_sym_node]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 297:0-304:1 -/
+def magnetite_v2_validator.ir_opt.get_sym_node
+  (nodes : Slice magnetite_v2_validator.ir_opt.SymNode) (id : Std.U32) :
+  Result (Option magnetite_v2_validator.ir_opt.SymNode)
   := do
   let i ← lift (UScalar.cast .Usize id)
-  let i1 := alloc.vec.Vec.len arena.nodes
-  if i >= i1
-  then ok none
-  else
-    let sn ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        magnetite_v2_validator.ir_opt.SymNode) arena.nodes i
+  let i1 := Slice.len nodes
+  if i < i1
+  then let sn ← Slice.index_usize nodes i
+       ok (some sn)
+  else ok none
+
+/-- [magnetite_v2_validator::ir_opt::get_sym_const]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 306:0-311:1 -/
+def magnetite_v2_validator.ir_opt.get_sym_const
+  (nodes : Slice magnetite_v2_validator.ir_opt.SymNode) (id : Std.U32) :
+  Result (Option (IntTy × Std.U64))
+  := do
+  let o ← magnetite_v2_validator.ir_opt.get_sym_node nodes id
+  match o with
+  | none => ok none
+  | some sn =>
     match sn with
     | magnetite_v2_validator.ir_opt.SymNode.Const ty val => ok (some (ty, val))
     | magnetite_v2_validator.ir_opt.SymNode.Param _ _ => ok none
@@ -2203,8 +3389,17 @@ def magnetite_v2_validator.ir_opt.arena_get_const
     | magnetite_v2_validator.ir_opt.SymNode.Binary _ _ _ _ => ok none
     | magnetite_v2_validator.ir_opt.SymNode.Cast _ _ _ _ => ok none
 
+/-- [magnetite_v2_validator::ir_opt::arena_get_const]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 313:0-315:1 -/
+def magnetite_v2_validator.ir_opt.arena_get_const
+  (arena : magnetite_v2_validator.ir_opt.SymArena) (id : Std.U32) :
+  Result (Option (IntTy × Std.U64))
+  := do
+  let s := alloc.vec.Vec.deref arena.nodes
+  magnetite_v2_validator.ir_opt.get_sym_const s id
+
 /-- [magnetite_v2_validator::ir_opt::is_comm_binop]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 212:0-222:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 317:0-327:1 -/
 def magnetite_v2_validator.ir_opt.is_comm_binop
   (op : BinOpV2) : Result Bool := do
   match op with
@@ -2227,12 +3422,44 @@ def magnetite_v2_validator.ir_opt.is_comm_binop
   | BinOpV2.GtS => ok false
   | BinOpV2.GeS => ok false
 
+/-- [magnetite_v2_validator::ir_opt::canonicalize_cmp_op]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 329:0-337:1 -/
+def magnetite_v2_validator.ir_opt.canonicalize_cmp_op
+  (op : BinOpV2) (lhs : Std.U32) (rhs : Std.U32) :
+  Result (BinOpV2 × Std.U32 × Std.U32)
+  := do
+  match op with
+  | BinOpV2.Add => ok (BinOpV2.Add, lhs, rhs)
+  | BinOpV2.Sub => ok (BinOpV2.Sub, lhs, rhs)
+  | BinOpV2.And => ok (BinOpV2.And, lhs, rhs)
+  | BinOpV2.Or => ok (BinOpV2.Or, lhs, rhs)
+  | BinOpV2.Xor => ok (BinOpV2.Xor, lhs, rhs)
+  | BinOpV2.Shl => ok (BinOpV2.Shl, lhs, rhs)
+  | BinOpV2.ShrU => ok (BinOpV2.ShrU, lhs, rhs)
+  | BinOpV2.ShrS => ok (BinOpV2.ShrS, lhs, rhs)
+  | BinOpV2.Eq => ok (BinOpV2.Eq, lhs, rhs)
+  | BinOpV2.Ne => ok (BinOpV2.Ne, lhs, rhs)
+  | BinOpV2.LtU => ok (BinOpV2.LtU, lhs, rhs)
+  | BinOpV2.LeU => ok (BinOpV2.LeU, lhs, rhs)
+  | BinOpV2.GtU => ok (BinOpV2.LtU, rhs, lhs)
+  | BinOpV2.GeU => ok (BinOpV2.LeU, rhs, lhs)
+  | BinOpV2.LtS => ok (BinOpV2.LtS, lhs, rhs)
+  | BinOpV2.LeS => ok (BinOpV2.LeS, lhs, rhs)
+  | BinOpV2.GtS => ok (BinOpV2.LtS, rhs, lhs)
+  | BinOpV2.GeS => ok (BinOpV2.LeS, rhs, lhs)
+
 /-- [magnetite_v2_validator::ir_opt::SymBinPlan]
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 224:0-228:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 339:0-344:1 -/
 @[discriminant isize]
 inductive magnetite_v2_validator.ir_opt.SymBinPlan where
 | Existing : Std.U32 → magnetite_v2_validator.ir_opt.SymBinPlan
 | Const : IntTy → Std.U64 → magnetite_v2_validator.ir_opt.SymBinPlan
+| ReassocConst :
+  BinOpV2 →
+  IntTy →
+  Std.U32 →
+  Std.U64 →
+  magnetite_v2_validator.ir_opt.SymBinPlan
 | Node :
   BinOpV2 →
   IntTy →
@@ -2240,45 +3467,1664 @@ inductive magnetite_v2_validator.ir_opt.SymBinPlan where
   Std.U32 →
   magnetite_v2_validator.ir_opt.SymBinPlan
 
-/-- [magnetite_v2_validator::ir_opt::plan_sym_binary]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 230:0-339:1 -/
-def magnetite_v2_validator.ir_opt.plan_sym_binary
+/-- [magnetite_v2_validator::ir_opt::try_reassoc_right_const]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 346:0-487:1 -/
+def magnetite_v2_validator.ir_opt.try_reassoc_right_const
   (nodes : Slice magnetite_v2_validator.ir_opt.SymNode) (op : BinOpV2)
-  (op_ty : IntTy) (lhs : Std.U32) (rhs : Std.U32) :
+  (op_ty : IntTy) (nl : Std.U32) (c2 : Std.U64) :
+  Result (Option magnetite_v2_validator.ir_opt.SymBinPlan)
+  := do
+  let all_ones ← IntTy.mask op_ty
+  let o ← magnetite_v2_validator.ir_opt.get_sym_node nodes nl
+  match o with
+  | none => ok none
+  | some sn =>
+    match sn with
+    | magnetite_v2_validator.ir_opt.SymNode.Const _ _ => ok none
+    | magnetite_v2_validator.ir_opt.SymNode.Param _ _ => ok none
+    | magnetite_v2_validator.ir_opt.SymNode.EffectVal _ _ => ok none
+    | magnetite_v2_validator.ir_opt.SymNode.Binary inner_op inner_ty x y =>
+      let b ←
+        core.cmp.PartialEq.ne.trait_default IntTy.Insts.CoreCmpPartialEqIntTy
+          inner_ty op_ty
+      if b
+      then ok none
+      else
+        let o1 ← magnetite_v2_validator.ir_opt.get_sym_const nodes y
+        match o1 with
+        | none => ok none
+        | some p =>
+          let (_, raw) := p
+          let c1 ← mask_val op_ty raw
+          match op with
+          | BinOpV2.Add =>
+            match inner_op with
+            | BinOpV2.Add =>
+              let i ← eval_binop_v2 BinOpV2.Add op_ty c1 c2
+              let comb ← mask_val op_ty i
+              if comb = 0#u64
+              then
+                ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing x))
+              else
+                ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.ReassocConst
+                  BinOpV2.Add op_ty x comb))
+            | BinOpV2.Sub =>
+              let i ← eval_binop_v2 BinOpV2.Sub op_ty c2 c1
+              let diff ← mask_val op_ty i
+              if diff = 0#u64
+              then
+                ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing x))
+              else
+                ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.ReassocConst
+                  BinOpV2.Add op_ty x diff))
+            | BinOpV2.And => ok none
+            | BinOpV2.Or => ok none
+            | BinOpV2.Xor => ok none
+            | BinOpV2.Shl => ok none
+            | BinOpV2.ShrU => ok none
+            | BinOpV2.ShrS => ok none
+            | BinOpV2.Eq => ok none
+            | BinOpV2.Ne => ok none
+            | BinOpV2.LtU => ok none
+            | BinOpV2.LeU => ok none
+            | BinOpV2.GtU => ok none
+            | BinOpV2.GeU => ok none
+            | BinOpV2.LtS => ok none
+            | BinOpV2.LeS => ok none
+            | BinOpV2.GtS => ok none
+            | BinOpV2.GeS => ok none
+          | BinOpV2.Sub =>
+            match inner_op with
+            | BinOpV2.Add =>
+              let i ← eval_binop_v2 BinOpV2.Sub op_ty c1 c2
+              let diff ← mask_val op_ty i
+              if diff = 0#u64
+              then
+                ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing x))
+              else
+                ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.ReassocConst
+                  BinOpV2.Add op_ty x diff))
+            | BinOpV2.Sub =>
+              let i ← eval_binop_v2 BinOpV2.Add op_ty c1 c2
+              let sum ← mask_val op_ty i
+              if sum = 0#u64
+              then
+                ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing x))
+              else
+                ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.ReassocConst
+                  BinOpV2.Sub op_ty x sum))
+            | BinOpV2.And => ok none
+            | BinOpV2.Or => ok none
+            | BinOpV2.Xor => ok none
+            | BinOpV2.Shl => ok none
+            | BinOpV2.ShrU => ok none
+            | BinOpV2.ShrS => ok none
+            | BinOpV2.Eq => ok none
+            | BinOpV2.Ne => ok none
+            | BinOpV2.LtU => ok none
+            | BinOpV2.LeU => ok none
+            | BinOpV2.GtU => ok none
+            | BinOpV2.GeU => ok none
+            | BinOpV2.LtS => ok none
+            | BinOpV2.LeS => ok none
+            | BinOpV2.GtS => ok none
+            | BinOpV2.GeS => ok none
+          | BinOpV2.And =>
+            match inner_op with
+            | BinOpV2.Add => ok none
+            | BinOpV2.Sub => ok none
+            | BinOpV2.And =>
+              let i ← eval_binop_v2 BinOpV2.And op_ty c1 c2
+              let comb ← mask_val op_ty i
+              if comb = 0#u64
+              then
+                ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty
+                  0#u64))
+              else
+                if comb = all_ones
+                then
+                  ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing
+                    x))
+                else
+                  ok (some
+                    (magnetite_v2_validator.ir_opt.SymBinPlan.ReassocConst
+                    BinOpV2.And op_ty x comb))
+            | BinOpV2.Or => ok none
+            | BinOpV2.Xor => ok none
+            | BinOpV2.Shl => ok none
+            | BinOpV2.ShrU => ok none
+            | BinOpV2.ShrS => ok none
+            | BinOpV2.Eq => ok none
+            | BinOpV2.Ne => ok none
+            | BinOpV2.LtU => ok none
+            | BinOpV2.LeU => ok none
+            | BinOpV2.GtU => ok none
+            | BinOpV2.GeU => ok none
+            | BinOpV2.LtS => ok none
+            | BinOpV2.LeS => ok none
+            | BinOpV2.GtS => ok none
+            | BinOpV2.GeS => ok none
+          | BinOpV2.Or =>
+            match inner_op with
+            | BinOpV2.Add => ok none
+            | BinOpV2.Sub => ok none
+            | BinOpV2.And => ok none
+            | BinOpV2.Or =>
+              let i ← eval_binop_v2 BinOpV2.Or op_ty c1 c2
+              let comb ← mask_val op_ty i
+              if comb = 0#u64
+              then
+                ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing x))
+              else
+                if comb = all_ones
+                then
+                  ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Const
+                    op_ty all_ones))
+                else
+                  ok (some
+                    (magnetite_v2_validator.ir_opt.SymBinPlan.ReassocConst
+                    BinOpV2.Or op_ty x comb))
+            | BinOpV2.Xor => ok none
+            | BinOpV2.Shl => ok none
+            | BinOpV2.ShrU => ok none
+            | BinOpV2.ShrS => ok none
+            | BinOpV2.Eq => ok none
+            | BinOpV2.Ne => ok none
+            | BinOpV2.LtU => ok none
+            | BinOpV2.LeU => ok none
+            | BinOpV2.GtU => ok none
+            | BinOpV2.GeU => ok none
+            | BinOpV2.LtS => ok none
+            | BinOpV2.LeS => ok none
+            | BinOpV2.GtS => ok none
+            | BinOpV2.GeS => ok none
+          | BinOpV2.Xor =>
+            match inner_op with
+            | BinOpV2.Add => ok none
+            | BinOpV2.Sub => ok none
+            | BinOpV2.And => ok none
+            | BinOpV2.Or => ok none
+            | BinOpV2.Xor =>
+              let i ← eval_binop_v2 BinOpV2.Xor op_ty c1 c2
+              let comb ← mask_val op_ty i
+              if comb = 0#u64
+              then
+                ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing x))
+              else
+                ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.ReassocConst
+                  BinOpV2.Xor op_ty x comb))
+            | BinOpV2.Shl => ok none
+            | BinOpV2.ShrU => ok none
+            | BinOpV2.ShrS => ok none
+            | BinOpV2.Eq => ok none
+            | BinOpV2.Ne => ok none
+            | BinOpV2.LtU => ok none
+            | BinOpV2.LeU => ok none
+            | BinOpV2.GtU => ok none
+            | BinOpV2.GeU => ok none
+            | BinOpV2.LtS => ok none
+            | BinOpV2.LeS => ok none
+            | BinOpV2.GtS => ok none
+            | BinOpV2.GeS => ok none
+          | BinOpV2.Shl => ok none
+          | BinOpV2.ShrU => ok none
+          | BinOpV2.ShrS => ok none
+          | BinOpV2.Eq => ok none
+          | BinOpV2.Ne => ok none
+          | BinOpV2.LtU => ok none
+          | BinOpV2.LeU => ok none
+          | BinOpV2.GtU => ok none
+          | BinOpV2.GeU => ok none
+          | BinOpV2.LtS => ok none
+          | BinOpV2.LeS => ok none
+          | BinOpV2.GtS => ok none
+          | BinOpV2.GeS => ok none
+    | magnetite_v2_validator.ir_opt.SymNode.Cast _ _ _ _ => ok none
+
+/-- [magnetite_v2_validator::ir_opt::try_var_cancel_left]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 489:0-567:1 -/
+def magnetite_v2_validator.ir_opt.try_var_cancel_left
+  (nodes : Slice magnetite_v2_validator.ir_opt.SymNode) (op : BinOpV2)
+  (op_ty : IntTy) (nl : Std.U32) (nr : Std.U32) :
+  Result (Option magnetite_v2_validator.ir_opt.SymBinPlan)
+  := do
+  let o ← magnetite_v2_validator.ir_opt.get_sym_node nodes nl
+  match o with
+  | none => ok none
+  | some sn =>
+    match sn with
+    | magnetite_v2_validator.ir_opt.SymNode.Const _ _ => ok none
+    | magnetite_v2_validator.ir_opt.SymNode.Param _ _ => ok none
+    | magnetite_v2_validator.ir_opt.SymNode.EffectVal _ _ => ok none
+    | magnetite_v2_validator.ir_opt.SymNode.Binary iop ity x y =>
+      let b ←
+        core.cmp.PartialEq.ne.trait_default IntTy.Insts.CoreCmpPartialEqIntTy
+          ity op_ty
+      if b
+      then ok none
+      else
+        match op with
+        | BinOpV2.Add =>
+          match iop with
+          | BinOpV2.Add => ok none
+          | BinOpV2.Sub =>
+            if nr = y
+            then
+              ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing x))
+            else ok none
+          | BinOpV2.And => ok none
+          | BinOpV2.Or => ok none
+          | BinOpV2.Xor => ok none
+          | BinOpV2.Shl => ok none
+          | BinOpV2.ShrU => ok none
+          | BinOpV2.ShrS => ok none
+          | BinOpV2.Eq => ok none
+          | BinOpV2.Ne => ok none
+          | BinOpV2.LtU => ok none
+          | BinOpV2.LeU => ok none
+          | BinOpV2.GtU => ok none
+          | BinOpV2.GeU => ok none
+          | BinOpV2.LtS => ok none
+          | BinOpV2.LeS => ok none
+          | BinOpV2.GtS => ok none
+          | BinOpV2.GeS => ok none
+        | BinOpV2.Sub =>
+          match iop with
+          | BinOpV2.Add =>
+            if nr = y
+            then
+              ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing x))
+            else
+              if nr = x
+              then
+                ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing y))
+              else ok none
+          | BinOpV2.Sub => ok none
+          | BinOpV2.And => ok none
+          | BinOpV2.Or => ok none
+          | BinOpV2.Xor => ok none
+          | BinOpV2.Shl => ok none
+          | BinOpV2.ShrU => ok none
+          | BinOpV2.ShrS => ok none
+          | BinOpV2.Eq => ok none
+          | BinOpV2.Ne => ok none
+          | BinOpV2.LtU => ok none
+          | BinOpV2.LeU => ok none
+          | BinOpV2.GtU => ok none
+          | BinOpV2.GeU => ok none
+          | BinOpV2.LtS => ok none
+          | BinOpV2.LeS => ok none
+          | BinOpV2.GtS => ok none
+          | BinOpV2.GeS => ok none
+        | BinOpV2.And =>
+          match iop with
+          | BinOpV2.Add => ok none
+          | BinOpV2.Sub => ok none
+          | BinOpV2.And =>
+            if nr = y
+            then
+              ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nl))
+            else
+              if nr = x
+              then
+                ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing
+                  nl))
+              else ok none
+          | BinOpV2.Or => ok none
+          | BinOpV2.Xor => ok none
+          | BinOpV2.Shl => ok none
+          | BinOpV2.ShrU => ok none
+          | BinOpV2.ShrS => ok none
+          | BinOpV2.Eq => ok none
+          | BinOpV2.Ne => ok none
+          | BinOpV2.LtU => ok none
+          | BinOpV2.LeU => ok none
+          | BinOpV2.GtU => ok none
+          | BinOpV2.GeU => ok none
+          | BinOpV2.LtS => ok none
+          | BinOpV2.LeS => ok none
+          | BinOpV2.GtS => ok none
+          | BinOpV2.GeS => ok none
+        | BinOpV2.Or =>
+          match iop with
+          | BinOpV2.Add => ok none
+          | BinOpV2.Sub => ok none
+          | BinOpV2.And => ok none
+          | BinOpV2.Or =>
+            if nr = y
+            then
+              ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nl))
+            else
+              if nr = x
+              then
+                ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing
+                  nl))
+              else ok none
+          | BinOpV2.Xor => ok none
+          | BinOpV2.Shl => ok none
+          | BinOpV2.ShrU => ok none
+          | BinOpV2.ShrS => ok none
+          | BinOpV2.Eq => ok none
+          | BinOpV2.Ne => ok none
+          | BinOpV2.LtU => ok none
+          | BinOpV2.LeU => ok none
+          | BinOpV2.GtU => ok none
+          | BinOpV2.GeU => ok none
+          | BinOpV2.LtS => ok none
+          | BinOpV2.LeS => ok none
+          | BinOpV2.GtS => ok none
+          | BinOpV2.GeS => ok none
+        | BinOpV2.Xor =>
+          match iop with
+          | BinOpV2.Add => ok none
+          | BinOpV2.Sub => ok none
+          | BinOpV2.And => ok none
+          | BinOpV2.Or => ok none
+          | BinOpV2.Xor =>
+            if nr = y
+            then
+              ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing x))
+            else
+              if nr = x
+              then
+                ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing y))
+              else ok none
+          | BinOpV2.Shl => ok none
+          | BinOpV2.ShrU => ok none
+          | BinOpV2.ShrS => ok none
+          | BinOpV2.Eq => ok none
+          | BinOpV2.Ne => ok none
+          | BinOpV2.LtU => ok none
+          | BinOpV2.LeU => ok none
+          | BinOpV2.GtU => ok none
+          | BinOpV2.GeU => ok none
+          | BinOpV2.LtS => ok none
+          | BinOpV2.LeS => ok none
+          | BinOpV2.GtS => ok none
+          | BinOpV2.GeS => ok none
+        | BinOpV2.Shl => ok none
+        | BinOpV2.ShrU => ok none
+        | BinOpV2.ShrS => ok none
+        | BinOpV2.Eq => ok none
+        | BinOpV2.Ne => ok none
+        | BinOpV2.LtU => ok none
+        | BinOpV2.LeU => ok none
+        | BinOpV2.GtU => ok none
+        | BinOpV2.GeU => ok none
+        | BinOpV2.LtS => ok none
+        | BinOpV2.LeS => ok none
+        | BinOpV2.GtS => ok none
+        | BinOpV2.GeS => ok none
+    | magnetite_v2_validator.ir_opt.SymNode.Cast _ _ _ _ => ok none
+
+/-- [magnetite_v2_validator::ir_opt::try_var_cancel_right]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 569:0-635:1 -/
+def magnetite_v2_validator.ir_opt.try_var_cancel_right
+  (nodes : Slice magnetite_v2_validator.ir_opt.SymNode) (op : BinOpV2)
+  (op_ty : IntTy) (nl : Std.U32) (nr : Std.U32) :
+  Result (Option magnetite_v2_validator.ir_opt.SymBinPlan)
+  := do
+  let o ← magnetite_v2_validator.ir_opt.get_sym_node nodes nr
+  match o with
+  | none => ok none
+  | some sn =>
+    match sn with
+    | magnetite_v2_validator.ir_opt.SymNode.Const _ _ => ok none
+    | magnetite_v2_validator.ir_opt.SymNode.Param _ _ => ok none
+    | magnetite_v2_validator.ir_opt.SymNode.EffectVal _ _ => ok none
+    | magnetite_v2_validator.ir_opt.SymNode.Binary iop ity x y =>
+      let b ←
+        core.cmp.PartialEq.ne.trait_default IntTy.Insts.CoreCmpPartialEqIntTy
+          ity op_ty
+      if b
+      then ok none
+      else
+        match op with
+        | BinOpV2.Add =>
+          match iop with
+          | BinOpV2.Add => ok none
+          | BinOpV2.Sub =>
+            if nl = y
+            then
+              ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing x))
+            else ok none
+          | BinOpV2.And => ok none
+          | BinOpV2.Or => ok none
+          | BinOpV2.Xor => ok none
+          | BinOpV2.Shl => ok none
+          | BinOpV2.ShrU => ok none
+          | BinOpV2.ShrS => ok none
+          | BinOpV2.Eq => ok none
+          | BinOpV2.Ne => ok none
+          | BinOpV2.LtU => ok none
+          | BinOpV2.LeU => ok none
+          | BinOpV2.GtU => ok none
+          | BinOpV2.GeU => ok none
+          | BinOpV2.LtS => ok none
+          | BinOpV2.LeS => ok none
+          | BinOpV2.GtS => ok none
+          | BinOpV2.GeS => ok none
+        | BinOpV2.Sub => ok none
+        | BinOpV2.And =>
+          match iop with
+          | BinOpV2.Add => ok none
+          | BinOpV2.Sub => ok none
+          | BinOpV2.And =>
+            if nl = y
+            then
+              ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nr))
+            else
+              if nl = x
+              then
+                ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing
+                  nr))
+              else ok none
+          | BinOpV2.Or => ok none
+          | BinOpV2.Xor => ok none
+          | BinOpV2.Shl => ok none
+          | BinOpV2.ShrU => ok none
+          | BinOpV2.ShrS => ok none
+          | BinOpV2.Eq => ok none
+          | BinOpV2.Ne => ok none
+          | BinOpV2.LtU => ok none
+          | BinOpV2.LeU => ok none
+          | BinOpV2.GtU => ok none
+          | BinOpV2.GeU => ok none
+          | BinOpV2.LtS => ok none
+          | BinOpV2.LeS => ok none
+          | BinOpV2.GtS => ok none
+          | BinOpV2.GeS => ok none
+        | BinOpV2.Or =>
+          match iop with
+          | BinOpV2.Add => ok none
+          | BinOpV2.Sub => ok none
+          | BinOpV2.And => ok none
+          | BinOpV2.Or =>
+            if nl = y
+            then
+              ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nr))
+            else
+              if nl = x
+              then
+                ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing
+                  nr))
+              else ok none
+          | BinOpV2.Xor => ok none
+          | BinOpV2.Shl => ok none
+          | BinOpV2.ShrU => ok none
+          | BinOpV2.ShrS => ok none
+          | BinOpV2.Eq => ok none
+          | BinOpV2.Ne => ok none
+          | BinOpV2.LtU => ok none
+          | BinOpV2.LeU => ok none
+          | BinOpV2.GtU => ok none
+          | BinOpV2.GeU => ok none
+          | BinOpV2.LtS => ok none
+          | BinOpV2.LeS => ok none
+          | BinOpV2.GtS => ok none
+          | BinOpV2.GeS => ok none
+        | BinOpV2.Xor =>
+          match iop with
+          | BinOpV2.Add => ok none
+          | BinOpV2.Sub => ok none
+          | BinOpV2.And => ok none
+          | BinOpV2.Or => ok none
+          | BinOpV2.Xor =>
+            if nl = y
+            then
+              ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing x))
+            else
+              if nl = x
+              then
+                ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing y))
+              else ok none
+          | BinOpV2.Shl => ok none
+          | BinOpV2.ShrU => ok none
+          | BinOpV2.ShrS => ok none
+          | BinOpV2.Eq => ok none
+          | BinOpV2.Ne => ok none
+          | BinOpV2.LtU => ok none
+          | BinOpV2.LeU => ok none
+          | BinOpV2.GtU => ok none
+          | BinOpV2.GeU => ok none
+          | BinOpV2.LtS => ok none
+          | BinOpV2.LeS => ok none
+          | BinOpV2.GtS => ok none
+          | BinOpV2.GeS => ok none
+        | BinOpV2.Shl => ok none
+        | BinOpV2.ShrU => ok none
+        | BinOpV2.ShrS => ok none
+        | BinOpV2.Eq => ok none
+        | BinOpV2.Ne => ok none
+        | BinOpV2.LtU => ok none
+        | BinOpV2.LeU => ok none
+        | BinOpV2.GtU => ok none
+        | BinOpV2.GeU => ok none
+        | BinOpV2.LtS => ok none
+        | BinOpV2.LeS => ok none
+        | BinOpV2.GtS => ok none
+        | BinOpV2.GeS => ok none
+    | magnetite_v2_validator.ir_opt.SymNode.Cast _ _ _ _ => ok none
+
+/-- [magnetite_v2_validator::ir_opt::try_var_cancel]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 637:0-648:1 -/
+def magnetite_v2_validator.ir_opt.try_var_cancel
+  (nodes : Slice magnetite_v2_validator.ir_opt.SymNode) (op : BinOpV2)
+  (op_ty : IntTy) (nl : Std.U32) (nr : Std.U32) :
+  Result (Option magnetite_v2_validator.ir_opt.SymBinPlan)
+  := do
+  let o ←
+    magnetite_v2_validator.ir_opt.try_var_cancel_left nodes op op_ty nl nr
+  match o with
+  | none =>
+    magnetite_v2_validator.ir_opt.try_var_cancel_right nodes op op_ty nl nr
+  | some _ => ok o
+
+/-- [magnetite_v2_validator::ir_opt::should_swap_comm]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 650:0-666:1 -/
+def magnetite_v2_validator.ir_opt.should_swap_comm
+  (op : BinOpV2) (lc_some : Bool) (rc_some : Bool) (lhs : Std.U32)
+  (rhs : Std.U32) :
+  Result Bool
+  := do
+  let b ← magnetite_v2_validator.ir_opt.is_comm_binop op
+  if b
+  then
+    if rc_some
+    then ok false
+    else if lc_some
+         then ok true
+         else ok (lhs > rhs)
+  else ok false
+
+/-- [magnetite_v2_validator::ir_opt::plan_sym_binary_after_comm]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 668:0-734:1 -/
+def magnetite_v2_validator.ir_opt.plan_sym_binary_after_comm
+  (nodes : Slice magnetite_v2_validator.ir_opt.SymNode) (op : BinOpV2)
+  (op_ty : IntTy) (nl : Std.U32) (nr : Std.U32)
+  (nlc : Option (IntTy × Std.U64)) (nrc : Option (IntTy × Std.U64)) :
   Result magnetite_v2_validator.ir_opt.SymBinPlan
   := do
-  let i ← lift (UScalar.cast .Usize lhs)
-  let i1 := Slice.len nodes
-  let lc ←
-    if i < i1
-    then
-      do
-      let i2 ← lift (UScalar.cast .Usize lhs)
-      let sn ← Slice.index_usize nodes i2
-      match sn with
-      | magnetite_v2_validator.ir_opt.SymNode.Const ty val =>
-        ok (some (ty, val))
-      | magnetite_v2_validator.ir_opt.SymNode.Param _ _ => ok none
-      | magnetite_v2_validator.ir_opt.SymNode.EffectVal _ _ => ok none
-      | magnetite_v2_validator.ir_opt.SymNode.Binary _ _ _ _ => ok none
-      | magnetite_v2_validator.ir_opt.SymNode.Cast _ _ _ _ => ok none
-    else ok none
-  let i2 ← lift (UScalar.cast .Usize rhs)
-  let i3 := Slice.len nodes
-  let rc ←
-    if i2 < i3
-    then
-      do
-      let i4 ← lift (UScalar.cast .Usize rhs)
-      let sn ← Slice.index_usize nodes i4
-      match sn with
-      | magnetite_v2_validator.ir_opt.SymNode.Const ty val =>
-        ok (some (ty, val))
-      | magnetite_v2_validator.ir_opt.SymNode.Param _ _ => ok none
-      | magnetite_v2_validator.ir_opt.SymNode.EffectVal _ _ => ok none
-      | magnetite_v2_validator.ir_opt.SymNode.Binary _ _ _ _ => ok none
-      | magnetite_v2_validator.ir_opt.SymNode.Cast _ _ _ _ => ok none
-    else ok none
+  match nrc with
+  | none =>
+    match nlc with
+    | none =>
+      let o ←
+        magnetite_v2_validator.ir_opt.try_var_cancel nodes op op_ty nl nr
+      match o with
+      | none =>
+        ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node op op_ty nl nr)
+      | some cancel => ok cancel
+    | some p =>
+      let (_, c_raw) := p
+      let i ← mask_val op_ty c_raw
+      if i = 0#u64
+      then
+        match op with
+        | BinOpV2.Add =>
+          let o ←
+            magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.Add
+              op_ty nl nr
+          match o with
+          | none =>
+            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Add op_ty
+              nl nr)
+          | some cancel => ok cancel
+        | BinOpV2.Sub =>
+          let o ←
+            magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.Sub
+              op_ty nl nr
+          match o with
+          | none =>
+            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Sub op_ty
+              nl nr)
+          | some cancel => ok cancel
+        | BinOpV2.And =>
+          let o ←
+            magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.And
+              op_ty nl nr
+          match o with
+          | none =>
+            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.And op_ty
+              nl nr)
+          | some cancel => ok cancel
+        | BinOpV2.Or =>
+          let o ←
+            magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.Or op_ty
+              nl nr
+          match o with
+          | none =>
+            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Or op_ty
+              nl nr)
+          | some cancel => ok cancel
+        | BinOpV2.Xor =>
+          let o ←
+            magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.Xor
+              op_ty nl nr
+          match o with
+          | none =>
+            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Xor op_ty
+              nl nr)
+          | some cancel => ok cancel
+        | BinOpV2.Shl =>
+          ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty 0#u64)
+        | BinOpV2.ShrU =>
+          ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty 0#u64)
+        | BinOpV2.ShrS =>
+          ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty 0#u64)
+        | BinOpV2.Eq =>
+          let o ←
+            magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.Eq op_ty
+              nl nr
+          match o with
+          | none =>
+            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Eq op_ty
+              nl nr)
+          | some cancel => ok cancel
+        | BinOpV2.Ne =>
+          let o ←
+            magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.Ne op_ty
+              nl nr
+          match o with
+          | none =>
+            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Ne op_ty
+              nl nr)
+          | some cancel => ok cancel
+        | BinOpV2.LtU =>
+          let o ←
+            magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.LtU
+              op_ty nl nr
+          match o with
+          | none =>
+            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LtU op_ty
+              nl nr)
+          | some cancel => ok cancel
+        | BinOpV2.LeU =>
+          let o ←
+            magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.LeU
+              op_ty nl nr
+          match o with
+          | none =>
+            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LeU op_ty
+              nl nr)
+          | some cancel => ok cancel
+        | BinOpV2.GtU =>
+          let o ←
+            magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.GtU
+              op_ty nl nr
+          match o with
+          | none =>
+            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GtU op_ty
+              nl nr)
+          | some cancel => ok cancel
+        | BinOpV2.GeU =>
+          let o ←
+            magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.GeU
+              op_ty nl nr
+          match o with
+          | none =>
+            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GeU op_ty
+              nl nr)
+          | some cancel => ok cancel
+        | BinOpV2.LtS =>
+          let o ←
+            magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.LtS
+              op_ty nl nr
+          match o with
+          | none =>
+            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LtS op_ty
+              nl nr)
+          | some cancel => ok cancel
+        | BinOpV2.LeS =>
+          let o ←
+            magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.LeS
+              op_ty nl nr
+          match o with
+          | none =>
+            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LeS op_ty
+              nl nr)
+          | some cancel => ok cancel
+        | BinOpV2.GtS =>
+          let o ←
+            magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.GtS
+              op_ty nl nr
+          match o with
+          | none =>
+            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GtS op_ty
+              nl nr)
+          | some cancel => ok cancel
+        | BinOpV2.GeS =>
+          let o ←
+            magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.GeS
+              op_ty nl nr
+          match o with
+          | none =>
+            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GeS op_ty
+              nl nr)
+          | some cancel => ok cancel
+      else
+        let o ←
+          magnetite_v2_validator.ir_opt.try_var_cancel nodes op op_ty nl nr
+        match o with
+        | none =>
+          ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node op op_ty nl nr)
+        | some cancel => ok cancel
+  | some p =>
+    let (_, c_raw) := p
+    let c ← mask_val op_ty c_raw
+    let all_ones ← IntTy.mask op_ty
+    let i ← lift (UScalar.cast .U32 c)
+    let i1 ← IntTy.shift_mask op_ty
+    let sh ← lift (i &&& i1)
+    match op with
+    | BinOpV2.Add =>
+      if c = 0#u64
+      then ok (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nl)
+      else
+        let b ←
+          BinOpV2.Insts.CoreCmpPartialEqBinOpV2.eq BinOpV2.Add BinOpV2.Or
+        if b
+        then
+          if c = all_ones
+          then
+            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty all_ones)
+          else
+            let o ←
+              magnetite_v2_validator.ir_opt.try_reassoc_right_const nodes
+                BinOpV2.Add op_ty nl c
+            match o with
+            | none =>
+              match nlc with
+              | none =>
+                let o1 ←
+                  magnetite_v2_validator.ir_opt.try_var_cancel nodes
+                    BinOpV2.Add op_ty nl nr
+                match o1 with
+                | none =>
+                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Add
+                    op_ty nl nr)
+                | some cancel => ok cancel
+              | some p1 =>
+                let (_, c_raw1) := p1
+                let i2 ← mask_val op_ty c_raw1
+                if i2 = 0#u64
+                then
+                  let o1 ←
+                    magnetite_v2_validator.ir_opt.try_var_cancel nodes
+                      BinOpV2.Add op_ty nl nr
+                  match o1 with
+                  | none =>
+                    ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
+                      BinOpV2.Add op_ty nl nr)
+                  | some cancel => ok cancel
+                else
+                  let o1 ←
+                    magnetite_v2_validator.ir_opt.try_var_cancel nodes
+                      BinOpV2.Add op_ty nl nr
+                  match o1 with
+                  | none =>
+                    ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
+                      BinOpV2.Add op_ty nl nr)
+                  | some cancel => ok cancel
+            | some reassoc => ok reassoc
+        else
+          let o ←
+            magnetite_v2_validator.ir_opt.try_reassoc_right_const nodes
+              BinOpV2.Add op_ty nl c
+          match o with
+          | none =>
+            match nlc with
+            | none =>
+              let o1 ←
+                magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.Add
+                  op_ty nl nr
+              match o1 with
+              | none =>
+                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Add
+                  op_ty nl nr)
+              | some cancel => ok cancel
+            | some p1 =>
+              let (_, c_raw1) := p1
+              let i2 ← mask_val op_ty c_raw1
+              if i2 = 0#u64
+              then
+                let o1 ←
+                  magnetite_v2_validator.ir_opt.try_var_cancel nodes
+                    BinOpV2.Add op_ty nl nr
+                match o1 with
+                | none =>
+                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Add
+                    op_ty nl nr)
+                | some cancel => ok cancel
+              else
+                let o1 ←
+                  magnetite_v2_validator.ir_opt.try_var_cancel nodes
+                    BinOpV2.Add op_ty nl nr
+                match o1 with
+                | none =>
+                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Add
+                    op_ty nl nr)
+                | some cancel => ok cancel
+          | some reassoc => ok reassoc
+    | BinOpV2.Sub =>
+      if c = 0#u64
+      then ok (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nl)
+      else
+        let b ←
+          BinOpV2.Insts.CoreCmpPartialEqBinOpV2.eq BinOpV2.Sub BinOpV2.Or
+        if b
+        then
+          if c = all_ones
+          then
+            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty all_ones)
+          else
+            let o ←
+              magnetite_v2_validator.ir_opt.try_reassoc_right_const nodes
+                BinOpV2.Sub op_ty nl c
+            match o with
+            | none =>
+              match nlc with
+              | none =>
+                let o1 ←
+                  magnetite_v2_validator.ir_opt.try_var_cancel nodes
+                    BinOpV2.Sub op_ty nl nr
+                match o1 with
+                | none =>
+                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Sub
+                    op_ty nl nr)
+                | some cancel => ok cancel
+              | some p1 =>
+                let (_, c_raw1) := p1
+                let i2 ← mask_val op_ty c_raw1
+                if i2 = 0#u64
+                then
+                  let o1 ←
+                    magnetite_v2_validator.ir_opt.try_var_cancel nodes
+                      BinOpV2.Sub op_ty nl nr
+                  match o1 with
+                  | none =>
+                    ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
+                      BinOpV2.Sub op_ty nl nr)
+                  | some cancel => ok cancel
+                else
+                  let o1 ←
+                    magnetite_v2_validator.ir_opt.try_var_cancel nodes
+                      BinOpV2.Sub op_ty nl nr
+                  match o1 with
+                  | none =>
+                    ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
+                      BinOpV2.Sub op_ty nl nr)
+                  | some cancel => ok cancel
+            | some reassoc => ok reassoc
+        else
+          let o ←
+            magnetite_v2_validator.ir_opt.try_reassoc_right_const nodes
+              BinOpV2.Sub op_ty nl c
+          match o with
+          | none =>
+            match nlc with
+            | none =>
+              let o1 ←
+                magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.Sub
+                  op_ty nl nr
+              match o1 with
+              | none =>
+                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Sub
+                  op_ty nl nr)
+              | some cancel => ok cancel
+            | some p1 =>
+              let (_, c_raw1) := p1
+              let i2 ← mask_val op_ty c_raw1
+              if i2 = 0#u64
+              then
+                let o1 ←
+                  magnetite_v2_validator.ir_opt.try_var_cancel nodes
+                    BinOpV2.Sub op_ty nl nr
+                match o1 with
+                | none =>
+                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Sub
+                    op_ty nl nr)
+                | some cancel => ok cancel
+              else
+                let o1 ←
+                  magnetite_v2_validator.ir_opt.try_var_cancel nodes
+                    BinOpV2.Sub op_ty nl nr
+                match o1 with
+                | none =>
+                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Sub
+                    op_ty nl nr)
+                | some cancel => ok cancel
+          | some reassoc => ok reassoc
+    | BinOpV2.And =>
+      if c = 0#u64
+      then ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty 0#u64)
+      else
+        if c = all_ones
+        then ok (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nl)
+        else
+          let o ←
+            magnetite_v2_validator.ir_opt.try_reassoc_right_const nodes
+              BinOpV2.And op_ty nl c
+          match o with
+          | none =>
+            match nlc with
+            | none =>
+              let o1 ←
+                magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.And
+                  op_ty nl nr
+              match o1 with
+              | none =>
+                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.And
+                  op_ty nl nr)
+              | some cancel => ok cancel
+            | some p1 =>
+              let (_, c_raw1) := p1
+              let i2 ← mask_val op_ty c_raw1
+              if i2 = 0#u64
+              then
+                let o1 ←
+                  magnetite_v2_validator.ir_opt.try_var_cancel nodes
+                    BinOpV2.And op_ty nl nr
+                match o1 with
+                | none =>
+                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.And
+                    op_ty nl nr)
+                | some cancel => ok cancel
+              else
+                let o1 ←
+                  magnetite_v2_validator.ir_opt.try_var_cancel nodes
+                    BinOpV2.And op_ty nl nr
+                match o1 with
+                | none =>
+                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.And
+                    op_ty nl nr)
+                | some cancel => ok cancel
+          | some reassoc => ok reassoc
+    | BinOpV2.Or =>
+      if c = 0#u64
+      then ok (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nl)
+      else
+        let b ←
+          BinOpV2.Insts.CoreCmpPartialEqBinOpV2.eq BinOpV2.Or BinOpV2.Or
+        if b
+        then
+          if c = all_ones
+          then
+            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty all_ones)
+          else
+            let o ←
+              magnetite_v2_validator.ir_opt.try_reassoc_right_const nodes
+                BinOpV2.Or op_ty nl c
+            match o with
+            | none =>
+              match nlc with
+              | none =>
+                let o1 ←
+                  magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.Or
+                    op_ty nl nr
+                match o1 with
+                | none =>
+                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Or
+                    op_ty nl nr)
+                | some cancel => ok cancel
+              | some p1 =>
+                let (_, c_raw1) := p1
+                let i2 ← mask_val op_ty c_raw1
+                if i2 = 0#u64
+                then
+                  let o1 ←
+                    magnetite_v2_validator.ir_opt.try_var_cancel nodes
+                      BinOpV2.Or op_ty nl nr
+                  match o1 with
+                  | none =>
+                    ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
+                      BinOpV2.Or op_ty nl nr)
+                  | some cancel => ok cancel
+                else
+                  let o1 ←
+                    magnetite_v2_validator.ir_opt.try_var_cancel nodes
+                      BinOpV2.Or op_ty nl nr
+                  match o1 with
+                  | none =>
+                    ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
+                      BinOpV2.Or op_ty nl nr)
+                  | some cancel => ok cancel
+            | some reassoc => ok reassoc
+        else
+          let o ←
+            magnetite_v2_validator.ir_opt.try_reassoc_right_const nodes
+              BinOpV2.Or op_ty nl c
+          match o with
+          | none =>
+            match nlc with
+            | none =>
+              let o1 ←
+                magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.Or
+                  op_ty nl nr
+              match o1 with
+              | none =>
+                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Or
+                  op_ty nl nr)
+              | some cancel => ok cancel
+            | some p1 =>
+              let (_, c_raw1) := p1
+              let i2 ← mask_val op_ty c_raw1
+              if i2 = 0#u64
+              then
+                let o1 ←
+                  magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.Or
+                    op_ty nl nr
+                match o1 with
+                | none =>
+                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Or
+                    op_ty nl nr)
+                | some cancel => ok cancel
+              else
+                let o1 ←
+                  magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.Or
+                    op_ty nl nr
+                match o1 with
+                | none =>
+                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Or
+                    op_ty nl nr)
+                | some cancel => ok cancel
+          | some reassoc => ok reassoc
+    | BinOpV2.Xor =>
+      if c = 0#u64
+      then ok (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nl)
+      else
+        let b ←
+          BinOpV2.Insts.CoreCmpPartialEqBinOpV2.eq BinOpV2.Xor BinOpV2.Or
+        if b
+        then
+          if c = all_ones
+          then
+            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty all_ones)
+          else
+            let o ←
+              magnetite_v2_validator.ir_opt.try_reassoc_right_const nodes
+                BinOpV2.Xor op_ty nl c
+            match o with
+            | none =>
+              match nlc with
+              | none =>
+                let o1 ←
+                  magnetite_v2_validator.ir_opt.try_var_cancel nodes
+                    BinOpV2.Xor op_ty nl nr
+                match o1 with
+                | none =>
+                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Xor
+                    op_ty nl nr)
+                | some cancel => ok cancel
+              | some p1 =>
+                let (_, c_raw1) := p1
+                let i2 ← mask_val op_ty c_raw1
+                if i2 = 0#u64
+                then
+                  let o1 ←
+                    magnetite_v2_validator.ir_opt.try_var_cancel nodes
+                      BinOpV2.Xor op_ty nl nr
+                  match o1 with
+                  | none =>
+                    ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
+                      BinOpV2.Xor op_ty nl nr)
+                  | some cancel => ok cancel
+                else
+                  let o1 ←
+                    magnetite_v2_validator.ir_opt.try_var_cancel nodes
+                      BinOpV2.Xor op_ty nl nr
+                  match o1 with
+                  | none =>
+                    ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
+                      BinOpV2.Xor op_ty nl nr)
+                  | some cancel => ok cancel
+            | some reassoc => ok reassoc
+        else
+          let o ←
+            magnetite_v2_validator.ir_opt.try_reassoc_right_const nodes
+              BinOpV2.Xor op_ty nl c
+          match o with
+          | none =>
+            match nlc with
+            | none =>
+              let o1 ←
+                magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.Xor
+                  op_ty nl nr
+              match o1 with
+              | none =>
+                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Xor
+                  op_ty nl nr)
+              | some cancel => ok cancel
+            | some p1 =>
+              let (_, c_raw1) := p1
+              let i2 ← mask_val op_ty c_raw1
+              if i2 = 0#u64
+              then
+                let o1 ←
+                  magnetite_v2_validator.ir_opt.try_var_cancel nodes
+                    BinOpV2.Xor op_ty nl nr
+                match o1 with
+                | none =>
+                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Xor
+                    op_ty nl nr)
+                | some cancel => ok cancel
+              else
+                let o1 ←
+                  magnetite_v2_validator.ir_opt.try_var_cancel nodes
+                    BinOpV2.Xor op_ty nl nr
+                match o1 with
+                | none =>
+                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Xor
+                    op_ty nl nr)
+                | some cancel => ok cancel
+          | some reassoc => ok reassoc
+    | BinOpV2.Shl =>
+      if sh = 0#u32
+      then ok (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nl)
+      else
+        let o ←
+          magnetite_v2_validator.ir_opt.try_reassoc_right_const nodes
+            BinOpV2.Shl op_ty nl c
+        match o with
+        | none =>
+          match nlc with
+          | none =>
+            let o1 ←
+              magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.Shl
+                op_ty nl nr
+            match o1 with
+            | none =>
+              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Shl
+                op_ty nl nr)
+            | some cancel => ok cancel
+          | some p1 =>
+            let (_, c_raw1) := p1
+            let i2 ← mask_val op_ty c_raw1
+            if i2 = 0#u64
+            then
+              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty 0#u64)
+            else
+              let o1 ←
+                magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.Shl
+                  op_ty nl nr
+              match o1 with
+              | none =>
+                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Shl
+                  op_ty nl nr)
+              | some cancel => ok cancel
+        | some reassoc => ok reassoc
+    | BinOpV2.ShrU =>
+      if sh = 0#u32
+      then ok (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nl)
+      else
+        let o ←
+          magnetite_v2_validator.ir_opt.try_reassoc_right_const nodes
+            BinOpV2.ShrU op_ty nl c
+        match o with
+        | none =>
+          match nlc with
+          | none =>
+            let o1 ←
+              magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.ShrU
+                op_ty nl nr
+            match o1 with
+            | none =>
+              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.ShrU
+                op_ty nl nr)
+            | some cancel => ok cancel
+          | some p1 =>
+            let (_, c_raw1) := p1
+            let i2 ← mask_val op_ty c_raw1
+            if i2 = 0#u64
+            then
+              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty 0#u64)
+            else
+              let o1 ←
+                magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.ShrU
+                  op_ty nl nr
+              match o1 with
+              | none =>
+                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.ShrU
+                  op_ty nl nr)
+              | some cancel => ok cancel
+        | some reassoc => ok reassoc
+    | BinOpV2.ShrS =>
+      if sh = 0#u32
+      then ok (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nl)
+      else
+        let o ←
+          magnetite_v2_validator.ir_opt.try_reassoc_right_const nodes
+            BinOpV2.ShrS op_ty nl c
+        match o with
+        | none =>
+          match nlc with
+          | none =>
+            let o1 ←
+              magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.ShrS
+                op_ty nl nr
+            match o1 with
+            | none =>
+              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.ShrS
+                op_ty nl nr)
+            | some cancel => ok cancel
+          | some p1 =>
+            let (_, c_raw1) := p1
+            let i2 ← mask_val op_ty c_raw1
+            if i2 = 0#u64
+            then
+              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty 0#u64)
+            else
+              let o1 ←
+                magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.ShrS
+                  op_ty nl nr
+              match o1 with
+              | none =>
+                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.ShrS
+                  op_ty nl nr)
+              | some cancel => ok cancel
+        | some reassoc => ok reassoc
+    | BinOpV2.Eq =>
+      let o ←
+        magnetite_v2_validator.ir_opt.try_reassoc_right_const nodes BinOpV2.Eq
+          op_ty nl c
+      match o with
+      | none =>
+        match nlc with
+        | none =>
+          let o1 ←
+            magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.Eq op_ty
+              nl nr
+          match o1 with
+          | none =>
+            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Eq op_ty
+              nl nr)
+          | some cancel => ok cancel
+        | some p1 =>
+          let (_, c_raw1) := p1
+          let i2 ← mask_val op_ty c_raw1
+          if i2 = 0#u64
+          then
+            let o1 ←
+              magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.Eq
+                op_ty nl nr
+            match o1 with
+            | none =>
+              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Eq
+                op_ty nl nr)
+            | some cancel => ok cancel
+          else
+            let o1 ←
+              magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.Eq
+                op_ty nl nr
+            match o1 with
+            | none =>
+              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Eq
+                op_ty nl nr)
+            | some cancel => ok cancel
+      | some reassoc => ok reassoc
+    | BinOpV2.Ne =>
+      let o ←
+        magnetite_v2_validator.ir_opt.try_reassoc_right_const nodes BinOpV2.Ne
+          op_ty nl c
+      match o with
+      | none =>
+        match nlc with
+        | none =>
+          let o1 ←
+            magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.Ne op_ty
+              nl nr
+          match o1 with
+          | none =>
+            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Ne op_ty
+              nl nr)
+          | some cancel => ok cancel
+        | some p1 =>
+          let (_, c_raw1) := p1
+          let i2 ← mask_val op_ty c_raw1
+          if i2 = 0#u64
+          then
+            let o1 ←
+              magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.Ne
+                op_ty nl nr
+            match o1 with
+            | none =>
+              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Ne
+                op_ty nl nr)
+            | some cancel => ok cancel
+          else
+            let o1 ←
+              magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.Ne
+                op_ty nl nr
+            match o1 with
+            | none =>
+              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Ne
+                op_ty nl nr)
+            | some cancel => ok cancel
+      | some reassoc => ok reassoc
+    | BinOpV2.LtU =>
+      let o ←
+        magnetite_v2_validator.ir_opt.try_reassoc_right_const nodes BinOpV2.LtU
+          op_ty nl c
+      match o with
+      | none =>
+        match nlc with
+        | none =>
+          let o1 ←
+            magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.LtU
+              op_ty nl nr
+          match o1 with
+          | none =>
+            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LtU op_ty
+              nl nr)
+          | some cancel => ok cancel
+        | some p1 =>
+          let (_, c_raw1) := p1
+          let i2 ← mask_val op_ty c_raw1
+          if i2 = 0#u64
+          then
+            let o1 ←
+              magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.LtU
+                op_ty nl nr
+            match o1 with
+            | none =>
+              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LtU
+                op_ty nl nr)
+            | some cancel => ok cancel
+          else
+            let o1 ←
+              magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.LtU
+                op_ty nl nr
+            match o1 with
+            | none =>
+              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LtU
+                op_ty nl nr)
+            | some cancel => ok cancel
+      | some reassoc => ok reassoc
+    | BinOpV2.LeU =>
+      let o ←
+        magnetite_v2_validator.ir_opt.try_reassoc_right_const nodes BinOpV2.LeU
+          op_ty nl c
+      match o with
+      | none =>
+        match nlc with
+        | none =>
+          let o1 ←
+            magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.LeU
+              op_ty nl nr
+          match o1 with
+          | none =>
+            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LeU op_ty
+              nl nr)
+          | some cancel => ok cancel
+        | some p1 =>
+          let (_, c_raw1) := p1
+          let i2 ← mask_val op_ty c_raw1
+          if i2 = 0#u64
+          then
+            let o1 ←
+              magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.LeU
+                op_ty nl nr
+            match o1 with
+            | none =>
+              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LeU
+                op_ty nl nr)
+            | some cancel => ok cancel
+          else
+            let o1 ←
+              magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.LeU
+                op_ty nl nr
+            match o1 with
+            | none =>
+              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LeU
+                op_ty nl nr)
+            | some cancel => ok cancel
+      | some reassoc => ok reassoc
+    | BinOpV2.GtU =>
+      let o ←
+        magnetite_v2_validator.ir_opt.try_reassoc_right_const nodes BinOpV2.GtU
+          op_ty nl c
+      match o with
+      | none =>
+        match nlc with
+        | none =>
+          let o1 ←
+            magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.GtU
+              op_ty nl nr
+          match o1 with
+          | none =>
+            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GtU op_ty
+              nl nr)
+          | some cancel => ok cancel
+        | some p1 =>
+          let (_, c_raw1) := p1
+          let i2 ← mask_val op_ty c_raw1
+          if i2 = 0#u64
+          then
+            let o1 ←
+              magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.GtU
+                op_ty nl nr
+            match o1 with
+            | none =>
+              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GtU
+                op_ty nl nr)
+            | some cancel => ok cancel
+          else
+            let o1 ←
+              magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.GtU
+                op_ty nl nr
+            match o1 with
+            | none =>
+              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GtU
+                op_ty nl nr)
+            | some cancel => ok cancel
+      | some reassoc => ok reassoc
+    | BinOpV2.GeU =>
+      let o ←
+        magnetite_v2_validator.ir_opt.try_reassoc_right_const nodes BinOpV2.GeU
+          op_ty nl c
+      match o with
+      | none =>
+        match nlc with
+        | none =>
+          let o1 ←
+            magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.GeU
+              op_ty nl nr
+          match o1 with
+          | none =>
+            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GeU op_ty
+              nl nr)
+          | some cancel => ok cancel
+        | some p1 =>
+          let (_, c_raw1) := p1
+          let i2 ← mask_val op_ty c_raw1
+          if i2 = 0#u64
+          then
+            let o1 ←
+              magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.GeU
+                op_ty nl nr
+            match o1 with
+            | none =>
+              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GeU
+                op_ty nl nr)
+            | some cancel => ok cancel
+          else
+            let o1 ←
+              magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.GeU
+                op_ty nl nr
+            match o1 with
+            | none =>
+              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GeU
+                op_ty nl nr)
+            | some cancel => ok cancel
+      | some reassoc => ok reassoc
+    | BinOpV2.LtS =>
+      let o ←
+        magnetite_v2_validator.ir_opt.try_reassoc_right_const nodes BinOpV2.LtS
+          op_ty nl c
+      match o with
+      | none =>
+        match nlc with
+        | none =>
+          let o1 ←
+            magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.LtS
+              op_ty nl nr
+          match o1 with
+          | none =>
+            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LtS op_ty
+              nl nr)
+          | some cancel => ok cancel
+        | some p1 =>
+          let (_, c_raw1) := p1
+          let i2 ← mask_val op_ty c_raw1
+          if i2 = 0#u64
+          then
+            let o1 ←
+              magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.LtS
+                op_ty nl nr
+            match o1 with
+            | none =>
+              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LtS
+                op_ty nl nr)
+            | some cancel => ok cancel
+          else
+            let o1 ←
+              magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.LtS
+                op_ty nl nr
+            match o1 with
+            | none =>
+              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LtS
+                op_ty nl nr)
+            | some cancel => ok cancel
+      | some reassoc => ok reassoc
+    | BinOpV2.LeS =>
+      let o ←
+        magnetite_v2_validator.ir_opt.try_reassoc_right_const nodes BinOpV2.LeS
+          op_ty nl c
+      match o with
+      | none =>
+        match nlc with
+        | none =>
+          let o1 ←
+            magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.LeS
+              op_ty nl nr
+          match o1 with
+          | none =>
+            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LeS op_ty
+              nl nr)
+          | some cancel => ok cancel
+        | some p1 =>
+          let (_, c_raw1) := p1
+          let i2 ← mask_val op_ty c_raw1
+          if i2 = 0#u64
+          then
+            let o1 ←
+              magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.LeS
+                op_ty nl nr
+            match o1 with
+            | none =>
+              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LeS
+                op_ty nl nr)
+            | some cancel => ok cancel
+          else
+            let o1 ←
+              magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.LeS
+                op_ty nl nr
+            match o1 with
+            | none =>
+              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LeS
+                op_ty nl nr)
+            | some cancel => ok cancel
+      | some reassoc => ok reassoc
+    | BinOpV2.GtS =>
+      let o ←
+        magnetite_v2_validator.ir_opt.try_reassoc_right_const nodes BinOpV2.GtS
+          op_ty nl c
+      match o with
+      | none =>
+        match nlc with
+        | none =>
+          let o1 ←
+            magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.GtS
+              op_ty nl nr
+          match o1 with
+          | none =>
+            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GtS op_ty
+              nl nr)
+          | some cancel => ok cancel
+        | some p1 =>
+          let (_, c_raw1) := p1
+          let i2 ← mask_val op_ty c_raw1
+          if i2 = 0#u64
+          then
+            let o1 ←
+              magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.GtS
+                op_ty nl nr
+            match o1 with
+            | none =>
+              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GtS
+                op_ty nl nr)
+            | some cancel => ok cancel
+          else
+            let o1 ←
+              magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.GtS
+                op_ty nl nr
+            match o1 with
+            | none =>
+              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GtS
+                op_ty nl nr)
+            | some cancel => ok cancel
+      | some reassoc => ok reassoc
+    | BinOpV2.GeS =>
+      let o ←
+        magnetite_v2_validator.ir_opt.try_reassoc_right_const nodes BinOpV2.GeS
+          op_ty nl c
+      match o with
+      | none =>
+        match nlc with
+        | none =>
+          let o1 ←
+            magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.GeS
+              op_ty nl nr
+          match o1 with
+          | none =>
+            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GeS op_ty
+              nl nr)
+          | some cancel => ok cancel
+        | some p1 =>
+          let (_, c_raw1) := p1
+          let i2 ← mask_val op_ty c_raw1
+          if i2 = 0#u64
+          then
+            let o1 ←
+              magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.GeS
+                op_ty nl nr
+            match o1 with
+            | none =>
+              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GeS
+                op_ty nl nr)
+            | some cancel => ok cancel
+          else
+            let o1 ←
+              magnetite_v2_validator.ir_opt.try_var_cancel nodes BinOpV2.GeS
+                op_ty nl nr
+            match o1 with
+            | none =>
+              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GeS
+                op_ty nl nr)
+            | some cancel => ok cancel
+      | some reassoc => ok reassoc
+
+/-- [magnetite_v2_validator::ir_opt::plan_sym_binary]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 736:0-781:1 -/
+def magnetite_v2_validator.ir_opt.plan_sym_binary
+  (nodes : Slice magnetite_v2_validator.ir_opt.SymNode) (raw_op : BinOpV2)
+  (op_ty : IntTy) (raw_lhs : Std.U32) (raw_rhs : Std.U32) :
+  Result magnetite_v2_validator.ir_opt.SymBinPlan
+  := do
+  let (op, lhs, rhs) ←
+    magnetite_v2_validator.ir_opt.canonicalize_cmp_op raw_op raw_lhs raw_rhs
+  let lc ← magnetite_v2_validator.ir_opt.get_sym_const nodes lhs
+  let rc ← magnetite_v2_validator.ir_opt.get_sym_const nodes rhs
   let res_ty ← BinOpV2.result_ty op op_ty
   match lc with
   | none =>
@@ -2286,81 +5132,18 @@ def magnetite_v2_validator.ir_opt.plan_sym_binary
     then
       match op with
       | BinOpV2.Add =>
-        let b ← magnetite_v2_validator.ir_opt.is_comm_binop BinOpV2.Add
-        let (nl, nr, nlc, nrc) ←
-          if b
-          then
-            let b1 := core.option.Option.is_some lc
-            if b1
-            then
-              let b2 := core.option.Option.is_none rc
-              if b2
-              then ok (rhs, lhs, rc, lc)
-              else ok (lhs, rhs, lc, rc)
-            else ok (lhs, rhs, lc, rc)
-          else ok (lhs, rhs, lc, rc)
-        match nrc with
-        | none =>
-          match nlc with
-          | none =>
-            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Add op_ty
-              nl nr)
-          | some p =>
-            let (_, c_raw) := p
-            let i4 ← mask_val op_ty c_raw
-            if i4 = 0#u64
-            then
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Add
-                op_ty nl nr)
-            else
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Add
-                op_ty nl nr)
-        | some p =>
-          let (_, c_raw) := p
-          let c ← mask_val op_ty c_raw
-          let all_ones ← IntTy.mask op_ty
-          let _ ← IntTy.shift_mask op_ty
-          if c = 0#u64
-          then ok (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nl)
-          else
-            let b1 ←
-              BinOpV2.Insts.CoreCmpPartialEqBinOpV2.eq BinOpV2.Add BinOpV2.Or
-            if b1
-            then
-              if c = all_ones
-              then
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty
-                  all_ones)
-              else
-                match nlc with
-                | none =>
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Add
-                    op_ty nl nr)
-                | some p1 =>
-                  let (_, c_raw1) := p1
-                  let i4 ← mask_val op_ty c_raw1
-                  if i4 = 0#u64
-                  then
-                    ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                      BinOpV2.Add op_ty nl nr)
-                  else
-                    ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                      BinOpV2.Add op_ty nl nr)
-            else
-              match nlc with
-              | none =>
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Add
-                  op_ty nl nr)
-              | some p1 =>
-                let (_, c_raw1) := p1
-                let i4 ← mask_val op_ty c_raw1
-                if i4 = 0#u64
-                then
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Add
-                    op_ty nl nr)
-                else
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Add
-                    op_ty nl nr)
+        let b := core.option.Option.is_some lc
+        let b1 := core.option.Option.is_some rc
+        let b2 ←
+          magnetite_v2_validator.ir_opt.should_swap_comm BinOpV2.Add b b1 lhs
+            rhs
+        if b2
+        then
+          magnetite_v2_validator.ir_opt.plan_sym_binary_after_comm nodes
+            BinOpV2.Add op_ty rhs lhs rc lc
+        else
+          magnetite_v2_validator.ir_opt.plan_sym_binary_after_comm nodes
+            BinOpV2.Add op_ty lhs rhs lc rc
       | BinOpV2.Sub =>
         ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty 0#u64)
       | BinOpV2.And =>
@@ -2370,161 +5153,44 @@ def magnetite_v2_validator.ir_opt.plan_sym_binary
       | BinOpV2.Xor =>
         ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty 0#u64)
       | BinOpV2.Shl =>
-        let b ← magnetite_v2_validator.ir_opt.is_comm_binop BinOpV2.Shl
-        let (nl, nr, nlc, nrc) ←
-          if b
-          then
-            let b1 := core.option.Option.is_some lc
-            if b1
-            then
-              let b2 := core.option.Option.is_none rc
-              if b2
-              then ok (rhs, lhs, rc, lc)
-              else ok (lhs, rhs, lc, rc)
-            else ok (lhs, rhs, lc, rc)
-          else ok (lhs, rhs, lc, rc)
-        match nrc with
-        | none =>
-          match nlc with
-          | none =>
-            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Shl op_ty
-              nl nr)
-          | some p =>
-            let (_, c_raw) := p
-            let i4 ← mask_val op_ty c_raw
-            if i4 = 0#u64
-            then
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty 0#u64)
-            else
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Shl
-                op_ty nl nr)
-        | some p =>
-          let (_, c_raw) := p
-          let c ← mask_val op_ty c_raw
-          let _ ← IntTy.mask op_ty
-          let i4 ← lift (UScalar.cast .U32 c)
-          let i5 ← IntTy.shift_mask op_ty
-          let sh ← lift (i4 &&& i5)
-          if sh = 0#u32
-          then ok (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nl)
-          else
-            match nlc with
-            | none =>
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Shl
-                op_ty nl nr)
-            | some p1 =>
-              let (_, c_raw1) := p1
-              let i6 ← mask_val op_ty c_raw1
-              if i6 = 0#u64
-              then
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty 0#u64)
-              else
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Shl
-                  op_ty nl nr)
+        let b := core.option.Option.is_some lc
+        let b1 := core.option.Option.is_some rc
+        let b2 ←
+          magnetite_v2_validator.ir_opt.should_swap_comm BinOpV2.Shl b b1 lhs
+            rhs
+        if b2
+        then
+          magnetite_v2_validator.ir_opt.plan_sym_binary_after_comm nodes
+            BinOpV2.Shl op_ty rhs lhs rc lc
+        else
+          magnetite_v2_validator.ir_opt.plan_sym_binary_after_comm nodes
+            BinOpV2.Shl op_ty lhs rhs lc rc
       | BinOpV2.ShrU =>
-        let b ← magnetite_v2_validator.ir_opt.is_comm_binop BinOpV2.ShrU
-        let (nl, nr, nlc, nrc) ←
-          if b
-          then
-            let b1 := core.option.Option.is_some lc
-            if b1
-            then
-              let b2 := core.option.Option.is_none rc
-              if b2
-              then ok (rhs, lhs, rc, lc)
-              else ok (lhs, rhs, lc, rc)
-            else ok (lhs, rhs, lc, rc)
-          else ok (lhs, rhs, lc, rc)
-        match nrc with
-        | none =>
-          match nlc with
-          | none =>
-            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.ShrU
-              op_ty nl nr)
-          | some p =>
-            let (_, c_raw) := p
-            let i4 ← mask_val op_ty c_raw
-            if i4 = 0#u64
-            then
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty 0#u64)
-            else
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.ShrU
-                op_ty nl nr)
-        | some p =>
-          let (_, c_raw) := p
-          let c ← mask_val op_ty c_raw
-          let _ ← IntTy.mask op_ty
-          let i4 ← lift (UScalar.cast .U32 c)
-          let i5 ← IntTy.shift_mask op_ty
-          let sh ← lift (i4 &&& i5)
-          if sh = 0#u32
-          then ok (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nl)
-          else
-            match nlc with
-            | none =>
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.ShrU
-                op_ty nl nr)
-            | some p1 =>
-              let (_, c_raw1) := p1
-              let i6 ← mask_val op_ty c_raw1
-              if i6 = 0#u64
-              then
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty 0#u64)
-              else
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.ShrU
-                  op_ty nl nr)
+        let b := core.option.Option.is_some lc
+        let b1 := core.option.Option.is_some rc
+        let b2 ←
+          magnetite_v2_validator.ir_opt.should_swap_comm BinOpV2.ShrU b b1 lhs
+            rhs
+        if b2
+        then
+          magnetite_v2_validator.ir_opt.plan_sym_binary_after_comm nodes
+            BinOpV2.ShrU op_ty rhs lhs rc lc
+        else
+          magnetite_v2_validator.ir_opt.plan_sym_binary_after_comm nodes
+            BinOpV2.ShrU op_ty lhs rhs lc rc
       | BinOpV2.ShrS =>
-        let b ← magnetite_v2_validator.ir_opt.is_comm_binop BinOpV2.ShrS
-        let (nl, nr, nlc, nrc) ←
-          if b
-          then
-            let b1 := core.option.Option.is_some lc
-            if b1
-            then
-              let b2 := core.option.Option.is_none rc
-              if b2
-              then ok (rhs, lhs, rc, lc)
-              else ok (lhs, rhs, lc, rc)
-            else ok (lhs, rhs, lc, rc)
-          else ok (lhs, rhs, lc, rc)
-        match nrc with
-        | none =>
-          match nlc with
-          | none =>
-            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.ShrS
-              op_ty nl nr)
-          | some p =>
-            let (_, c_raw) := p
-            let i4 ← mask_val op_ty c_raw
-            if i4 = 0#u64
-            then
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty 0#u64)
-            else
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.ShrS
-                op_ty nl nr)
-        | some p =>
-          let (_, c_raw) := p
-          let c ← mask_val op_ty c_raw
-          let _ ← IntTy.mask op_ty
-          let i4 ← lift (UScalar.cast .U32 c)
-          let i5 ← IntTy.shift_mask op_ty
-          let sh ← lift (i4 &&& i5)
-          if sh = 0#u32
-          then ok (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nl)
-          else
-            match nlc with
-            | none =>
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.ShrS
-                op_ty nl nr)
-            | some p1 =>
-              let (_, c_raw1) := p1
-              let i6 ← mask_val op_ty c_raw1
-              if i6 = 0#u64
-              then
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty 0#u64)
-              else
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.ShrS
-                  op_ty nl nr)
+        let b := core.option.Option.is_some lc
+        let b1 := core.option.Option.is_some rc
+        let b2 ←
+          magnetite_v2_validator.ir_opt.should_swap_comm BinOpV2.ShrS b b1 lhs
+            rhs
+        if b2
+        then
+          magnetite_v2_validator.ir_opt.plan_sym_binary_after_comm nodes
+            BinOpV2.ShrS op_ty rhs lhs rc lc
+        else
+          magnetite_v2_validator.ir_opt.plan_sym_binary_after_comm nodes
+            BinOpV2.ShrS op_ty lhs rhs lc rc
       | BinOpV2.Eq =>
         ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const IntTy.U32 1#u64)
       | BinOpV2.Ne =>
@@ -2546,481 +5212,16 @@ def magnetite_v2_validator.ir_opt.plan_sym_binary
       | BinOpV2.GeS =>
         ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const IntTy.U32 1#u64)
     else
-      let b ← magnetite_v2_validator.ir_opt.is_comm_binop op
-      let (nl, nr, nlc, nrc) ←
-        if b
-        then
-          let b1 := core.option.Option.is_some lc
-          if b1
-          then
-            let b2 := core.option.Option.is_none rc
-            if b2
-            then ok (rhs, lhs, rc, lc)
-            else ok (lhs, rhs, lc, rc)
-          else ok (lhs, rhs, lc, rc)
-        else ok (lhs, rhs, lc, rc)
-      match nrc with
-      | none =>
-        match nlc with
-        | none =>
-          ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node op op_ty nl nr)
-        | some p =>
-          let (_, c_raw) := p
-          let i4 ← mask_val op_ty c_raw
-          if i4 = 0#u64
-          then
-            match op with
-            | BinOpV2.Add =>
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Add
-                op_ty nl nr)
-            | BinOpV2.Sub =>
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Sub
-                op_ty nl nr)
-            | BinOpV2.And =>
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.And
-                op_ty nl nr)
-            | BinOpV2.Or =>
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Or
-                op_ty nl nr)
-            | BinOpV2.Xor =>
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Xor
-                op_ty nl nr)
-            | BinOpV2.Shl =>
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty 0#u64)
-            | BinOpV2.ShrU =>
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty 0#u64)
-            | BinOpV2.ShrS =>
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty 0#u64)
-            | BinOpV2.Eq =>
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Eq
-                op_ty nl nr)
-            | BinOpV2.Ne =>
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Ne
-                op_ty nl nr)
-            | BinOpV2.LtU =>
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LtU
-                op_ty nl nr)
-            | BinOpV2.LeU =>
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LeU
-                op_ty nl nr)
-            | BinOpV2.GtU =>
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GtU
-                op_ty nl nr)
-            | BinOpV2.GeU =>
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GeU
-                op_ty nl nr)
-            | BinOpV2.LtS =>
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LtS
-                op_ty nl nr)
-            | BinOpV2.LeS =>
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LeS
-                op_ty nl nr)
-            | BinOpV2.GtS =>
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GtS
-                op_ty nl nr)
-            | BinOpV2.GeS =>
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GeS
-                op_ty nl nr)
-          else
-            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node op op_ty nl nr)
-      | some p =>
-        let (_, c_raw) := p
-        let c ← mask_val op_ty c_raw
-        let all_ones ← IntTy.mask op_ty
-        let i4 ← lift (UScalar.cast .U32 c)
-        let i5 ← IntTy.shift_mask op_ty
-        let sh ← lift (i4 &&& i5)
-        match op with
-        | BinOpV2.Add =>
-          if c = 0#u64
-          then ok (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nl)
-          else
-            let b1 ←
-              BinOpV2.Insts.CoreCmpPartialEqBinOpV2.eq BinOpV2.Add BinOpV2.Or
-            if b1
-            then
-              if c = all_ones
-              then
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty
-                  all_ones)
-              else
-                match nlc with
-                | none =>
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Add
-                    op_ty nl nr)
-                | some p1 =>
-                  let (_, c_raw1) := p1
-                  let i6 ← mask_val op_ty c_raw1
-                  if i6 = 0#u64
-                  then
-                    ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                      BinOpV2.Add op_ty nl nr)
-                  else
-                    ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                      BinOpV2.Add op_ty nl nr)
-            else
-              match nlc with
-              | none =>
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Add
-                  op_ty nl nr)
-              | some p1 =>
-                let (_, c_raw1) := p1
-                let i6 ← mask_val op_ty c_raw1
-                if i6 = 0#u64
-                then
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Add
-                    op_ty nl nr)
-                else
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Add
-                    op_ty nl nr)
-        | BinOpV2.Sub =>
-          if c = 0#u64
-          then ok (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nl)
-          else
-            let b1 ←
-              BinOpV2.Insts.CoreCmpPartialEqBinOpV2.eq BinOpV2.Sub BinOpV2.Or
-            if b1
-            then
-              if c = all_ones
-              then
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty
-                  all_ones)
-              else
-                match nlc with
-                | none =>
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Sub
-                    op_ty nl nr)
-                | some p1 =>
-                  let (_, c_raw1) := p1
-                  let i6 ← mask_val op_ty c_raw1
-                  if i6 = 0#u64
-                  then
-                    ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                      BinOpV2.Sub op_ty nl nr)
-                  else
-                    ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                      BinOpV2.Sub op_ty nl nr)
-            else
-              match nlc with
-              | none =>
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Sub
-                  op_ty nl nr)
-              | some p1 =>
-                let (_, c_raw1) := p1
-                let i6 ← mask_val op_ty c_raw1
-                if i6 = 0#u64
-                then
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Sub
-                    op_ty nl nr)
-                else
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Sub
-                    op_ty nl nr)
-        | BinOpV2.And =>
-          if c = 0#u64
-          then ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty 0#u64)
-          else
-            if c = all_ones
-            then ok (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nl)
-            else
-              match nlc with
-              | none =>
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.And
-                  op_ty nl nr)
-              | some p1 =>
-                let (_, c_raw1) := p1
-                let i6 ← mask_val op_ty c_raw1
-                if i6 = 0#u64
-                then
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.And
-                    op_ty nl nr)
-                else
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.And
-                    op_ty nl nr)
-        | BinOpV2.Or =>
-          if c = 0#u64
-          then ok (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nl)
-          else
-            let b1 ←
-              BinOpV2.Insts.CoreCmpPartialEqBinOpV2.eq BinOpV2.Or BinOpV2.Or
-            if b1
-            then
-              if c = all_ones
-              then
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty
-                  all_ones)
-              else
-                match nlc with
-                | none =>
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Or
-                    op_ty nl nr)
-                | some p1 =>
-                  let (_, c_raw1) := p1
-                  let i6 ← mask_val op_ty c_raw1
-                  if i6 = 0#u64
-                  then
-                    ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                      BinOpV2.Or op_ty nl nr)
-                  else
-                    ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                      BinOpV2.Or op_ty nl nr)
-            else
-              match nlc with
-              | none =>
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Or
-                  op_ty nl nr)
-              | some p1 =>
-                let (_, c_raw1) := p1
-                let i6 ← mask_val op_ty c_raw1
-                if i6 = 0#u64
-                then
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Or
-                    op_ty nl nr)
-                else
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Or
-                    op_ty nl nr)
-        | BinOpV2.Xor =>
-          if c = 0#u64
-          then ok (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nl)
-          else
-            let b1 ←
-              BinOpV2.Insts.CoreCmpPartialEqBinOpV2.eq BinOpV2.Xor BinOpV2.Or
-            if b1
-            then
-              if c = all_ones
-              then
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty
-                  all_ones)
-              else
-                match nlc with
-                | none =>
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Xor
-                    op_ty nl nr)
-                | some p1 =>
-                  let (_, c_raw1) := p1
-                  let i6 ← mask_val op_ty c_raw1
-                  if i6 = 0#u64
-                  then
-                    ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                      BinOpV2.Xor op_ty nl nr)
-                  else
-                    ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                      BinOpV2.Xor op_ty nl nr)
-            else
-              match nlc with
-              | none =>
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Xor
-                  op_ty nl nr)
-              | some p1 =>
-                let (_, c_raw1) := p1
-                let i6 ← mask_val op_ty c_raw1
-                if i6 = 0#u64
-                then
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Xor
-                    op_ty nl nr)
-                else
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Xor
-                    op_ty nl nr)
-        | BinOpV2.Shl =>
-          if sh = 0#u32
-          then ok (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nl)
-          else
-            match nlc with
-            | none =>
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Shl
-                op_ty nl nr)
-            | some p1 =>
-              let (_, c_raw1) := p1
-              let i6 ← mask_val op_ty c_raw1
-              if i6 = 0#u64
-              then
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty 0#u64)
-              else
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Shl
-                  op_ty nl nr)
-        | BinOpV2.ShrU =>
-          if sh = 0#u32
-          then ok (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nl)
-          else
-            match nlc with
-            | none =>
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.ShrU
-                op_ty nl nr)
-            | some p1 =>
-              let (_, c_raw1) := p1
-              let i6 ← mask_val op_ty c_raw1
-              if i6 = 0#u64
-              then
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty 0#u64)
-              else
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.ShrU
-                  op_ty nl nr)
-        | BinOpV2.ShrS =>
-          if sh = 0#u32
-          then ok (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nl)
-          else
-            match nlc with
-            | none =>
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.ShrS
-                op_ty nl nr)
-            | some p1 =>
-              let (_, c_raw1) := p1
-              let i6 ← mask_val op_ty c_raw1
-              if i6 = 0#u64
-              then
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty 0#u64)
-              else
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.ShrS
-                  op_ty nl nr)
-        | BinOpV2.Eq =>
-          match nlc with
-          | none =>
-            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Eq op_ty
-              nl nr)
-          | some p1 =>
-            let (_, c_raw1) := p1
-            let i6 ← mask_val op_ty c_raw1
-            if i6 = 0#u64
-            then
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Eq
-                op_ty nl nr)
-            else
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Eq
-                op_ty nl nr)
-        | BinOpV2.Ne =>
-          match nlc with
-          | none =>
-            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Ne op_ty
-              nl nr)
-          | some p1 =>
-            let (_, c_raw1) := p1
-            let i6 ← mask_val op_ty c_raw1
-            if i6 = 0#u64
-            then
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Ne
-                op_ty nl nr)
-            else
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Ne
-                op_ty nl nr)
-        | BinOpV2.LtU =>
-          match nlc with
-          | none =>
-            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LtU op_ty
-              nl nr)
-          | some p1 =>
-            let (_, c_raw1) := p1
-            let i6 ← mask_val op_ty c_raw1
-            if i6 = 0#u64
-            then
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LtU
-                op_ty nl nr)
-            else
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LtU
-                op_ty nl nr)
-        | BinOpV2.LeU =>
-          match nlc with
-          | none =>
-            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LeU op_ty
-              nl nr)
-          | some p1 =>
-            let (_, c_raw1) := p1
-            let i6 ← mask_val op_ty c_raw1
-            if i6 = 0#u64
-            then
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LeU
-                op_ty nl nr)
-            else
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LeU
-                op_ty nl nr)
-        | BinOpV2.GtU =>
-          match nlc with
-          | none =>
-            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GtU op_ty
-              nl nr)
-          | some p1 =>
-            let (_, c_raw1) := p1
-            let i6 ← mask_val op_ty c_raw1
-            if i6 = 0#u64
-            then
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GtU
-                op_ty nl nr)
-            else
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GtU
-                op_ty nl nr)
-        | BinOpV2.GeU =>
-          match nlc with
-          | none =>
-            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GeU op_ty
-              nl nr)
-          | some p1 =>
-            let (_, c_raw1) := p1
-            let i6 ← mask_val op_ty c_raw1
-            if i6 = 0#u64
-            then
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GeU
-                op_ty nl nr)
-            else
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GeU
-                op_ty nl nr)
-        | BinOpV2.LtS =>
-          match nlc with
-          | none =>
-            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LtS op_ty
-              nl nr)
-          | some p1 =>
-            let (_, c_raw1) := p1
-            let i6 ← mask_val op_ty c_raw1
-            if i6 = 0#u64
-            then
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LtS
-                op_ty nl nr)
-            else
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LtS
-                op_ty nl nr)
-        | BinOpV2.LeS =>
-          match nlc with
-          | none =>
-            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LeS op_ty
-              nl nr)
-          | some p1 =>
-            let (_, c_raw1) := p1
-            let i6 ← mask_val op_ty c_raw1
-            if i6 = 0#u64
-            then
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LeS
-                op_ty nl nr)
-            else
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LeS
-                op_ty nl nr)
-        | BinOpV2.GtS =>
-          match nlc with
-          | none =>
-            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GtS op_ty
-              nl nr)
-          | some p1 =>
-            let (_, c_raw1) := p1
-            let i6 ← mask_val op_ty c_raw1
-            if i6 = 0#u64
-            then
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GtS
-                op_ty nl nr)
-            else
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GtS
-                op_ty nl nr)
-        | BinOpV2.GeS =>
-          match nlc with
-          | none =>
-            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GeS op_ty
-              nl nr)
-          | some p1 =>
-            let (_, c_raw1) := p1
-            let i6 ← mask_val op_ty c_raw1
-            if i6 = 0#u64
-            then
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GeS
-                op_ty nl nr)
-            else
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GeS
-                op_ty nl nr)
+      let b := core.option.Option.is_some lc
+      let b1 := core.option.Option.is_some rc
+      let b2 ← magnetite_v2_validator.ir_opt.should_swap_comm op b b1 lhs rhs
+      if b2
+      then
+        magnetite_v2_validator.ir_opt.plan_sym_binary_after_comm nodes op op_ty
+          rhs lhs rc lc
+      else
+        magnetite_v2_validator.ir_opt.plan_sym_binary_after_comm nodes op op_ty
+          lhs rhs lc rc
   | some p =>
     match rc with
     | none =>
@@ -3028,81 +5229,18 @@ def magnetite_v2_validator.ir_opt.plan_sym_binary
       then
         match op with
         | BinOpV2.Add =>
-          let b ← magnetite_v2_validator.ir_opt.is_comm_binop BinOpV2.Add
-          let (nl, nr, nlc, nrc) ←
-            if b
-            then
-              let b1 := core.option.Option.is_some lc
-              if b1
-              then
-                let b2 := core.option.Option.is_none rc
-                if b2
-                then ok (rhs, lhs, rc, lc)
-                else ok (lhs, rhs, lc, rc)
-              else ok (lhs, rhs, lc, rc)
-            else ok (lhs, rhs, lc, rc)
-          match nrc with
-          | none =>
-            match nlc with
-            | none =>
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Add
-                op_ty nl nr)
-            | some p1 =>
-              let (_, c_raw) := p1
-              let i4 ← mask_val op_ty c_raw
-              if i4 = 0#u64
-              then
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Add
-                  op_ty nl nr)
-              else
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Add
-                  op_ty nl nr)
-          | some p1 =>
-            let (_, c_raw) := p1
-            let c ← mask_val op_ty c_raw
-            let all_ones ← IntTy.mask op_ty
-            let _ ← IntTy.shift_mask op_ty
-            if c = 0#u64
-            then ok (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nl)
-            else
-              let b1 ←
-                BinOpV2.Insts.CoreCmpPartialEqBinOpV2.eq BinOpV2.Add BinOpV2.Or
-              if b1
-              then
-                if c = all_ones
-                then
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty
-                    all_ones)
-                else
-                  match nlc with
-                  | none =>
-                    ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                      BinOpV2.Add op_ty nl nr)
-                  | some p2 =>
-                    let (_, c_raw1) := p2
-                    let i4 ← mask_val op_ty c_raw1
-                    if i4 = 0#u64
-                    then
-                      ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                        BinOpV2.Add op_ty nl nr)
-                    else
-                      ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                        BinOpV2.Add op_ty nl nr)
-              else
-                match nlc with
-                | none =>
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Add
-                    op_ty nl nr)
-                | some p2 =>
-                  let (_, c_raw1) := p2
-                  let i4 ← mask_val op_ty c_raw1
-                  if i4 = 0#u64
-                  then
-                    ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                      BinOpV2.Add op_ty nl nr)
-                  else
-                    ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                      BinOpV2.Add op_ty nl nr)
+          let b := core.option.Option.is_some lc
+          let b1 := core.option.Option.is_some rc
+          let b2 ←
+            magnetite_v2_validator.ir_opt.should_swap_comm BinOpV2.Add b b1 lhs
+              rhs
+          if b2
+          then
+            magnetite_v2_validator.ir_opt.plan_sym_binary_after_comm nodes
+              BinOpV2.Add op_ty rhs lhs rc lc
+          else
+            magnetite_v2_validator.ir_opt.plan_sym_binary_after_comm nodes
+              BinOpV2.Add op_ty lhs rhs lc rc
         | BinOpV2.Sub =>
           ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty 0#u64)
         | BinOpV2.And =>
@@ -3112,164 +5250,44 @@ def magnetite_v2_validator.ir_opt.plan_sym_binary
         | BinOpV2.Xor =>
           ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty 0#u64)
         | BinOpV2.Shl =>
-          let b ← magnetite_v2_validator.ir_opt.is_comm_binop BinOpV2.Shl
-          let (nl, nr, nlc, nrc) ←
-            if b
-            then
-              let b1 := core.option.Option.is_some lc
-              if b1
-              then
-                let b2 := core.option.Option.is_none rc
-                if b2
-                then ok (rhs, lhs, rc, lc)
-                else ok (lhs, rhs, lc, rc)
-              else ok (lhs, rhs, lc, rc)
-            else ok (lhs, rhs, lc, rc)
-          match nrc with
-          | none =>
-            match nlc with
-            | none =>
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Shl
-                op_ty nl nr)
-            | some p1 =>
-              let (_, c_raw) := p1
-              let i4 ← mask_val op_ty c_raw
-              if i4 = 0#u64
-              then
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty 0#u64)
-              else
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Shl
-                  op_ty nl nr)
-          | some p1 =>
-            let (_, c_raw) := p1
-            let c ← mask_val op_ty c_raw
-            let _ ← IntTy.mask op_ty
-            let i4 ← lift (UScalar.cast .U32 c)
-            let i5 ← IntTy.shift_mask op_ty
-            let sh ← lift (i4 &&& i5)
-            if sh = 0#u32
-            then ok (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nl)
-            else
-              match nlc with
-              | none =>
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Shl
-                  op_ty nl nr)
-              | some p2 =>
-                let (_, c_raw1) := p2
-                let i6 ← mask_val op_ty c_raw1
-                if i6 = 0#u64
-                then
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty
-                    0#u64)
-                else
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Shl
-                    op_ty nl nr)
+          let b := core.option.Option.is_some lc
+          let b1 := core.option.Option.is_some rc
+          let b2 ←
+            magnetite_v2_validator.ir_opt.should_swap_comm BinOpV2.Shl b b1 lhs
+              rhs
+          if b2
+          then
+            magnetite_v2_validator.ir_opt.plan_sym_binary_after_comm nodes
+              BinOpV2.Shl op_ty rhs lhs rc lc
+          else
+            magnetite_v2_validator.ir_opt.plan_sym_binary_after_comm nodes
+              BinOpV2.Shl op_ty lhs rhs lc rc
         | BinOpV2.ShrU =>
-          let b ← magnetite_v2_validator.ir_opt.is_comm_binop BinOpV2.ShrU
-          let (nl, nr, nlc, nrc) ←
-            if b
-            then
-              let b1 := core.option.Option.is_some lc
-              if b1
-              then
-                let b2 := core.option.Option.is_none rc
-                if b2
-                then ok (rhs, lhs, rc, lc)
-                else ok (lhs, rhs, lc, rc)
-              else ok (lhs, rhs, lc, rc)
-            else ok (lhs, rhs, lc, rc)
-          match nrc with
-          | none =>
-            match nlc with
-            | none =>
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.ShrU
-                op_ty nl nr)
-            | some p1 =>
-              let (_, c_raw) := p1
-              let i4 ← mask_val op_ty c_raw
-              if i4 = 0#u64
-              then
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty 0#u64)
-              else
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.ShrU
-                  op_ty nl nr)
-          | some p1 =>
-            let (_, c_raw) := p1
-            let c ← mask_val op_ty c_raw
-            let _ ← IntTy.mask op_ty
-            let i4 ← lift (UScalar.cast .U32 c)
-            let i5 ← IntTy.shift_mask op_ty
-            let sh ← lift (i4 &&& i5)
-            if sh = 0#u32
-            then ok (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nl)
-            else
-              match nlc with
-              | none =>
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.ShrU
-                  op_ty nl nr)
-              | some p2 =>
-                let (_, c_raw1) := p2
-                let i6 ← mask_val op_ty c_raw1
-                if i6 = 0#u64
-                then
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty
-                    0#u64)
-                else
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                    BinOpV2.ShrU op_ty nl nr)
+          let b := core.option.Option.is_some lc
+          let b1 := core.option.Option.is_some rc
+          let b2 ←
+            magnetite_v2_validator.ir_opt.should_swap_comm BinOpV2.ShrU b b1
+              lhs rhs
+          if b2
+          then
+            magnetite_v2_validator.ir_opt.plan_sym_binary_after_comm nodes
+              BinOpV2.ShrU op_ty rhs lhs rc lc
+          else
+            magnetite_v2_validator.ir_opt.plan_sym_binary_after_comm nodes
+              BinOpV2.ShrU op_ty lhs rhs lc rc
         | BinOpV2.ShrS =>
-          let b ← magnetite_v2_validator.ir_opt.is_comm_binop BinOpV2.ShrS
-          let (nl, nr, nlc, nrc) ←
-            if b
-            then
-              let b1 := core.option.Option.is_some lc
-              if b1
-              then
-                let b2 := core.option.Option.is_none rc
-                if b2
-                then ok (rhs, lhs, rc, lc)
-                else ok (lhs, rhs, lc, rc)
-              else ok (lhs, rhs, lc, rc)
-            else ok (lhs, rhs, lc, rc)
-          match nrc with
-          | none =>
-            match nlc with
-            | none =>
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.ShrS
-                op_ty nl nr)
-            | some p1 =>
-              let (_, c_raw) := p1
-              let i4 ← mask_val op_ty c_raw
-              if i4 = 0#u64
-              then
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty 0#u64)
-              else
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.ShrS
-                  op_ty nl nr)
-          | some p1 =>
-            let (_, c_raw) := p1
-            let c ← mask_val op_ty c_raw
-            let _ ← IntTy.mask op_ty
-            let i4 ← lift (UScalar.cast .U32 c)
-            let i5 ← IntTy.shift_mask op_ty
-            let sh ← lift (i4 &&& i5)
-            if sh = 0#u32
-            then ok (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nl)
-            else
-              match nlc with
-              | none =>
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.ShrS
-                  op_ty nl nr)
-              | some p2 =>
-                let (_, c_raw1) := p2
-                let i6 ← mask_val op_ty c_raw1
-                if i6 = 0#u64
-                then
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty
-                    0#u64)
-                else
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                    BinOpV2.ShrS op_ty nl nr)
+          let b := core.option.Option.is_some lc
+          let b1 := core.option.Option.is_some rc
+          let b2 ←
+            magnetite_v2_validator.ir_opt.should_swap_comm BinOpV2.ShrS b b1
+              lhs rhs
+          if b2
+          then
+            magnetite_v2_validator.ir_opt.plan_sym_binary_after_comm nodes
+              BinOpV2.ShrS op_ty rhs lhs rc lc
+          else
+            magnetite_v2_validator.ir_opt.plan_sym_binary_after_comm nodes
+              BinOpV2.ShrS op_ty lhs rhs lc rc
         | BinOpV2.Eq =>
           ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const IntTy.U32 1#u64)
         | BinOpV2.Ne =>
@@ -3291,494 +5309,26 @@ def magnetite_v2_validator.ir_opt.plan_sym_binary
         | BinOpV2.GeS =>
           ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const IntTy.U32 1#u64)
       else
-        let b ← magnetite_v2_validator.ir_opt.is_comm_binop op
-        let (nl, nr, nlc, nrc) ←
-          if b
-          then
-            let b1 := core.option.Option.is_some lc
-            if b1
-            then
-              let b2 := core.option.Option.is_none rc
-              if b2
-              then ok (rhs, lhs, rc, lc)
-              else ok (lhs, rhs, lc, rc)
-            else ok (lhs, rhs, lc, rc)
-          else ok (lhs, rhs, lc, rc)
-        match nrc with
-        | none =>
-          match nlc with
-          | none =>
-            ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node op op_ty nl nr)
-          | some p1 =>
-            let (_, c_raw) := p1
-            let i4 ← mask_val op_ty c_raw
-            if i4 = 0#u64
-            then
-              match op with
-              | BinOpV2.Add =>
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Add
-                  op_ty nl nr)
-              | BinOpV2.Sub =>
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Sub
-                  op_ty nl nr)
-              | BinOpV2.And =>
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.And
-                  op_ty nl nr)
-              | BinOpV2.Or =>
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Or
-                  op_ty nl nr)
-              | BinOpV2.Xor =>
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Xor
-                  op_ty nl nr)
-              | BinOpV2.Shl =>
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty 0#u64)
-              | BinOpV2.ShrU =>
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty 0#u64)
-              | BinOpV2.ShrS =>
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty 0#u64)
-              | BinOpV2.Eq =>
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Eq
-                  op_ty nl nr)
-              | BinOpV2.Ne =>
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Ne
-                  op_ty nl nr)
-              | BinOpV2.LtU =>
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LtU
-                  op_ty nl nr)
-              | BinOpV2.LeU =>
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LeU
-                  op_ty nl nr)
-              | BinOpV2.GtU =>
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GtU
-                  op_ty nl nr)
-              | BinOpV2.GeU =>
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GeU
-                  op_ty nl nr)
-              | BinOpV2.LtS =>
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LtS
-                  op_ty nl nr)
-              | BinOpV2.LeS =>
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LeS
-                  op_ty nl nr)
-              | BinOpV2.GtS =>
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GtS
-                  op_ty nl nr)
-              | BinOpV2.GeS =>
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GeS
-                  op_ty nl nr)
-            else
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node op op_ty nl nr)
-        | some p1 =>
-          let (_, c_raw) := p1
-          let c ← mask_val op_ty c_raw
-          let all_ones ← IntTy.mask op_ty
-          let i4 ← lift (UScalar.cast .U32 c)
-          let i5 ← IntTy.shift_mask op_ty
-          let sh ← lift (i4 &&& i5)
-          match op with
-          | BinOpV2.Add =>
-            if c = 0#u64
-            then ok (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nl)
-            else
-              let b1 ←
-                BinOpV2.Insts.CoreCmpPartialEqBinOpV2.eq BinOpV2.Add BinOpV2.Or
-              if b1
-              then
-                if c = all_ones
-                then
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty
-                    all_ones)
-                else
-                  match nlc with
-                  | none =>
-                    ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                      BinOpV2.Add op_ty nl nr)
-                  | some p2 =>
-                    let (_, c_raw1) := p2
-                    let i6 ← mask_val op_ty c_raw1
-                    if i6 = 0#u64
-                    then
-                      ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                        BinOpV2.Add op_ty nl nr)
-                    else
-                      ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                        BinOpV2.Add op_ty nl nr)
-              else
-                match nlc with
-                | none =>
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Add
-                    op_ty nl nr)
-                | some p2 =>
-                  let (_, c_raw1) := p2
-                  let i6 ← mask_val op_ty c_raw1
-                  if i6 = 0#u64
-                  then
-                    ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                      BinOpV2.Add op_ty nl nr)
-                  else
-                    ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                      BinOpV2.Add op_ty nl nr)
-          | BinOpV2.Sub =>
-            if c = 0#u64
-            then ok (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nl)
-            else
-              let b1 ←
-                BinOpV2.Insts.CoreCmpPartialEqBinOpV2.eq BinOpV2.Sub BinOpV2.Or
-              if b1
-              then
-                if c = all_ones
-                then
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty
-                    all_ones)
-                else
-                  match nlc with
-                  | none =>
-                    ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                      BinOpV2.Sub op_ty nl nr)
-                  | some p2 =>
-                    let (_, c_raw1) := p2
-                    let i6 ← mask_val op_ty c_raw1
-                    if i6 = 0#u64
-                    then
-                      ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                        BinOpV2.Sub op_ty nl nr)
-                    else
-                      ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                        BinOpV2.Sub op_ty nl nr)
-              else
-                match nlc with
-                | none =>
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Sub
-                    op_ty nl nr)
-                | some p2 =>
-                  let (_, c_raw1) := p2
-                  let i6 ← mask_val op_ty c_raw1
-                  if i6 = 0#u64
-                  then
-                    ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                      BinOpV2.Sub op_ty nl nr)
-                  else
-                    ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                      BinOpV2.Sub op_ty nl nr)
-          | BinOpV2.And =>
-            if c = 0#u64
-            then
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty 0#u64)
-            else
-              if c = all_ones
-              then ok (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nl)
-              else
-                match nlc with
-                | none =>
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.And
-                    op_ty nl nr)
-                | some p2 =>
-                  let (_, c_raw1) := p2
-                  let i6 ← mask_val op_ty c_raw1
-                  if i6 = 0#u64
-                  then
-                    ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                      BinOpV2.And op_ty nl nr)
-                  else
-                    ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                      BinOpV2.And op_ty nl nr)
-          | BinOpV2.Or =>
-            if c = 0#u64
-            then ok (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nl)
-            else
-              let b1 ←
-                BinOpV2.Insts.CoreCmpPartialEqBinOpV2.eq BinOpV2.Or BinOpV2.Or
-              if b1
-              then
-                if c = all_ones
-                then
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty
-                    all_ones)
-                else
-                  match nlc with
-                  | none =>
-                    ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                      BinOpV2.Or op_ty nl nr)
-                  | some p2 =>
-                    let (_, c_raw1) := p2
-                    let i6 ← mask_val op_ty c_raw1
-                    if i6 = 0#u64
-                    then
-                      ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                        BinOpV2.Or op_ty nl nr)
-                    else
-                      ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                        BinOpV2.Or op_ty nl nr)
-              else
-                match nlc with
-                | none =>
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Or
-                    op_ty nl nr)
-                | some p2 =>
-                  let (_, c_raw1) := p2
-                  let i6 ← mask_val op_ty c_raw1
-                  if i6 = 0#u64
-                  then
-                    ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                      BinOpV2.Or op_ty nl nr)
-                  else
-                    ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                      BinOpV2.Or op_ty nl nr)
-          | BinOpV2.Xor =>
-            if c = 0#u64
-            then ok (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nl)
-            else
-              let b1 ←
-                BinOpV2.Insts.CoreCmpPartialEqBinOpV2.eq BinOpV2.Xor BinOpV2.Or
-              if b1
-              then
-                if c = all_ones
-                then
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty
-                    all_ones)
-                else
-                  match nlc with
-                  | none =>
-                    ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                      BinOpV2.Xor op_ty nl nr)
-                  | some p2 =>
-                    let (_, c_raw1) := p2
-                    let i6 ← mask_val op_ty c_raw1
-                    if i6 = 0#u64
-                    then
-                      ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                        BinOpV2.Xor op_ty nl nr)
-                    else
-                      ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                        BinOpV2.Xor op_ty nl nr)
-              else
-                match nlc with
-                | none =>
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Xor
-                    op_ty nl nr)
-                | some p2 =>
-                  let (_, c_raw1) := p2
-                  let i6 ← mask_val op_ty c_raw1
-                  if i6 = 0#u64
-                  then
-                    ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                      BinOpV2.Xor op_ty nl nr)
-                  else
-                    ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                      BinOpV2.Xor op_ty nl nr)
-          | BinOpV2.Shl =>
-            if sh = 0#u32
-            then ok (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nl)
-            else
-              match nlc with
-              | none =>
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Shl
-                  op_ty nl nr)
-              | some p2 =>
-                let (_, c_raw1) := p2
-                let i6 ← mask_val op_ty c_raw1
-                if i6 = 0#u64
-                then
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty
-                    0#u64)
-                else
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Shl
-                    op_ty nl nr)
-          | BinOpV2.ShrU =>
-            if sh = 0#u32
-            then ok (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nl)
-            else
-              match nlc with
-              | none =>
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.ShrU
-                  op_ty nl nr)
-              | some p2 =>
-                let (_, c_raw1) := p2
-                let i6 ← mask_val op_ty c_raw1
-                if i6 = 0#u64
-                then
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty
-                    0#u64)
-                else
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                    BinOpV2.ShrU op_ty nl nr)
-          | BinOpV2.ShrS =>
-            if sh = 0#u32
-            then ok (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nl)
-            else
-              match nlc with
-              | none =>
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.ShrS
-                  op_ty nl nr)
-              | some p2 =>
-                let (_, c_raw1) := p2
-                let i6 ← mask_val op_ty c_raw1
-                if i6 = 0#u64
-                then
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const op_ty
-                    0#u64)
-                else
-                  ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node
-                    BinOpV2.ShrS op_ty nl nr)
-          | BinOpV2.Eq =>
-            match nlc with
-            | none =>
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Eq
-                op_ty nl nr)
-            | some p2 =>
-              let (_, c_raw1) := p2
-              let i6 ← mask_val op_ty c_raw1
-              if i6 = 0#u64
-              then
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Eq
-                  op_ty nl nr)
-              else
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Eq
-                  op_ty nl nr)
-          | BinOpV2.Ne =>
-            match nlc with
-            | none =>
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Ne
-                op_ty nl nr)
-            | some p2 =>
-              let (_, c_raw1) := p2
-              let i6 ← mask_val op_ty c_raw1
-              if i6 = 0#u64
-              then
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Ne
-                  op_ty nl nr)
-              else
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.Ne
-                  op_ty nl nr)
-          | BinOpV2.LtU =>
-            match nlc with
-            | none =>
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LtU
-                op_ty nl nr)
-            | some p2 =>
-              let (_, c_raw1) := p2
-              let i6 ← mask_val op_ty c_raw1
-              if i6 = 0#u64
-              then
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LtU
-                  op_ty nl nr)
-              else
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LtU
-                  op_ty nl nr)
-          | BinOpV2.LeU =>
-            match nlc with
-            | none =>
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LeU
-                op_ty nl nr)
-            | some p2 =>
-              let (_, c_raw1) := p2
-              let i6 ← mask_val op_ty c_raw1
-              if i6 = 0#u64
-              then
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LeU
-                  op_ty nl nr)
-              else
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LeU
-                  op_ty nl nr)
-          | BinOpV2.GtU =>
-            match nlc with
-            | none =>
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GtU
-                op_ty nl nr)
-            | some p2 =>
-              let (_, c_raw1) := p2
-              let i6 ← mask_val op_ty c_raw1
-              if i6 = 0#u64
-              then
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GtU
-                  op_ty nl nr)
-              else
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GtU
-                  op_ty nl nr)
-          | BinOpV2.GeU =>
-            match nlc with
-            | none =>
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GeU
-                op_ty nl nr)
-            | some p2 =>
-              let (_, c_raw1) := p2
-              let i6 ← mask_val op_ty c_raw1
-              if i6 = 0#u64
-              then
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GeU
-                  op_ty nl nr)
-              else
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GeU
-                  op_ty nl nr)
-          | BinOpV2.LtS =>
-            match nlc with
-            | none =>
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LtS
-                op_ty nl nr)
-            | some p2 =>
-              let (_, c_raw1) := p2
-              let i6 ← mask_val op_ty c_raw1
-              if i6 = 0#u64
-              then
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LtS
-                  op_ty nl nr)
-              else
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LtS
-                  op_ty nl nr)
-          | BinOpV2.LeS =>
-            match nlc with
-            | none =>
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LeS
-                op_ty nl nr)
-            | some p2 =>
-              let (_, c_raw1) := p2
-              let i6 ← mask_val op_ty c_raw1
-              if i6 = 0#u64
-              then
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LeS
-                  op_ty nl nr)
-              else
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.LeS
-                  op_ty nl nr)
-          | BinOpV2.GtS =>
-            match nlc with
-            | none =>
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GtS
-                op_ty nl nr)
-            | some p2 =>
-              let (_, c_raw1) := p2
-              let i6 ← mask_val op_ty c_raw1
-              if i6 = 0#u64
-              then
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GtS
-                  op_ty nl nr)
-              else
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GtS
-                  op_ty nl nr)
-          | BinOpV2.GeS =>
-            match nlc with
-            | none =>
-              ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GeS
-                op_ty nl nr)
-            | some p2 =>
-              let (_, c_raw1) := p2
-              let i6 ← mask_val op_ty c_raw1
-              if i6 = 0#u64
-              then
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GeS
-                  op_ty nl nr)
-              else
-                ok (magnetite_v2_validator.ir_opt.SymBinPlan.Node BinOpV2.GeS
-                  op_ty nl nr)
+        let b := core.option.Option.is_some lc
+        let b1 := core.option.Option.is_some rc
+        let b2 ←
+          magnetite_v2_validator.ir_opt.should_swap_comm op b b1 lhs rhs
+        if b2
+        then
+          magnetite_v2_validator.ir_opt.plan_sym_binary_after_comm nodes op
+            op_ty rhs lhs rc lc
+        else
+          magnetite_v2_validator.ir_opt.plan_sym_binary_after_comm nodes op
+            op_ty lhs rhs lc rc
     | some p1 =>
       let (_, a) := p
       let (_, b) := p1
       let folded ← eval_binop_v2 op op_ty a b
-      let i4 ← mask_val res_ty folded
-      ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const res_ty i4)
+      let i ← mask_val res_ty folded
+      ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const res_ty i)
 
 /-- [magnetite_v2_validator::ir_opt::mk_sym_binary]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 343:0-368:1
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 786:0-828:1
     Visibility: public -/
 def magnetite_v2_validator.ir_opt.mk_sym_binary
   (arena : magnetite_v2_validator.ir_opt.SymArena) (op : BinOpV2)
@@ -3792,19 +5342,37 @@ def magnetite_v2_validator.ir_opt.mk_sym_binary
   | magnetite_v2_validator.ir_opt.SymBinPlan.Const ty val =>
     magnetite_v2_validator.ir_opt.arena_intern arena
       (magnetite_v2_validator.ir_opt.SymNode.Const ty val)
+  | magnetite_v2_validator.ir_opt.SymBinPlan.ReassocConst op1 op_ty1 base c =>
+    let (cid, arena1) ←
+      magnetite_v2_validator.ir_opt.arena_intern arena
+        (magnetite_v2_validator.ir_opt.SymNode.Const op_ty1 c)
+    magnetite_v2_validator.ir_opt.arena_intern arena1
+      (magnetite_v2_validator.ir_opt.SymNode.Binary op1 op_ty1 base cid)
   | magnetite_v2_validator.ir_opt.SymBinPlan.Node op1 op_ty1 lhs1 rhs1 =>
     magnetite_v2_validator.ir_opt.arena_intern arena
       (magnetite_v2_validator.ir_opt.SymNode.Binary op1 op_ty1 lhs1 rhs1)
 
-/-- [magnetite_v2_validator::ir_opt::mk_sym_cast]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 371:0-419:1
-    Visibility: public -/
-def magnetite_v2_validator.ir_opt.mk_sym_cast
-  (arena : magnetite_v2_validator.ir_opt.SymArena) (op : CastOp)
+/-- [magnetite_v2_validator::ir_opt::SymCastPlan]
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 830:0-834:1 -/
+@[discriminant isize]
+inductive magnetite_v2_validator.ir_opt.SymCastPlan where
+| Existing : Std.U32 → magnetite_v2_validator.ir_opt.SymCastPlan
+| Const : IntTy → Std.U64 → magnetite_v2_validator.ir_opt.SymCastPlan
+| Node :
+  CastOp →
+  IntTy →
+  IntTy →
+  Std.U32 →
+  magnetite_v2_validator.ir_opt.SymCastPlan
+
+/-- [magnetite_v2_validator::ir_opt::plan_sym_cast]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 836:0-929:1 -/
+def magnetite_v2_validator.ir_opt.plan_sym_cast
+  (nodes : Slice magnetite_v2_validator.ir_opt.SymNode) (op : CastOp)
   (src_ty : IntTy) (dst_ty : IntTy) (src : Std.U32) :
-  Result (Std.U32 × magnetite_v2_validator.ir_opt.SymArena)
+  Result magnetite_v2_validator.ir_opt.SymCastPlan
   := do
-  let o ← magnetite_v2_validator.ir_opt.arena_get_const arena src
+  let o ← magnetite_v2_validator.ir_opt.get_sym_const nodes src
   match o with
   | none =>
     let b ← CastOp.Insts.CoreCmpPartialEqCastOp.eq op CastOp.Bitcast
@@ -3812,142 +5380,325 @@ def magnetite_v2_validator.ir_opt.mk_sym_cast
     then
       let b1 ← IntTy.Insts.CoreCmpPartialEqIntTy.eq src_ty dst_ty
       if b1
-      then ok (src, arena)
+      then ok (magnetite_v2_validator.ir_opt.SymCastPlan.Existing src)
       else
-        let b2 ← CastOp.Insts.CoreCmpPartialEqCastOp.eq op CastOp.Trunc
-        if b2
-        then
-          let si ← lift (UScalar.cast .Usize src)
-          let i := alloc.vec.Vec.len arena.nodes
-          if si < i
-          then
-            let sn ←
-              alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-                magnetite_v2_validator.ir_opt.SymNode) arena.nodes si
-            match sn with
-            | magnetite_v2_validator.ir_opt.SymNode.Const _ _ =>
-              magnetite_v2_validator.ir_opt.arena_intern arena
-                (magnetite_v2_validator.ir_opt.SymNode.Cast op src_ty dst_ty
-                src)
-            | magnetite_v2_validator.ir_opt.SymNode.Param _ _ =>
-              magnetite_v2_validator.ir_opt.arena_intern arena
-                (magnetite_v2_validator.ir_opt.SymNode.Cast op src_ty dst_ty
-                src)
-            | magnetite_v2_validator.ir_opt.SymNode.EffectVal _ _ =>
-              magnetite_v2_validator.ir_opt.arena_intern arena
-                (magnetite_v2_validator.ir_opt.SymNode.Cast op src_ty dst_ty
-                src)
-            | magnetite_v2_validator.ir_opt.SymNode.Binary _ _ _ _ =>
-              magnetite_v2_validator.ir_opt.arena_intern arena
-                (magnetite_v2_validator.ir_opt.SymNode.Cast op src_ty dst_ty
-                src)
-            | magnetite_v2_validator.ir_opt.SymNode.Cast inner_op inner_src_ty
-              _ inner_src =>
-              let b3 ←
-                CastOp.Insts.CoreCmpPartialEqCastOp.eq inner_op CastOp.ZExt
-              if b3
-              then
-                let b4 ←
-                  IntTy.Insts.CoreCmpPartialEqIntTy.eq inner_src_ty dst_ty
-                if b4
-                then ok (inner_src, arena)
-                else
-                  magnetite_v2_validator.ir_opt.arena_intern arena
-                    (magnetite_v2_validator.ir_opt.SymNode.Cast op src_ty
-                    dst_ty src)
-              else
-                let b4 ←
-                  CastOp.Insts.CoreCmpPartialEqCastOp.eq inner_op CastOp.SExt
-                if b4
-                then
-                  let b5 ←
-                    IntTy.Insts.CoreCmpPartialEqIntTy.eq inner_src_ty dst_ty
-                  if b5
-                  then ok (inner_src, arena)
-                  else
-                    magnetite_v2_validator.ir_opt.arena_intern arena
-                      (magnetite_v2_validator.ir_opt.SymNode.Cast op src_ty
-                      dst_ty src)
-                else
-                  magnetite_v2_validator.ir_opt.arena_intern arena
-                    (magnetite_v2_validator.ir_opt.SymNode.Cast op src_ty
-                    dst_ty src)
-          else
-            magnetite_v2_validator.ir_opt.arena_intern arena
-              (magnetite_v2_validator.ir_opt.SymNode.Cast op src_ty dst_ty src)
-        else
-          magnetite_v2_validator.ir_opt.arena_intern arena
-            (magnetite_v2_validator.ir_opt.SymNode.Cast op src_ty dst_ty src)
-    else
-      let b1 ← CastOp.Insts.CoreCmpPartialEqCastOp.eq op CastOp.Trunc
-      if b1
-      then
-        let si ← lift (UScalar.cast .Usize src)
-        let i := alloc.vec.Vec.len arena.nodes
-        if si < i
-        then
-          let sn ←
-            alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-              magnetite_v2_validator.ir_opt.SymNode) arena.nodes si
+        let o1 ← magnetite_v2_validator.ir_opt.get_sym_node nodes src
+        match o1 with
+        | none =>
+          ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node op src_ty dst_ty
+            src)
+        | some sn =>
           match sn with
           | magnetite_v2_validator.ir_opt.SymNode.Const _ _ =>
-            magnetite_v2_validator.ir_opt.arena_intern arena
-              (magnetite_v2_validator.ir_opt.SymNode.Cast op src_ty dst_ty src)
+            ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node op src_ty dst_ty
+              src)
           | magnetite_v2_validator.ir_opt.SymNode.Param _ _ =>
-            magnetite_v2_validator.ir_opt.arena_intern arena
-              (magnetite_v2_validator.ir_opt.SymNode.Cast op src_ty dst_ty src)
+            ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node op src_ty dst_ty
+              src)
           | magnetite_v2_validator.ir_opt.SymNode.EffectVal _ _ =>
-            magnetite_v2_validator.ir_opt.arena_intern arena
-              (magnetite_v2_validator.ir_opt.SymNode.Cast op src_ty dst_ty src)
+            ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node op src_ty dst_ty
+              src)
           | magnetite_v2_validator.ir_opt.SymNode.Binary _ _ _ _ =>
-            magnetite_v2_validator.ir_opt.arena_intern arena
-              (magnetite_v2_validator.ir_opt.SymNode.Cast op src_ty dst_ty src)
-          | magnetite_v2_validator.ir_opt.SymNode.Cast inner_op inner_src_ty _
-            inner_src =>
-            let b2 ←
-              CastOp.Insts.CoreCmpPartialEqCastOp.eq inner_op CastOp.ZExt
+            ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node op src_ty dst_ty
+              src)
+          | magnetite_v2_validator.ir_opt.SymNode.Cast inner_op inner_src_ty
+            inner_dst_ty inner_src =>
+            let b2 ← IntTy.Insts.CoreCmpPartialEqIntTy.eq inner_dst_ty src_ty
             if b2
             then
-              let b3 ←
-                IntTy.Insts.CoreCmpPartialEqIntTy.eq inner_src_ty dst_ty
-              if b3
-              then ok (inner_src, arena)
-              else
-                magnetite_v2_validator.ir_opt.arena_intern arena
-                  (magnetite_v2_validator.ir_opt.SymNode.Cast op src_ty dst_ty
-                  src)
+              match op with
+              | CastOp.ZExt =>
+                match inner_op with
+                | CastOp.ZExt =>
+                  let i ← IntTy.bit_width inner_src_ty
+                  let i1 ← IntTy.bit_width src_ty
+                  if i < i1
+                  then
+                    let i2 ← IntTy.bit_width dst_ty
+                    if i1 < i2
+                    then
+                      ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                        CastOp.ZExt inner_src_ty dst_ty inner_src)
+                    else
+                      ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                        CastOp.ZExt src_ty dst_ty src)
+                  else
+                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                      CastOp.ZExt src_ty dst_ty src)
+                | CastOp.SExt =>
+                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                    CastOp.ZExt src_ty dst_ty src)
+                | CastOp.Trunc =>
+                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                    CastOp.ZExt src_ty dst_ty src)
+                | CastOp.Bitcast =>
+                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                    CastOp.ZExt src_ty dst_ty src)
+              | CastOp.SExt =>
+                match inner_op with
+                | CastOp.ZExt =>
+                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                    CastOp.SExt src_ty dst_ty src)
+                | CastOp.SExt =>
+                  let i ← IntTy.bit_width inner_src_ty
+                  let i1 ← IntTy.bit_width src_ty
+                  if i < i1
+                  then
+                    let i2 ← IntTy.bit_width dst_ty
+                    if i1 < i2
+                    then
+                      ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                        CastOp.SExt inner_src_ty dst_ty inner_src)
+                    else
+                      ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                        CastOp.SExt src_ty dst_ty src)
+                  else
+                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                      CastOp.SExt src_ty dst_ty src)
+                | CastOp.Trunc =>
+                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                    CastOp.SExt src_ty dst_ty src)
+                | CastOp.Bitcast =>
+                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                    CastOp.SExt src_ty dst_ty src)
+              | CastOp.Trunc =>
+                match inner_op with
+                | CastOp.ZExt =>
+                  let b3 ←
+                    IntTy.Insts.CoreCmpPartialEqIntTy.eq inner_src_ty dst_ty
+                  if b3
+                  then
+                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Existing
+                      inner_src)
+                  else
+                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                      CastOp.Trunc src_ty dst_ty src)
+                | CastOp.SExt =>
+                  let b3 ←
+                    IntTy.Insts.CoreCmpPartialEqIntTy.eq inner_src_ty dst_ty
+                  if b3
+                  then
+                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Existing
+                      inner_src)
+                  else
+                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                      CastOp.Trunc src_ty dst_ty src)
+                | CastOp.Trunc =>
+                  let i ← IntTy.bit_width dst_ty
+                  let i1 ← IntTy.bit_width src_ty
+                  if i < i1
+                  then
+                    let i2 ← IntTy.bit_width inner_src_ty
+                    if i1 < i2
+                    then
+                      ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                        CastOp.Trunc inner_src_ty dst_ty inner_src)
+                    else
+                      ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                        CastOp.Trunc src_ty dst_ty src)
+                  else
+                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                      CastOp.Trunc src_ty dst_ty src)
+                | CastOp.Bitcast =>
+                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                    CastOp.Trunc src_ty dst_ty src)
+              | CastOp.Bitcast =>
+                match inner_op with
+                | CastOp.ZExt =>
+                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                    CastOp.Bitcast src_ty dst_ty src)
+                | CastOp.SExt =>
+                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                    CastOp.Bitcast src_ty dst_ty src)
+                | CastOp.Trunc =>
+                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                    CastOp.Bitcast src_ty dst_ty src)
+                | CastOp.Bitcast =>
+                  let b3 ←
+                    IntTy.Insts.CoreCmpPartialEqIntTy.eq inner_src_ty dst_ty
+                  if b3
+                  then
+                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Existing
+                      inner_src)
+                  else
+                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                      CastOp.Bitcast src_ty dst_ty src)
             else
-              let b3 ←
-                CastOp.Insts.CoreCmpPartialEqCastOp.eq inner_op CastOp.SExt
-              if b3
-              then
-                let b4 ←
-                  IntTy.Insts.CoreCmpPartialEqIntTy.eq inner_src_ty dst_ty
-                if b4
-                then ok (inner_src, arena)
+              ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node op src_ty
+                dst_ty src)
+    else
+      let o1 ← magnetite_v2_validator.ir_opt.get_sym_node nodes src
+      match o1 with
+      | none =>
+        ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node op src_ty dst_ty
+          src)
+      | some sn =>
+        match sn with
+        | magnetite_v2_validator.ir_opt.SymNode.Const _ _ =>
+          ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node op src_ty dst_ty
+            src)
+        | magnetite_v2_validator.ir_opt.SymNode.Param _ _ =>
+          ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node op src_ty dst_ty
+            src)
+        | magnetite_v2_validator.ir_opt.SymNode.EffectVal _ _ =>
+          ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node op src_ty dst_ty
+            src)
+        | magnetite_v2_validator.ir_opt.SymNode.Binary _ _ _ _ =>
+          ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node op src_ty dst_ty
+            src)
+        | magnetite_v2_validator.ir_opt.SymNode.Cast inner_op inner_src_ty
+          inner_dst_ty inner_src =>
+          let b1 ← IntTy.Insts.CoreCmpPartialEqIntTy.eq inner_dst_ty src_ty
+          if b1
+          then
+            match op with
+            | CastOp.ZExt =>
+              match inner_op with
+              | CastOp.ZExt =>
+                let i ← IntTy.bit_width inner_src_ty
+                let i1 ← IntTy.bit_width src_ty
+                if i < i1
+                then
+                  let i2 ← IntTy.bit_width dst_ty
+                  if i1 < i2
+                  then
+                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                      CastOp.ZExt inner_src_ty dst_ty inner_src)
+                  else
+                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                      CastOp.ZExt src_ty dst_ty src)
                 else
-                  magnetite_v2_validator.ir_opt.arena_intern arena
-                    (magnetite_v2_validator.ir_opt.SymNode.Cast op src_ty
-                    dst_ty src)
-              else
-                magnetite_v2_validator.ir_opt.arena_intern arena
-                  (magnetite_v2_validator.ir_opt.SymNode.Cast op src_ty dst_ty
-                  src)
-        else
-          magnetite_v2_validator.ir_opt.arena_intern arena
-            (magnetite_v2_validator.ir_opt.SymNode.Cast op src_ty dst_ty src)
-      else
-        magnetite_v2_validator.ir_opt.arena_intern arena
-          (magnetite_v2_validator.ir_opt.SymNode.Cast op src_ty dst_ty src)
+                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                    CastOp.ZExt src_ty dst_ty src)
+              | CastOp.SExt =>
+                ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node CastOp.ZExt
+                  src_ty dst_ty src)
+              | CastOp.Trunc =>
+                ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node CastOp.ZExt
+                  src_ty dst_ty src)
+              | CastOp.Bitcast =>
+                ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node CastOp.ZExt
+                  src_ty dst_ty src)
+            | CastOp.SExt =>
+              match inner_op with
+              | CastOp.ZExt =>
+                ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node CastOp.SExt
+                  src_ty dst_ty src)
+              | CastOp.SExt =>
+                let i ← IntTy.bit_width inner_src_ty
+                let i1 ← IntTy.bit_width src_ty
+                if i < i1
+                then
+                  let i2 ← IntTy.bit_width dst_ty
+                  if i1 < i2
+                  then
+                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                      CastOp.SExt inner_src_ty dst_ty inner_src)
+                  else
+                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                      CastOp.SExt src_ty dst_ty src)
+                else
+                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                    CastOp.SExt src_ty dst_ty src)
+              | CastOp.Trunc =>
+                ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node CastOp.SExt
+                  src_ty dst_ty src)
+              | CastOp.Bitcast =>
+                ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node CastOp.SExt
+                  src_ty dst_ty src)
+            | CastOp.Trunc =>
+              match inner_op with
+              | CastOp.ZExt =>
+                let b2 ←
+                  IntTy.Insts.CoreCmpPartialEqIntTy.eq inner_src_ty dst_ty
+                if b2
+                then
+                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Existing
+                    inner_src)
+                else
+                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                    CastOp.Trunc src_ty dst_ty src)
+              | CastOp.SExt =>
+                let b2 ←
+                  IntTy.Insts.CoreCmpPartialEqIntTy.eq inner_src_ty dst_ty
+                if b2
+                then
+                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Existing
+                    inner_src)
+                else
+                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                    CastOp.Trunc src_ty dst_ty src)
+              | CastOp.Trunc =>
+                let i ← IntTy.bit_width dst_ty
+                let i1 ← IntTy.bit_width src_ty
+                if i < i1
+                then
+                  let i2 ← IntTy.bit_width inner_src_ty
+                  if i1 < i2
+                  then
+                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                      CastOp.Trunc inner_src_ty dst_ty inner_src)
+                  else
+                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                      CastOp.Trunc src_ty dst_ty src)
+                else
+                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                    CastOp.Trunc src_ty dst_ty src)
+              | CastOp.Bitcast =>
+                ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node CastOp.Trunc
+                  src_ty dst_ty src)
+            | CastOp.Bitcast =>
+              match inner_op with
+              | CastOp.ZExt =>
+                ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                  CastOp.Bitcast src_ty dst_ty src)
+              | CastOp.SExt =>
+                ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                  CastOp.Bitcast src_ty dst_ty src)
+              | CastOp.Trunc =>
+                ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                  CastOp.Bitcast src_ty dst_ty src)
+              | CastOp.Bitcast =>
+                let b2 ←
+                  IntTy.Insts.CoreCmpPartialEqIntTy.eq inner_src_ty dst_ty
+                if b2
+                then
+                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Existing
+                    inner_src)
+                else
+                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                    CastOp.Bitcast src_ty dst_ty src)
+          else
+            ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node op src_ty dst_ty
+              src)
   | some p =>
     let (_, v) := p
     let folded ← eval_cast_v2 op src_ty dst_ty v
     let i ← mask_val dst_ty folded
+    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Const dst_ty i)
+
+/-- [magnetite_v2_validator::ir_opt::mk_sym_cast]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 932:0-957:1
+    Visibility: public -/
+def magnetite_v2_validator.ir_opt.mk_sym_cast
+  (arena : magnetite_v2_validator.ir_opt.SymArena) (op : CastOp)
+  (src_ty : IntTy) (dst_ty : IntTy) (src : Std.U32) :
+  Result (Std.U32 × magnetite_v2_validator.ir_opt.SymArena)
+  := do
+  let s := alloc.vec.Vec.deref arena.nodes
+  let scp ←
+    magnetite_v2_validator.ir_opt.plan_sym_cast s op src_ty dst_ty src
+  match scp with
+  | magnetite_v2_validator.ir_opt.SymCastPlan.Existing id => ok (id, arena)
+  | magnetite_v2_validator.ir_opt.SymCastPlan.Const ty val =>
     magnetite_v2_validator.ir_opt.arena_intern arena
-      (magnetite_v2_validator.ir_opt.SymNode.Const dst_ty i)
+      (magnetite_v2_validator.ir_opt.SymNode.Const ty val)
+  | magnetite_v2_validator.ir_opt.SymCastPlan.Node op1 src_ty1 dst_ty1 src1 =>
+    magnetite_v2_validator.ir_opt.arena_intern arena
+      (magnetite_v2_validator.ir_opt.SymNode.Cast op1 src_ty1 dst_ty1 src1)
 
 /-- [magnetite_v2_validator::ir_opt::map_sym_ids_at]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 421:0-439:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 959:0-977:1 -/
 def magnetite_v2_validator.ir_opt.map_sym_ids_at
   (val_map : Slice Std.U32) (val_defined : Slice Bool) (ids : Slice Std.U32)
   (i : Std.Usize) (out : alloc.vec.Vec Std.U32) :
@@ -3979,7 +5730,7 @@ def magnetite_v2_validator.ir_opt.map_sym_ids_at
 partial_fixpoint
 
 /-- [magnetite_v2_validator::ir_opt::bind_block_sym_params_at]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 441:0-468:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 979:0-1006:1 -/
 def magnetite_v2_validator.ir_opt.bind_block_sym_params_at
   (arena : magnetite_v2_validator.ir_opt.SymArena) (f : FunctionV2)
   (params : Slice Std.U32) (i : Std.Usize) (val_map : Slice Std.U32)
@@ -4019,15 +5770,48 @@ def magnetite_v2_validator.ir_opt.bind_block_sym_params_at
             params i7 val_map1 val_defined1
 partial_fixpoint
 
+/-- [magnetite_v2_validator::ir_opt::bind_block_sym_args_at]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1008:0-1029:1 -/
+def magnetite_v2_validator.ir_opt.bind_block_sym_args_at
+  (params : Slice Std.U32) (arg_sids : Slice Std.U32) (i : Std.Usize)
+  (val_map : Slice Std.U32) (val_defined : Slice Bool) :
+  Result (Bool × (Slice Std.U32) × (Slice Bool))
+  := do
+  let i1 := Slice.len params
+  if i >= i1
+  then ok (true, val_map, val_defined)
+  else
+    let i2 := Slice.len arg_sids
+    if i >= i2
+    then ok (false, val_map, val_defined)
+    else
+      let i3 ← Slice.index_usize params i
+      let p ← lift (UScalar.cast .Usize i3)
+      let i4 := Slice.len val_map
+      if p >= i4
+      then ok (false, val_map, val_defined)
+      else
+        let i5 := Slice.len val_defined
+        if p >= i5
+        then ok (false, val_map, val_defined)
+        else
+          let i6 ← Slice.index_usize arg_sids i
+          let val_map1 ← Slice.update val_map p i6
+          let val_defined1 ← Slice.update val_defined p true
+          let i7 ← i + 1#usize
+          magnetite_v2_validator.ir_opt.bind_block_sym_args_at params arg_sids
+            i7 val_map1 val_defined1
+partial_fixpoint
+
 /-- [magnetite_v2_validator::ir_opt::IrSymState]
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 470:0-474:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1031:0-1035:1 -/
 structure magnetite_v2_validator.ir_opt.IrSymState where
   val_map : alloc.vec.Vec Std.U32
   val_defined : alloc.vec.Vec Bool
   effects : alloc.vec.Vec magnetite_v2_validator.ir_opt.SymEffect
 
 /-- [magnetite_v2_validator::ir_opt::sym_exec_one_instr]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 476:0-651:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1037:0-1212:1 -/
 def magnetite_v2_validator.ir_opt.sym_exec_one_instr
   (arena : magnetite_v2_validator.ir_opt.SymArena) (m : ModuleV2)
   (instr : InstrV2) (st : magnetite_v2_validator.ir_opt.IrSymState) :
@@ -4335,7 +6119,7 @@ def magnetite_v2_validator.ir_opt.sym_exec_one_instr
               { val_map := v1, val_defined := v2, effects := v })
 
 /-- [magnetite_v2_validator::ir_opt::sym_exec_instrs_at]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 653:0-667:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1214:0-1228:1 -/
 def magnetite_v2_validator.ir_opt.sym_exec_instrs_at
   (arena : magnetite_v2_validator.ir_opt.SymArena) (m : ModuleV2)
   (instrs : Slice InstrV2) (i : Std.Usize)
@@ -4357,8 +6141,128 @@ def magnetite_v2_validator.ir_opt.sym_exec_instrs_at
     else ok (false, arena1, st1)
 partial_fixpoint
 
+/-- [magnetite_v2_validator::ir_opt::sym_exec_block_body]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1230:0-1311:1 -/
+def magnetite_v2_validator.ir_opt.sym_exec_block_body
+  (arena : magnetite_v2_validator.ir_opt.SymArena) (m : ModuleV2)
+  (block : BlockV2) (st : magnetite_v2_validator.ir_opt.IrSymState) :
+  Result ((Option ((alloc.vec.Vec magnetite_v2_validator.ir_opt.SymEffect) ×
+    magnetite_v2_validator.ir_opt.CanonTerm)) ×
+    magnetite_v2_validator.ir_opt.SymArena)
+  := do
+  let s := alloc.vec.Vec.deref block.instrs
+  let (b, arena1, st1) ←
+    magnetite_v2_validator.ir_opt.sym_exec_instrs_at arena m s 0#usize st
+  if b
+  then
+    match block.term with
+    | TermV2.Jump target args =>
+      let s1 := alloc.vec.Vec.deref st1.val_map
+      let s2 := alloc.vec.Vec.deref st1.val_defined
+      let s3 := alloc.vec.Vec.deref args
+      let o ←
+        magnetite_v2_validator.ir_opt.map_sym_ids_at s1 s2 s3 0#usize
+          (alloc.vec.Vec.new Std.U32)
+      match o with
+      | none => ok (none, arena1)
+      | some v =>
+        ok (some (st1.effects, magnetite_v2_validator.ir_opt.CanonTerm.Jump
+          target v), arena1)
+    | TermV2.BrIf cond then_target then_args else_target else_args =>
+      let c ← lift (UScalar.cast .Usize cond)
+      let i := alloc.vec.Vec.len st1.val_map
+      if c >= i
+      then ok (none, arena1)
+      else
+        let i1 := alloc.vec.Vec.len st1.val_defined
+        if c >= i1
+        then ok (none, arena1)
+        else
+          let b1 ←
+            alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Bool)
+              st1.val_defined c
+          if b1
+          then
+            let sc ←
+              alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                Std.U32) st1.val_map c
+            let s1 := alloc.vec.Vec.deref st1.val_map
+            let s2 := alloc.vec.Vec.deref st1.val_defined
+            let s3 := alloc.vec.Vec.deref then_args
+            let o ←
+              magnetite_v2_validator.ir_opt.map_sym_ids_at s1 s2 s3 0#usize
+                (alloc.vec.Vec.new Std.U32)
+            match o with
+            | none => ok (none, arena1)
+            | some v =>
+              let s4 := alloc.vec.Vec.deref st1.val_map
+              let s5 := alloc.vec.Vec.deref st1.val_defined
+              let s6 := alloc.vec.Vec.deref else_args
+              let o1 ←
+                magnetite_v2_validator.ir_opt.map_sym_ids_at s4 s5 s6 0#usize
+                  (alloc.vec.Vec.new Std.U32)
+              match o1 with
+              | none => ok (none, arena1)
+              | some v1 =>
+                let o2 ←
+                  magnetite_v2_validator.ir_opt.arena_get_const arena1 sc
+                match o2 with
+                | none =>
+                  if then_target = else_target
+                  then
+                    let s7 := alloc.vec.Vec.deref v
+                    let s8 := alloc.vec.Vec.deref v1
+                    let b2 ← magnetite_v2_validator.ir_opt.vec_u32_eq s7 s8
+                    if b2
+                    then
+                      ok (some (st1.effects,
+                        magnetite_v2_validator.ir_opt.CanonTerm.Jump
+                        then_target v), arena1)
+                    else
+                      ok (some (st1.effects,
+                        magnetite_v2_validator.ir_opt.CanonTerm.BrIf sc
+                        then_target v else_target v1), arena1)
+                  else
+                    ok (some (st1.effects,
+                      magnetite_v2_validator.ir_opt.CanonTerm.BrIf sc
+                      then_target v else_target v1), arena1)
+                | some p =>
+                  let (_, cv) := p
+                  if cv != 0#u64
+                  then
+                    ok (some (st1.effects,
+                      magnetite_v2_validator.ir_opt.CanonTerm.Jump then_target
+                      v), arena1)
+                  else
+                    ok (some (st1.effects,
+                      magnetite_v2_validator.ir_opt.CanonTerm.Jump else_target
+                      v1), arena1)
+          else ok (none, arena1)
+    | TermV2.Return val =>
+      let v ← lift (UScalar.cast .Usize val)
+      let i := alloc.vec.Vec.len st1.val_map
+      if v >= i
+      then ok (none, arena1)
+      else
+        let i1 := alloc.vec.Vec.len st1.val_defined
+        if v >= i1
+        then ok (none, arena1)
+        else
+          let b1 ←
+            alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Bool)
+              st1.val_defined v
+          if b1
+          then
+            let i2 ←
+              alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                Std.U32) st1.val_map v
+            ok (some (st1.effects,
+              magnetite_v2_validator.ir_opt.CanonTerm.Return i2), arena1)
+          else ok (none, arena1)
+  else ok (none, arena1)
+
 /-- [magnetite_v2_validator::ir_opt::sym_exec_block]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 669:0-766:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1313:0-1336:1 -/
 def magnetite_v2_validator.ir_opt.sym_exec_block
   (arena : magnetite_v2_validator.ir_opt.SymArena) (m : ModuleV2)
   (f : FunctionV2) (block : BlockV2) :
@@ -4377,129 +6281,239 @@ def magnetite_v2_validator.ir_opt.sym_exec_block
       s2
   if b
   then
-    let s5 := alloc.vec.Vec.deref block.instrs
     let v2 := deref_mut_back s3
     let v3 := deref_mut_back1 s4
-    let (b1, arena2, st) ←
-      magnetite_v2_validator.ir_opt.sym_exec_instrs_at arena1 m s5 0#usize
+    magnetite_v2_validator.ir_opt.sym_exec_block_body arena1 m block
+      {
+        val_map := v2,
+        val_defined := v3,
+        effects := (alloc.vec.Vec.new magnetite_v2_validator.ir_opt.SymEffect)
+      }
+  else ok (none, arena1)
+
+/-- [magnetite_v2_validator::ir_opt::sym_exec_block_with_args]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1338:0-1364:1 -/
+def magnetite_v2_validator.ir_opt.sym_exec_block_with_args
+  (arena : magnetite_v2_validator.ir_opt.SymArena) (m : ModuleV2)
+  (f : FunctionV2) (block : BlockV2) (arg_sids : Slice Std.U32) :
+  Result ((Option ((alloc.vec.Vec magnetite_v2_validator.ir_opt.SymEffect) ×
+    magnetite_v2_validator.ir_opt.CanonTerm)) ×
+    magnetite_v2_validator.ir_opt.SymArena)
+  := do
+  let i := alloc.vec.Vec.len block.params
+  let i1 := Slice.len arg_sids
+  if i != i1
+  then ok (none, arena)
+  else
+    let n := alloc.vec.Vec.len f.value_types
+    let v ← alloc.vec.from_elem_global core.clone.CloneU32 0#u32 n
+    let v1 ← alloc.vec.from_elem_global core.clone.CloneBool false n
+    let s := alloc.vec.Vec.deref block.params
+    let (s1, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut v)
+    let (s2, deref_mut_back1) ← lift (alloc.vec.Vec.deref_mut v1)
+    let (b, s3, s4) ←
+      magnetite_v2_validator.ir_opt.bind_block_sym_args_at s arg_sids 0#usize
+        s1 s2
+    if b
+    then
+      let v2 := deref_mut_back s3
+      let v3 := deref_mut_back1 s4
+      magnetite_v2_validator.ir_opt.sym_exec_block_body arena m block
         {
           val_map := v2,
           val_defined := v3,
           effects :=
             (alloc.vec.Vec.new magnetite_v2_validator.ir_opt.SymEffect)
         }
-    if b1
+    else ok (none, arena)
+
+/-- [magnetite_v2_validator::ir_opt::is_dead_rule]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1366:0-1372:1 -/
+def magnetite_v2_validator.ir_opt.is_dead_rule
+  (rule : magnetite_v2_validator.ir_opt.OptBlockRule) : Result Bool := do
+  match rule with
+  | magnetite_v2_validator.ir_opt.OptBlockRule.Dead => ok true
+  | magnetite_v2_validator.ir_opt.OptBlockRule.FoldedTrampoline => ok false
+  | magnetite_v2_validator.ir_opt.OptBlockRule.Live _ _ _ => ok false
+
+/-- [magnetite_v2_validator::ir_opt::is_entry_rule_ok]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1374:0-1380:1 -/
+def magnetite_v2_validator.ir_opt.is_entry_rule_ok
+  (rule : magnetite_v2_validator.ir_opt.OptBlockRule) : Result Bool := do
+  match rule with
+  | magnetite_v2_validator.ir_opt.OptBlockRule.Dead => ok false
+  | magnetite_v2_validator.ir_opt.OptBlockRule.FoldedTrampoline => ok false
+  | magnetite_v2_validator.ir_opt.OptBlockRule.Live opt_block _ _ =>
+    ok (opt_block = 0#u32)
+
+/-- [magnetite_v2_validator::ir_opt::resolve_edge_hops_at]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1382:0-1433:1 -/
+def magnetite_v2_validator.ir_opt.resolve_edge_hops_at
+  (arena : magnetite_v2_validator.ir_opt.SymArena) (orig_m : ModuleV2)
+  (orig_f : FunctionV2) (func_cert : magnetite_v2_validator.ir_opt.OptFuncCert)
+  (target : Std.U32) (sargs : alloc.vec.Vec Std.U32) (hops : Slice Std.U32)
+  (hi : Std.Usize) :
+  Result ((Option (Std.U32 × (alloc.vec.Vec Std.U32))) ×
+    magnetite_v2_validator.ir_opt.SymArena)
+  := do
+  let i := Slice.len hops
+  if hi >= i
+  then ok (some (target, sargs), arena)
+  else
+    let hop ← Slice.index_usize hops hi
+    if target != hop
+    then ok (none, arena)
+    else
+      let hop_idx ← lift (UScalar.cast .Usize hop)
+      let i1 := alloc.vec.Vec.len orig_f.blocks
+      if hop_idx >= i1
+      then ok (none, arena)
+      else
+        let i2 := alloc.vec.Vec.len func_cert.blocks
+        if hop_idx >= i2
+        then ok (none, arena)
+        else
+          let obr ←
+            alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+              magnetite_v2_validator.ir_opt.OptBlockRule) func_cert.blocks
+              hop_idx
+          let b ← magnetite_v2_validator.ir_opt.is_dead_rule obr
+          if b
+          then ok (none, arena)
+          else
+            let hop_b ←
+              alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                BlockV2) orig_f.blocks hop_idx
+            let s := alloc.vec.Vec.deref sargs
+            let (o, arena1) ←
+              magnetite_v2_validator.ir_opt.sym_exec_block_with_args arena
+                orig_m orig_f hop_b s
+            match o with
+            | none => ok (none, arena1)
+            | some p =>
+              let (effs, ct) := p
+              match ct with
+              | magnetite_v2_validator.ir_opt.CanonTerm.Jump next_t next_args
+                =>
+                let b1 ← alloc.vec.Vec.is_empty effs
+                if b1
+                then
+                  let i3 ← hi + 1#usize
+                  magnetite_v2_validator.ir_opt.resolve_edge_hops_at arena1
+                    orig_m orig_f func_cert next_t next_args hops i3
+                else ok (none, arena1)
+              | magnetite_v2_validator.ir_opt.CanonTerm.BrIf _ _ _ _ _ =>
+                ok (none, arena1)
+              | magnetite_v2_validator.ir_opt.CanonTerm.Return _ =>
+                ok (none, arena1)
+partial_fixpoint
+
+/-- [magnetite_v2_validator::ir_opt::lookup_live_opt_block]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1435:0-1445:1 -/
+def magnetite_v2_validator.ir_opt.lookup_live_opt_block
+  (func_cert : magnetite_v2_validator.ir_opt.OptFuncCert)
+  (orig_block : Std.U32) :
+  Result (Option Std.U32)
+  := do
+  let bi ← lift (UScalar.cast .Usize orig_block)
+  let i := alloc.vec.Vec.len func_cert.blocks
+  if bi >= i
+  then ok none
+  else
+    let obr ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        magnetite_v2_validator.ir_opt.OptBlockRule) func_cert.blocks bi
+    match obr with
+    | magnetite_v2_validator.ir_opt.OptBlockRule.Dead => ok none
+    | magnetite_v2_validator.ir_opt.OptBlockRule.FoldedTrampoline => ok none
+    | magnetite_v2_validator.ir_opt.OptBlockRule.Live opt_block _ _ =>
+      ok (some opt_block)
+
+/-- [magnetite_v2_validator::ir_opt::remap_orig_term]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1447:0-1540:1 -/
+def magnetite_v2_validator.ir_opt.remap_orig_term
+  (arena : magnetite_v2_validator.ir_opt.SymArena) (orig_m : ModuleV2)
+  (orig_f : FunctionV2) (func_cert : magnetite_v2_validator.ir_opt.OptFuncCert)
+  (orig_term : magnetite_v2_validator.ir_opt.CanonTerm)
+  (edge1_hops : Slice Std.U32) (edge2_hops : Slice Std.U32) :
+  Result ((Option magnetite_v2_validator.ir_opt.CanonTerm) ×
+    magnetite_v2_validator.ir_opt.SymArena)
+  := do
+  match orig_term with
+  | magnetite_v2_validator.ir_opt.CanonTerm.Jump target args =>
+    let b ← core.slice.Slice.is_empty edge2_hops
+    if b
     then
-      match block.term with
-      | TermV2.Jump target args =>
-        let s6 := alloc.vec.Vec.deref st.val_map
-        let s7 := alloc.vec.Vec.deref st.val_defined
-        let s8 := alloc.vec.Vec.deref args
-        let o ←
-          magnetite_v2_validator.ir_opt.map_sym_ids_at s6 s7 s8 0#usize
-            (alloc.vec.Vec.new Std.U32)
-        match o with
+      let (o, arena1) ←
+        magnetite_v2_validator.ir_opt.resolve_edge_hops_at arena orig_m orig_f
+          func_cert target args edge1_hops 0#usize
+      match o with
+      | none => ok (none, arena1)
+      | some res =>
+        let (dest_orig, dest_args) := res
+        let o1 ←
+          magnetite_v2_validator.ir_opt.lookup_live_opt_block func_cert
+            dest_orig
+        match o1 with
+        | none => ok (none, arena1)
+        | some b1 =>
+          ok (some (magnetite_v2_validator.ir_opt.CanonTerm.Jump b1 dest_args),
+            arena1)
+    else ok (none, arena)
+  | magnetite_v2_validator.ir_opt.CanonTerm.BrIf cond then_target then_args
+    else_target else_args =>
+    let (o, arena1) ←
+      magnetite_v2_validator.ir_opt.resolve_edge_hops_at arena orig_m orig_f
+        func_cert then_target then_args edge1_hops 0#usize
+    match o with
+    | none => ok (none, arena1)
+    | some res =>
+      let (tt_orig, tt_args) := res
+      let o1 ←
+        magnetite_v2_validator.ir_opt.lookup_live_opt_block func_cert tt_orig
+      match o1 with
+      | none => ok (none, arena1)
+      | some b =>
+        let (o2, arena2) ←
+          magnetite_v2_validator.ir_opt.resolve_edge_hops_at arena1 orig_m
+            orig_f func_cert else_target else_args edge2_hops 0#usize
+        match o2 with
         | none => ok (none, arena2)
-        | some v4 =>
-          ok (some (st.effects, magnetite_v2_validator.ir_opt.CanonTerm.Jump
-            target v4), arena2)
-      | TermV2.BrIf cond then_target then_args else_target else_args =>
-        let c ← lift (UScalar.cast .Usize cond)
-        let i := alloc.vec.Vec.len st.val_map
-        if c >= i
-        then ok (none, arena2)
-        else
-          let i1 := alloc.vec.Vec.len st.val_defined
-          if c >= i1
-          then ok (none, arena2)
-          else
-            let b2 ←
-              alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Bool)
-                st.val_defined c
-            if b2
+        | some res1 =>
+          let (et_orig, et_args) := res1
+          let o3 ←
+            magnetite_v2_validator.ir_opt.lookup_live_opt_block func_cert
+              et_orig
+          match o3 with
+          | none => ok (none, arena2)
+          | some b1 =>
+            if b = b1
             then
-              let sc ←
-                alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-                  Std.U32) st.val_map c
-              let s6 := alloc.vec.Vec.deref st.val_map
-              let s7 := alloc.vec.Vec.deref st.val_defined
-              let s8 := alloc.vec.Vec.deref then_args
-              let o ←
-                magnetite_v2_validator.ir_opt.map_sym_ids_at s6 s7 s8 0#usize
-                  (alloc.vec.Vec.new Std.U32)
-              match o with
-              | none => ok (none, arena2)
-              | some v4 =>
-                let s9 := alloc.vec.Vec.deref st.val_map
-                let s10 := alloc.vec.Vec.deref st.val_defined
-                let s11 := alloc.vec.Vec.deref else_args
-                let o1 ←
-                  magnetite_v2_validator.ir_opt.map_sym_ids_at s9 s10 s11
-                    0#usize (alloc.vec.Vec.new Std.U32)
-                match o1 with
-                | none => ok (none, arena2)
-                | some v5 =>
-                  let o2 ←
-                    magnetite_v2_validator.ir_opt.arena_get_const arena2 sc
-                  match o2 with
-                  | none =>
-                    if then_target = else_target
-                    then
-                      let s12 := alloc.vec.Vec.deref v4
-                      let s13 := alloc.vec.Vec.deref v5
-                      let b3 ←
-                        magnetite_v2_validator.ir_opt.vec_u32_eq s12 s13
-                      if b3
-                      then
-                        ok (some (st.effects,
-                          magnetite_v2_validator.ir_opt.CanonTerm.Jump
-                          then_target v4), arena2)
-                      else
-                        ok (some (st.effects,
-                          magnetite_v2_validator.ir_opt.CanonTerm.BrIf sc
-                          then_target v4 else_target v5), arena2)
-                    else
-                      ok (some (st.effects,
-                        magnetite_v2_validator.ir_opt.CanonTerm.BrIf sc
-                        then_target v4 else_target v5), arena2)
-                  | some p =>
-                    let (_, cv) := p
-                    if cv != 0#u64
-                    then
-                      ok (some (st.effects,
-                        magnetite_v2_validator.ir_opt.CanonTerm.Jump
-                        then_target v4), arena2)
-                    else
-                      ok (some (st.effects,
-                        magnetite_v2_validator.ir_opt.CanonTerm.Jump
-                        else_target v5), arena2)
-            else ok (none, arena2)
-      | TermV2.Return val =>
-        let v4 ← lift (UScalar.cast .Usize val)
-        let i := alloc.vec.Vec.len st.val_map
-        if v4 >= i
-        then ok (none, arena2)
-        else
-          let i1 := alloc.vec.Vec.len st.val_defined
-          if v4 >= i1
-          then ok (none, arena2)
-          else
-            let b2 ←
-              alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Bool)
-                st.val_defined v4
-            if b2
-            then
-              let i2 ←
-                alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-                  Std.U32) st.val_map v4
-              ok (some (st.effects,
-                magnetite_v2_validator.ir_opt.CanonTerm.Return i2), arena2)
-            else ok (none, arena2)
-    else ok (none, arena2)
-  else ok (none, arena1)
+              let s := alloc.vec.Vec.deref tt_args
+              let s1 := alloc.vec.Vec.deref et_args
+              let b2 ← magnetite_v2_validator.ir_opt.vec_u32_eq s s1
+              if b2
+              then
+                ok (some (magnetite_v2_validator.ir_opt.CanonTerm.Jump b
+                  tt_args), arena2)
+              else
+                ok (some (magnetite_v2_validator.ir_opt.CanonTerm.BrIf cond b
+                  tt_args b1 et_args), arena2)
+            else
+              ok (some (magnetite_v2_validator.ir_opt.CanonTerm.BrIf cond b
+                tt_args b1 et_args), arena2)
+  | magnetite_v2_validator.ir_opt.CanonTerm.Return _ =>
+    let b ← core.slice.Slice.is_empty edge1_hops
+    if b
+    then
+      let b1 ← core.slice.Slice.is_empty edge2_hops
+      if b1
+      then ok (some orig_term, arena)
+      else ok (none, arena)
+    else ok (none, arena)
 
 /-- [magnetite_v2_validator::ir_opt::check_param_types_match_at]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 768:0-790:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1542:0-1564:1 -/
 def magnetite_v2_validator.ir_opt.check_param_types_match_at
   (f1 : FunctionV2) (p1 : Slice Std.U32) (f2 : FunctionV2) (p2 : Slice Std.U32)
   (i : Std.Usize) :
@@ -4542,100 +6556,138 @@ def magnetite_v2_validator.ir_opt.check_param_types_match_at
               p2 i7
 partial_fixpoint
 
-/-- [magnetite_v2_validator::ir_opt::validate_opt_block_pair]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 792:0-819:1 -/
-def magnetite_v2_validator.ir_opt.validate_opt_block_pair
+/-- [magnetite_v2_validator::ir_opt::validate_opt_live_block]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1566:0-1613:1 -/
+def magnetite_v2_validator.ir_opt.validate_opt_live_block
   (orig_m : ModuleV2) (orig_f : FunctionV2) (orig_b : BlockV2)
-  (opt_m : ModuleV2) (opt_f : FunctionV2) (opt_b : BlockV2) :
+  (opt_m : ModuleV2) (opt_f : FunctionV2)
+  (func_cert : magnetite_v2_validator.ir_opt.OptFuncCert) (opt_block : Std.U32)
+  (edge1_hops : Slice Std.U32) (edge2_hops : Slice Std.U32) :
   Result Bool
   := do
-  let i := alloc.vec.Vec.len orig_b.params
-  let i1 := alloc.vec.Vec.len opt_b.params
-  if i != i1
+  let ob ← lift (UScalar.cast .Usize opt_block)
+  let i := alloc.vec.Vec.len opt_f.blocks
+  if ob >= i
   then ok false
   else
-    let i2 := alloc.vec.Vec.len orig_b.params
-    if i2 >= 4294967295#usize
+    let opt_b ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice BlockV2)
+        opt_f.blocks ob
+    let i1 := alloc.vec.Vec.len orig_b.params
+    let i2 := alloc.vec.Vec.len opt_b.params
+    if i1 != i2
     then ok false
     else
-      let s := alloc.vec.Vec.deref orig_b.params
-      let s1 := alloc.vec.Vec.deref opt_b.params
-      let b ←
-        magnetite_v2_validator.ir_opt.check_param_types_match_at orig_f s opt_f
-          s1 0#usize
-      if b
-      then
-        let (o, arena) ←
-          magnetite_v2_validator.ir_opt.sym_exec_block
-            {
-              nodes :=
-                (alloc.vec.Vec.new magnetite_v2_validator.ir_opt.SymNode)
-            } orig_m orig_f orig_b
-        match o with
-        | none => ok false
-        | some res =>
-          let (orig_eff, orig_term) := res
-          let (o1, arena1) ←
-            magnetite_v2_validator.ir_opt.sym_exec_block arena opt_m opt_f
-              opt_b
-          match o1 with
+      let i3 := alloc.vec.Vec.len orig_b.params
+      if i3 >= 4294967295#usize
+      then ok false
+      else
+        let s := alloc.vec.Vec.deref orig_b.params
+        let s1 := alloc.vec.Vec.deref opt_b.params
+        let b ←
+          magnetite_v2_validator.ir_opt.check_param_types_match_at orig_f s
+            opt_f s1 0#usize
+        if b
+        then
+          let (o, arena) ←
+            magnetite_v2_validator.ir_opt.sym_exec_block
+              {
+                nodes :=
+                  (alloc.vec.Vec.new magnetite_v2_validator.ir_opt.SymNode)
+              } orig_m orig_f orig_b
+          match o with
           | none => ok false
-          | some res1 =>
-            let (opt_eff, opt_term) := res1
-            let i3 := alloc.vec.Vec.len arena1.nodes
-            if i3 < 4294967295#usize
-            then
-              let i4 := alloc.vec.Vec.len orig_eff
-              if i4 < 4294967295#usize
-              then
-                let s2 := alloc.vec.Vec.deref orig_eff
-                let s3 := alloc.vec.Vec.deref opt_eff
-                let b1 ← magnetite_v2_validator.ir_opt.sym_effects_eq s2 s3
-                if b1
+          | some res =>
+            let (orig_eff, orig_term) := res
+            let (o1, arena1) ←
+              magnetite_v2_validator.ir_opt.remap_orig_term arena orig_m orig_f
+                func_cert orig_term edge1_hops edge2_hops
+            match o1 with
+            | none => ok false
+            | some t =>
+              let (o2, arena2) ←
+                magnetite_v2_validator.ir_opt.sym_exec_block arena1 opt_m opt_f
+                  opt_b
+              match o2 with
+              | none => ok false
+              | some res1 =>
+                let (opt_eff, opt_term) := res1
+                let i4 := alloc.vec.Vec.len arena2.nodes
+                if i4 < 4294967295#usize
                 then
-                  magnetite_v2_validator.ir_opt.canon_term_eq orig_term
-                    opt_term
+                  let i5 := alloc.vec.Vec.len orig_eff
+                  if i5 < 4294967295#usize
+                  then
+                    let s2 := alloc.vec.Vec.deref orig_eff
+                    let s3 := alloc.vec.Vec.deref opt_eff
+                    let b1 ←
+                      magnetite_v2_validator.ir_opt.sym_effects_eq s2 s3
+                    if b1
+                    then magnetite_v2_validator.ir_opt.canon_term_eq t opt_term
+                    else ok false
+                  else ok false
                 else ok false
-              else ok false
-            else ok false
-      else ok false
+        else ok false
+
+/-- [magnetite_v2_validator::ir_opt::validate_opt_block_rule]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1615:0-1643:1 -/
+def magnetite_v2_validator.ir_opt.validate_opt_block_rule
+  (orig_m : ModuleV2) (orig_f : FunctionV2) (opt_m : ModuleV2)
+  (opt_f : FunctionV2) (func_cert : magnetite_v2_validator.ir_opt.OptFuncCert)
+  (bi : Std.Usize) (rule : magnetite_v2_validator.ir_opt.OptBlockRule) :
+  Result Bool
+  := do
+  match rule with
+  | magnetite_v2_validator.ir_opt.OptBlockRule.Dead => ok (bi > 0#usize)
+  | magnetite_v2_validator.ir_opt.OptBlockRule.FoldedTrampoline =>
+    ok (bi > 0#usize)
+  | magnetite_v2_validator.ir_opt.OptBlockRule.Live opt_block edge1_hops
+    edge2_hops =>
+    let bv ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice BlockV2)
+        orig_f.blocks bi
+    let s := alloc.vec.Vec.deref edge1_hops
+    let s1 := alloc.vec.Vec.deref edge2_hops
+    magnetite_v2_validator.ir_opt.validate_opt_live_block orig_m orig_f bv
+      opt_m opt_f func_cert opt_block s s1
 
 /-- [magnetite_v2_validator::ir_opt::validate_opt_blocks_at]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 821:0-844:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1645:0-1670:1 -/
 def magnetite_v2_validator.ir_opt.validate_opt_blocks_at
   (orig_m : ModuleV2) (orig_f : FunctionV2) (opt_m : ModuleV2)
-  (opt_f : FunctionV2) (bi : Std.Usize) :
+  (opt_f : FunctionV2) (func_cert : magnetite_v2_validator.ir_opt.OptFuncCert)
+  (bi : Std.Usize) :
   Result Bool
   := do
   let i := alloc.vec.Vec.len orig_f.blocks
   if bi >= i
   then ok true
   else
-    let i1 := alloc.vec.Vec.len opt_f.blocks
+    let i1 := alloc.vec.Vec.len func_cert.blocks
     if bi >= i1
     then ok false
     else
-      let bv ←
-        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice BlockV2)
-          orig_f.blocks bi
-      let bv1 ←
-        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice BlockV2)
-          opt_f.blocks bi
+      let obr ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+          magnetite_v2_validator.ir_opt.OptBlockRule) func_cert.blocks bi
       let b ←
-        magnetite_v2_validator.ir_opt.validate_opt_block_pair orig_m orig_f bv
-          opt_m opt_f bv1
+        magnetite_v2_validator.ir_opt.validate_opt_block_rule orig_m orig_f
+          opt_m opt_f func_cert bi obr
       if b
       then
         let i2 ← bi + 1#usize
         magnetite_v2_validator.ir_opt.validate_opt_blocks_at orig_m orig_f
-          opt_m opt_f i2
+          opt_m opt_f func_cert i2
       else ok false
 partial_fixpoint
 
 /-- [magnetite_v2_validator::ir_opt::validate_opt_funcs_at]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 846:0-865:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1672:0-1701:1 -/
 def magnetite_v2_validator.ir_opt.validate_opt_funcs_at
-  (orig_m : ModuleV2) (opt_m : ModuleV2) (fi : Std.Usize) : Result Bool := do
+  (orig_m : ModuleV2) (opt_m : ModuleV2)
+  (cert : magnetite_v2_validator.ir_opt.OptCert) (fi : Std.Usize) :
+  Result Bool
+  := do
   let i := alloc.vec.Vec.len orig_m.functions
   if fi >= i
   then ok true
@@ -4644,42 +6696,68 @@ def magnetite_v2_validator.ir_opt.validate_opt_funcs_at
     if fi >= i1
     then ok false
     else
-      let orig_f ←
-        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice FunctionV2)
-          orig_m.functions fi
-      let opt_f ←
-        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice FunctionV2)
-          opt_m.functions fi
-      if orig_f.param_count != opt_f.param_count
+      let i2 := alloc.vec.Vec.len cert.funcs
+      if fi >= i2
       then ok false
       else
-        let b ←
-          core.cmp.PartialEq.ne.trait_default IntTy.Insts.CoreCmpPartialEqIntTy
-            orig_f.ret_ty opt_f.ret_ty
-        if b
+        let orig_f ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+            FunctionV2) orig_m.functions fi
+        let opt_f ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+            FunctionV2) opt_m.functions fi
+        let fcert ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+            magnetite_v2_validator.ir_opt.OptFuncCert) cert.funcs fi
+        if orig_f.param_count != opt_f.param_count
         then ok false
         else
-          let i2 := alloc.vec.Vec.len orig_f.blocks
-          let i3 := alloc.vec.Vec.len opt_f.blocks
-          if i2 != i3
+          let b ←
+            core.cmp.PartialEq.ne.trait_default
+              IntTy.Insts.CoreCmpPartialEqIntTy orig_f.ret_ty opt_f.ret_ty
+          if b
           then ok false
           else
-            let b1 ←
-              magnetite_v2_validator.ir_opt.validate_opt_blocks_at orig_m
-                orig_f opt_m opt_f 0#usize
-            if b1
-            then
-              let i4 ← fi + 1#usize
-              magnetite_v2_validator.ir_opt.validate_opt_funcs_at orig_m opt_m
-                i4
-            else ok false
+            let i3 := alloc.vec.Vec.len fcert.blocks
+            let i4 := alloc.vec.Vec.len orig_f.blocks
+            if i3 != i4
+            then ok false
+            else
+              let b1 ← alloc.vec.Vec.is_empty orig_f.blocks
+              if b1
+              then ok false
+              else
+                let b2 ← alloc.vec.Vec.is_empty opt_f.blocks
+                if b2
+                then ok false
+                else
+                  let obr ←
+                    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                      magnetite_v2_validator.ir_opt.OptBlockRule) fcert.blocks
+                      0#usize
+                  let b3 ← magnetite_v2_validator.ir_opt.is_entry_rule_ok obr
+                  if b3
+                  then
+                    let b4 ←
+                      magnetite_v2_validator.ir_opt.validate_opt_blocks_at
+                        orig_m orig_f opt_m opt_f fcert 0#usize
+                    if b4
+                    then
+                      let i5 ← fi + 1#usize
+                      magnetite_v2_validator.ir_opt.validate_opt_funcs_at
+                        orig_m opt_m cert i5
+                    else ok false
+                  else ok false
 partial_fixpoint
 
 /-- [magnetite_v2_validator::ir_opt::validate_ir_opt]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 873:0-884:1
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1711:0-1723:1
     Visibility: public -/
 def magnetite_v2_validator.ir_opt.validate_ir_opt
-  (orig : ModuleV2) (opt : ModuleV2) : Result Bool := do
+  (orig : ModuleV2) (opt : ModuleV2)
+  (cert : magnetite_v2_validator.ir_opt.OptCert) :
+  Result Bool
+  := do
   let b ← validate_v2_module orig
   if b
   then
@@ -4697,10 +6775,294 @@ def magnetite_v2_validator.ir_opt.validate_ir_opt
           if i != i1
           then ok false
           else
-            magnetite_v2_validator.ir_opt.validate_opt_funcs_at orig opt
-              0#usize
+            let i2 := alloc.vec.Vec.len cert.funcs
+            let i3 := alloc.vec.Vec.len orig.functions
+            if i2 != i3
+            then ok false
+            else
+              magnetite_v2_validator.ir_opt.validate_opt_funcs_at orig opt cert
+                0#usize
     else ok false
   else ok false
+
+/-- [magnetite_v2_validator::ir_opt::classify_orig_brif_cond]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1727:0-1784:1 -/
+def magnetite_v2_validator.ir_opt.classify_orig_brif_cond
+  (orig_m : ModuleV2) (orig_f : FunctionV2) (orig_b : BlockV2) :
+  Result (Option magnetite_v2_validator.ir_opt.IrBranchOutcome)
+  := do
+  match orig_b.term with
+  | TermV2.Jump _ _ => ok none
+  | TermV2.BrIf cond then_target then_args else_target else_args =>
+    let n := alloc.vec.Vec.len orig_f.value_types
+    let v ← alloc.vec.from_elem_global core.clone.CloneU32 0#u32 n
+    let v1 ← alloc.vec.from_elem_global core.clone.CloneBool false n
+    let s := alloc.vec.Vec.deref orig_b.params
+    let (s1, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut v)
+    let (s2, deref_mut_back1) ← lift (alloc.vec.Vec.deref_mut v1)
+    let (b, arena, s3, s4) ←
+      magnetite_v2_validator.ir_opt.bind_block_sym_params_at
+        { nodes := (alloc.vec.Vec.new magnetite_v2_validator.ir_opt.SymNode) }
+        orig_f s 0#usize s1 s2
+    if b
+    then
+      let s5 := alloc.vec.Vec.deref orig_b.instrs
+      let v2 := deref_mut_back s3
+      let v3 := deref_mut_back1 s4
+      let (b1, arena1, st) ←
+        magnetite_v2_validator.ir_opt.sym_exec_instrs_at arena orig_m s5
+          0#usize
+          {
+            val_map := v2,
+            val_defined := v3,
+            effects :=
+              (alloc.vec.Vec.new magnetite_v2_validator.ir_opt.SymEffect)
+          }
+      if b1
+      then
+        let c ← lift (UScalar.cast .Usize cond)
+        let i := alloc.vec.Vec.len st.val_map
+        if c >= i
+        then ok none
+        else
+          let i1 := alloc.vec.Vec.len st.val_defined
+          if c >= i1
+          then ok none
+          else
+            let b2 ←
+              alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Bool)
+                st.val_defined c
+            if b2
+            then
+              let sc ←
+                alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                  Std.U32) st.val_map c
+              let s6 := alloc.vec.Vec.deref st.val_map
+              let s7 := alloc.vec.Vec.deref st.val_defined
+              let s8 := alloc.vec.Vec.deref then_args
+              let o ←
+                magnetite_v2_validator.ir_opt.map_sym_ids_at s6 s7 s8 0#usize
+                  (alloc.vec.Vec.new Std.U32)
+              match o with
+              | none => ok none
+              | some v4 =>
+                let s9 := alloc.vec.Vec.deref st.val_map
+                let s10 := alloc.vec.Vec.deref st.val_defined
+                let s11 := alloc.vec.Vec.deref else_args
+                let o1 ←
+                  magnetite_v2_validator.ir_opt.map_sym_ids_at s9 s10 s11
+                    0#usize (alloc.vec.Vec.new Std.U32)
+                match o1 with
+                | none => ok none
+                | some v5 =>
+                  let i2 := alloc.vec.Vec.len arena1.nodes
+                  if i2 >= 4294967295#usize
+                  then ok none
+                  else
+                    let i3 := alloc.vec.Vec.len st.effects
+                    if i3 >= 4294967295#usize
+                    then ok none
+                    else
+                      let o2 ←
+                        magnetite_v2_validator.ir_opt.arena_get_const arena1 sc
+                      match o2 with
+                      | none =>
+                        if then_target = else_target
+                        then
+                          let s12 := alloc.vec.Vec.deref v4
+                          let s13 := alloc.vec.Vec.deref v5
+                          let b3 ←
+                            magnetite_v2_validator.ir_opt.vec_u32_eq s12 s13
+                          if b3
+                          then
+                            ok (some
+                              magnetite_v2_validator.ir_opt.IrBranchOutcome.SameTargetFolded)
+                          else
+                            ok (some
+                              magnetite_v2_validator.ir_opt.IrBranchOutcome.JumpThreaded)
+                        else
+                          ok (some
+                            magnetite_v2_validator.ir_opt.IrBranchOutcome.JumpThreaded)
+                      | some p =>
+                        let (_, cv) := p
+                        ok (some
+                          (magnetite_v2_validator.ir_opt.IrBranchOutcome.ConstantFolded
+                          (cv != 0#u64)))
+            else ok none
+      else ok none
+    else ok none
+  | TermV2.Return _ => ok none
+
+/-- [magnetite_v2_validator::ir_opt::is_brif_term]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1786:0-1792:1 -/
+def magnetite_v2_validator.ir_opt.is_brif_term
+  (term : TermV2) : Result Bool := do
+  match term with
+  | TermV2.Jump _ _ => ok false
+  | TermV2.BrIf _ _ _ _ _ => ok true
+  | TermV2.Return _ => ok false
+
+/-- [magnetite_v2_validator::ir_opt::classify_block_brif_rule]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1794:0-1823:1 -/
+def magnetite_v2_validator.ir_opt.classify_block_brif_rule
+  (orig : ModuleV2) (orig_f : FunctionV2) (orig_b : BlockV2)
+  (opt_f : FunctionV2) (rule : magnetite_v2_validator.ir_opt.OptBlockRule) :
+  Result (Option magnetite_v2_validator.ir_opt.IrBranchOutcome)
+  := do
+  match rule with
+  | magnetite_v2_validator.ir_opt.OptBlockRule.Dead =>
+    ok (some magnetite_v2_validator.ir_opt.IrBranchOutcome.DeadBlock)
+  | magnetite_v2_validator.ir_opt.OptBlockRule.FoldedTrampoline =>
+    magnetite_v2_validator.ir_opt.classify_orig_brif_cond orig orig_f orig_b
+  | magnetite_v2_validator.ir_opt.OptBlockRule.Live opt_block _ _ =>
+    let ob ← lift (UScalar.cast .Usize opt_block)
+    let i := alloc.vec.Vec.len opt_f.blocks
+    if ob >= i
+    then ok none
+    else
+      let bv ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice BlockV2)
+          opt_f.blocks ob
+      let b ← magnetite_v2_validator.ir_opt.is_brif_term bv.term
+      if b
+      then
+        ok (some (magnetite_v2_validator.ir_opt.IrBranchOutcome.Surviving
+          opt_block))
+      else
+        let o ←
+          magnetite_v2_validator.ir_opt.classify_orig_brif_cond orig orig_f
+            orig_b
+        match o with
+        | none => ok none
+        | some ibo =>
+          match ibo with
+          | magnetite_v2_validator.ir_opt.IrBranchOutcome.Surviving _ =>
+            ok (some
+              magnetite_v2_validator.ir_opt.IrBranchOutcome.SameTargetFolded)
+          | magnetite_v2_validator.ir_opt.IrBranchOutcome.ConstantFolded _ =>
+            ok o
+          | magnetite_v2_validator.ir_opt.IrBranchOutcome.SameTargetFolded =>
+            ok o
+          | magnetite_v2_validator.ir_opt.IrBranchOutcome.JumpThreaded =>
+            ok (some
+              magnetite_v2_validator.ir_opt.IrBranchOutcome.SameTargetFolded)
+          | magnetite_v2_validator.ir_opt.IrBranchOutcome.DeadBlock =>
+            ok (some
+              magnetite_v2_validator.ir_opt.IrBranchOutcome.SameTargetFolded)
+
+/-- [magnetite_v2_validator::ir_opt::extract_ir_branches_blocks_at]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1825:0-1860:1 -/
+def magnetite_v2_validator.ir_opt.extract_ir_branches_blocks_at
+  (orig : ModuleV2) (opt : ModuleV2)
+  (fcert : magnetite_v2_validator.ir_opt.OptFuncCert) (fi : Std.Usize)
+  (bi : Std.Usize)
+  (out : alloc.vec.Vec magnetite_v2_validator.ir_opt.IrBranchProvenance) :
+  Result (Option (alloc.vec.Vec
+    magnetite_v2_validator.ir_opt.IrBranchProvenance))
+  := do
+  let orig_f ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice FunctionV2)
+      orig.functions fi
+  let opt_f ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice FunctionV2)
+      opt.functions fi
+  let i := alloc.vec.Vec.len orig_f.blocks
+  if i >= 4294967295#usize
+  then ok none
+  else
+    let i1 := alloc.vec.Vec.len orig_f.blocks
+    if bi >= i1
+    then ok (some out)
+    else
+      let orig_b ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice BlockV2)
+          orig_f.blocks bi
+      let b ← magnetite_v2_validator.ir_opt.is_brif_term orig_b.term
+      if b
+      then
+        let i2 := alloc.vec.Vec.len fcert.blocks
+        if bi >= i2
+        then ok none
+        else
+          let obr ←
+            alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+              magnetite_v2_validator.ir_opt.OptBlockRule) fcert.blocks bi
+          let o ←
+            magnetite_v2_validator.ir_opt.classify_block_brif_rule orig orig_f
+              orig_b opt_f obr
+          match o with
+          | none => ok none
+          | some outcome =>
+            let i3 ← lift (UScalar.cast .U32 fi)
+            let i4 ← lift (UScalar.cast .U32 bi)
+            let out1 ←
+              alloc.vec.Vec.push out
+                ({ func_idx := i3, orig_block := i4, outcome } :
+                magnetite_v2_validator.ir_opt.IrBranchProvenance)
+            let i5 ← bi + 1#usize
+            magnetite_v2_validator.ir_opt.extract_ir_branches_blocks_at orig
+              opt fcert fi i5 out1
+      else
+        let i2 ← bi + 1#usize
+        magnetite_v2_validator.ir_opt.extract_ir_branches_blocks_at orig opt
+          fcert fi i2 out
+partial_fixpoint
+
+/-- [magnetite_v2_validator::ir_opt::extract_ir_branches_funcs_at]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1862:0-1879:1 -/
+def magnetite_v2_validator.ir_opt.extract_ir_branches_funcs_at
+  (orig : ModuleV2) (opt : ModuleV2)
+  (cert : magnetite_v2_validator.ir_opt.OptCert) (fi : Std.Usize)
+  (out : alloc.vec.Vec magnetite_v2_validator.ir_opt.IrBranchProvenance) :
+  Result (Option (alloc.vec.Vec
+    magnetite_v2_validator.ir_opt.IrBranchProvenance))
+  := do
+  let i := alloc.vec.Vec.len orig.functions
+  if fi >= i
+  then ok (some out)
+  else
+    let i1 := alloc.vec.Vec.len opt.functions
+    if fi >= i1
+    then ok none
+    else
+      let i2 := alloc.vec.Vec.len cert.funcs
+      if fi >= i2
+      then ok none
+      else
+        let ofc ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+            magnetite_v2_validator.ir_opt.OptFuncCert) cert.funcs fi
+        let o ←
+          magnetite_v2_validator.ir_opt.extract_ir_branches_blocks_at orig opt
+            ofc fi 0#usize out
+        match o with
+        | none => ok none
+        | some next_out =>
+          let i3 ← fi + 1#usize
+          magnetite_v2_validator.ir_opt.extract_ir_branches_funcs_at orig opt
+            cert i3 next_out
+partial_fixpoint
+
+/-- [magnetite_v2_validator::ir_opt::extract_ir_branch_provenance]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1883:0-1892:1
+    Visibility: public -/
+def magnetite_v2_validator.ir_opt.extract_ir_branch_provenance
+  (orig : ModuleV2) (opt : ModuleV2)
+  (cert : magnetite_v2_validator.ir_opt.OptCert) :
+  Result (Option (alloc.vec.Vec
+    magnetite_v2_validator.ir_opt.IrBranchProvenance))
+  := do
+  let b ← magnetite_v2_validator.ir_opt.validate_ir_opt orig opt cert
+  if b
+  then
+    let i := alloc.vec.Vec.len orig.functions
+    if i >= 4294967295#usize
+    then ok none
+    else
+      magnetite_v2_validator.ir_opt.extract_ir_branches_funcs_at orig opt cert
+        0#usize (alloc.vec.Vec.new
+        magnetite_v2_validator.ir_opt.IrBranchProvenance)
+  else ok none
 
 /-- [magnetite_v2_validator::rv32i_isa::encode_j]:
     Source: 'crates/magnetite-v2-validator/src/rv32i_isa.rs', lines 174:0-185:1 -/
@@ -10898,21 +13260,22 @@ def magnetite_v2_validator.rv32i_val.validate_rv32i_v2
   else ok false
 
 /-- [magnetite_v2_validator::validate_v2_pipeline]:
-    Source: 'crates/magnetite-v2-validator/src/lib.rs', lines 35:0-42:1
+    Source: 'crates/magnetite-v2-validator/src/lib.rs', lines 45:0-53:1
     Visibility: public -/
 def magnetite_v2_validator.validate_v2_pipeline
   (orig : ModuleV2) (opt : ModuleV2)
+  (cert : magnetite_v2_validator.ir_opt.OptCert)
   (plan : magnetite_v2_validator.rv32i_val.Rv32iPlan)
   (code_bytes : Slice Std.U8) :
   Result Bool
   := do
-  let b ← magnetite_v2_validator.ir_opt.validate_ir_opt orig opt
+  let b ← magnetite_v2_validator.ir_opt.validate_ir_opt orig opt cert
   if b
   then magnetite_v2_validator.rv32i_val.validate_rv32i_v2 opt plan code_bytes
   else ok false
 
 /-- [magnetite_v2_validator::rv32i_image::BootImageConfig]
-    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 14:0-26:1
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 15:0-27:1
     Visibility: public -/
 structure magnetite_v2_validator.rv32i_image.BootImageConfig where
   image_base : Std.U32
@@ -10922,7 +13285,7 @@ structure magnetite_v2_validator.rv32i_image.BootImageConfig where
   args_base : Std.U32
 
 /-- [magnetite_v2_validator::rv32i_image::BootImage]
-    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 30:0-41:1
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 31:0-42:1
     Visibility: public -/
 structure magnetite_v2_validator.rv32i_image.BootImage where
   image_bytes : alloc.vec.Vec Std.U8
@@ -10932,7 +13295,7 @@ structure magnetite_v2_validator.rv32i_image.BootImage where
   arg_words : Std.U32
 
 /-- [magnetite_v2_validator::rv32i_image::count_arg_words_at]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 43:0-64:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 44:0-65:1 -/
 def magnetite_v2_validator.rv32i_image.count_arg_words_at
   (value_types : Slice IntTy) (params : Slice Std.U32) (i : Std.Usize) :
   Result (Option Std.U32)
@@ -10966,7 +13329,7 @@ def magnetite_v2_validator.rv32i_image.count_arg_words_at
 partial_fixpoint
 
 /-- [magnetite_v2_validator::rv32i_image::func_entry_arg_words]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 67:0-78:1
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 68:0-79:1
     Visibility: public -/
 def magnetite_v2_validator.rv32i_image.func_entry_arg_words
   (orig : ModuleV2) (fi : Std.Usize) : Result (Option Std.U32) := do
@@ -10989,7 +13352,7 @@ def magnetite_v2_validator.rv32i_image.func_entry_arg_words
       magnetite_v2_validator.rv32i_image.count_arg_words_at s s1 0#usize
 
 /-- [magnetite_v2_validator::rv32i_image::max_u32]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 80:0-86:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 81:0-87:1 -/
 def magnetite_v2_validator.rv32i_image.max_u32
   (a : Std.U32) (b : Std.U32) : Result Std.U32 := do
   if a >= b
@@ -10999,7 +13362,7 @@ def magnetite_v2_validator.rv32i_image.max_u32
 mutual
 
 /-- [magnetite_v2_validator::rv32i_image::static_peak_instrs_at]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 88:0-111:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 89:0-112:1 -/
 def magnetite_v2_validator.rv32i_image.static_peak_instrs_at
   (orig : ModuleV2) (plan : magnetite_v2_validator.rv32i_val.Rv32iPlan)
   (limit : Std.Usize) (instrs : Slice InstrV2) (i : Std.Usize) :
@@ -11037,7 +13400,7 @@ def magnetite_v2_validator.rv32i_image.static_peak_instrs_at
 partial_fixpoint
 
 /-- [magnetite_v2_validator::rv32i_image::static_peak_blocks_at]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 113:0-131:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 114:0-132:1 -/
 def magnetite_v2_validator.rv32i_image.static_peak_blocks_at
   (orig : ModuleV2) (plan : magnetite_v2_validator.rv32i_val.Rv32iPlan)
   (limit : Std.Usize) (blocks : Slice BlockV2) (bi : Std.Usize) :
@@ -11067,7 +13430,7 @@ def magnetite_v2_validator.rv32i_image.static_peak_blocks_at
 partial_fixpoint
 
 /-- [magnetite_v2_validator::rv32i_image::static_peak_stack_aux]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 133:0-157:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 134:0-158:1 -/
 def magnetite_v2_validator.rv32i_image.static_peak_stack_aux
   (orig : ModuleV2) (plan : magnetite_v2_validator.rv32i_val.Rv32iPlan)
   (limit : Std.Usize) (fi : Std.Usize) :
@@ -11108,7 +13471,7 @@ partial_fixpoint
 end
 
 /-- [magnetite_v2_validator::rv32i_image::static_peak_stack_v2]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 161:0-163:1
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 162:0-164:1
     Visibility: public -/
 def magnetite_v2_validator.rv32i_image.static_peak_stack_v2
   (orig : ModuleV2) (plan : magnetite_v2_validator.rv32i_val.Rv32iPlan)
@@ -11119,7 +13482,7 @@ def magnetite_v2_validator.rv32i_image.static_peak_stack_v2
   magnetite_v2_validator.rv32i_image.static_peak_stack_aux orig plan i fi
 
 /-- [magnetite_v2_validator::rv32i_image::regions_disjoint]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 165:0-167:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 166:0-168:1 -/
 def magnetite_v2_validator.rv32i_image.regions_disjoint
   (lo1 : Std.U64) (hi1 : Std.U64) (lo2 : Std.U64) (hi2 : Std.U64) :
   Result Bool
@@ -11134,7 +13497,7 @@ def magnetite_v2_validator.rv32i_image.regions_disjoint
          else ok (hi2 <= lo1)
 
 /-- [magnetite_v2_validator::rv32i_image::emit_word_le]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 169:0-174:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 170:0-175:1 -/
 def magnetite_v2_validator.rv32i_image.emit_word_le
   (out : alloc.vec.Vec Std.U8) (w : Std.U32) :
   Result (alloc.vec.Vec Std.U8)
@@ -11156,7 +13519,7 @@ def magnetite_v2_validator.rv32i_image.emit_word_le
   alloc.vec.Vec.push out3 i10
 
 /-- [magnetite_v2_validator::rv32i_image::emit_instr_bytes]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 176:0-179:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 177:0-180:1 -/
 def magnetite_v2_validator.rv32i_image.emit_instr_bytes
   (out : alloc.vec.Vec Std.U8)
   (ins : magnetite_v2_validator.rv32i_isa.Rv32iInstr) :
@@ -11166,7 +13529,7 @@ def magnetite_v2_validator.rv32i_image.emit_instr_bytes
   magnetite_v2_validator.rv32i_image.emit_word_le out w
 
 /-- [magnetite_v2_validator::rv32i_image::emit_const32]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 181:0-193:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 182:0-194:1 -/
 def magnetite_v2_validator.rv32i_image.emit_const32
   (out : alloc.vec.Vec Std.U8) (rd : Std.U8) (val : Std.U32) :
   Result (alloc.vec.Vec Std.U8)
@@ -11181,7 +13544,7 @@ def magnetite_v2_validator.rv32i_image.emit_const32
     (magnetite_v2_validator.rv32i_isa.Rv32iInstr.Addi rd rd lo12)
 
 /-- [magnetite_v2_validator::rv32i_image::emit_load_args_at]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 195:0-207:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 196:0-208:1 -/
 def magnetite_v2_validator.rv32i_image.emit_load_args_at
   (out : alloc.vec.Vec Std.U8) (start_reg : Std.U8) (k : Std.U32)
   (arg_words : Std.U32) :
@@ -11203,7 +13566,7 @@ def magnetite_v2_validator.rv32i_image.emit_load_args_at
 partial_fixpoint
 
 /-- [magnetite_v2_validator::rv32i_image::append_bytes_at]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 209:0-214:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 210:0-215:1 -/
 def magnetite_v2_validator.rv32i_image.append_bytes_at
   (out : alloc.vec.Vec Std.U8) (src : Slice Std.U8) (i : Std.Usize) :
   Result (alloc.vec.Vec Std.U8)
@@ -11219,7 +13582,7 @@ def magnetite_v2_validator.rv32i_image.append_bytes_at
 partial_fixpoint
 
 /-- [magnetite_v2_validator::rv32i_image::boot_setup_instr_count]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 216:0-220:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 217:0-221:1 -/
 def magnetite_v2_validator.rv32i_image.boot_setup_instr_count
   (has_mem : Bool) (arg_words : Std.U32) : Result Std.U32 := do
   let arg_instrs ← if arg_words > 0#u32
@@ -11232,7 +13595,7 @@ def magnetite_v2_validator.rv32i_image.boot_setup_instr_count
   i + mem_instrs
 
 /-- [magnetite_v2_validator::rv32i_image::emit_boot_stub_bytes]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 228:0-260:1
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 229:0-261:1
     Visibility: public -/
 def magnetite_v2_validator.rv32i_image.emit_boot_stub_bytes
   (cfg : magnetite_v2_validator.rv32i_image.BootImageConfig)
@@ -11273,17 +13636,18 @@ def magnetite_v2_validator.rv32i_image.emit_boot_stub_bytes
     magnetite_v2_validator.rv32i_isa.REG_ZERO 0#u32)
 
 /-- [magnetite_v2_validator::rv32i_image::build_rv32i_v2_boot_image]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 268:0-350:1
+    Source: 'crates/magnetite-v2-validator/src/rv32i_image.rs', lines 269:0-352:1
     Visibility: public -/
 def magnetite_v2_validator.rv32i_image.build_rv32i_v2_boot_image
   (orig : ModuleV2) (opt : ModuleV2)
+  (cert : magnetite_v2_validator.ir_opt.OptCert)
   (plan : magnetite_v2_validator.rv32i_val.Rv32iPlan)
   (code_bytes : Slice Std.U8)
   (cfg : magnetite_v2_validator.rv32i_image.BootImageConfig) :
   Result (Option magnetite_v2_validator.rv32i_image.BootImage)
   := do
   let b ←
-    magnetite_v2_validator.validate_v2_pipeline orig opt plan code_bytes
+    magnetite_v2_validator.validate_v2_pipeline orig opt cert plan code_bytes
   if b
   then
     let fi ← lift (UScalar.cast .Usize orig.entry_func)
@@ -11435,5 +13799,469 @@ def magnetite_v2_validator.rv32i_image.build_rv32i_v2_boot_image
                                     else ok none
                                   else ok none
   else ok none
+
+/-- [magnetite_v2_validator::rv32i_trace::Rv32iBranchTraceKind]
+    Source: 'crates/magnetite-v2-validator/src/rv32i_trace.rs', lines 19:0-47:1
+    Visibility: public -/
+@[discriminant isize]
+inductive magnetite_v2_validator.rv32i_trace.Rv32iBranchTraceKind where
+| Emitted :
+  Std.U32 →
+  Std.U32 →
+  Bool →
+  Std.U8 →
+  Std.U32 →
+  Std.U32 →
+  Std.U32 →
+  Std.U32 →
+  magnetite_v2_validator.rv32i_trace.Rv32iBranchTraceKind
+| ConstantFolded :
+  Bool →
+  magnetite_v2_validator.rv32i_trace.Rv32iBranchTraceKind
+| SameTargetFolded : magnetite_v2_validator.rv32i_trace.Rv32iBranchTraceKind
+| JumpThreaded : magnetite_v2_validator.rv32i_trace.Rv32iBranchTraceKind
+| DeadBlock : magnetite_v2_validator.rv32i_trace.Rv32iBranchTraceKind
+
+/-- [magnetite_v2_validator::rv32i_trace::Rv32iBranchTraceEntry]
+    Source: 'crates/magnetite-v2-validator/src/rv32i_trace.rs', lines 52:0-56:1
+    Visibility: public -/
+structure magnetite_v2_validator.rv32i_trace.Rv32iBranchTraceEntry where
+  func_idx : Std.U32
+  orig_block : Std.U32
+  kind : magnetite_v2_validator.rv32i_trace.Rv32iBranchTraceKind
+
+/-- [magnetite_v2_validator::rv32i_trace::Rv32iBootBranchTraceKind]
+    Source: 'crates/magnetite-v2-validator/src/rv32i_trace.rs', lines 60:0-78:1
+    Visibility: public -/
+@[discriminant isize]
+inductive magnetite_v2_validator.rv32i_trace.Rv32iBootBranchTraceKind where
+| Emitted :
+  Std.U32 →
+  Std.U32 →
+  Std.U32 →
+  Bool →
+  Std.U8 →
+  Std.U32 →
+  Std.U32 →
+  Std.U32 →
+  Std.U32 →
+  magnetite_v2_validator.rv32i_trace.Rv32iBootBranchTraceKind
+| ConstantFolded :
+  Bool →
+  magnetite_v2_validator.rv32i_trace.Rv32iBootBranchTraceKind
+| SameTargetFolded :
+  magnetite_v2_validator.rv32i_trace.Rv32iBootBranchTraceKind
+| JumpThreaded : magnetite_v2_validator.rv32i_trace.Rv32iBootBranchTraceKind
+| DeadBlock : magnetite_v2_validator.rv32i_trace.Rv32iBootBranchTraceKind
+
+/-- [magnetite_v2_validator::rv32i_trace::Rv32iBootBranchTraceEntry]
+    Source: 'crates/magnetite-v2-validator/src/rv32i_trace.rs', lines 83:0-87:1
+    Visibility: public -/
+structure magnetite_v2_validator.rv32i_trace.Rv32iBootBranchTraceEntry where
+  func_idx : Std.U32
+  orig_block : Std.U32
+  kind : magnetite_v2_validator.rv32i_trace.Rv32iBootBranchTraceKind
+
+/-- [magnetite_v2_validator::rv32i_trace::choose_u32]:
+    Source: 'crates/magnetite-v2-validator/src/rv32i_trace.rs', lines 89:0-95:1 -/
+def magnetite_v2_validator.rv32i_trace.choose_u32
+  (cond : Bool) (a : Std.U32) (b : Std.U32) : Result Std.U32 := do
+  if cond
+  then ok a
+  else ok b
+
+/-- [magnetite_v2_validator::rv32i_trace::decode_branch_zero_info]:
+    Source: 'crates/magnetite-v2-validator/src/rv32i_trace.rs', lines 97:0-115:1 -/
+def magnetite_v2_validator.rv32i_trace.decode_branch_zero_info
+  (ins : magnetite_v2_validator.rv32i_isa.Rv32iInstr) :
+  Result (Option (Bool × Std.U8))
+  := do
+  match ins with
+  | magnetite_v2_validator.rv32i_isa.Rv32iInstr.Add _ _ _ => ok none
+  | magnetite_v2_validator.rv32i_isa.Rv32iInstr.Sub _ _ _ => ok none
+  | magnetite_v2_validator.rv32i_isa.Rv32iInstr.Sll _ _ _ => ok none
+  | magnetite_v2_validator.rv32i_isa.Rv32iInstr.Slt _ _ _ => ok none
+  | magnetite_v2_validator.rv32i_isa.Rv32iInstr.Sltu _ _ _ => ok none
+  | magnetite_v2_validator.rv32i_isa.Rv32iInstr.Xor _ _ _ => ok none
+  | magnetite_v2_validator.rv32i_isa.Rv32iInstr.Srl _ _ _ => ok none
+  | magnetite_v2_validator.rv32i_isa.Rv32iInstr.Sra _ _ _ => ok none
+  | magnetite_v2_validator.rv32i_isa.Rv32iInstr.Or _ _ _ => ok none
+  | magnetite_v2_validator.rv32i_isa.Rv32iInstr.And _ _ _ => ok none
+  | magnetite_v2_validator.rv32i_isa.Rv32iInstr.Addi _ _ _ => ok none
+  | magnetite_v2_validator.rv32i_isa.Rv32iInstr.Slti _ _ _ => ok none
+  | magnetite_v2_validator.rv32i_isa.Rv32iInstr.Sltiu _ _ _ => ok none
+  | magnetite_v2_validator.rv32i_isa.Rv32iInstr.Xori _ _ _ => ok none
+  | magnetite_v2_validator.rv32i_isa.Rv32iInstr.Ori _ _ _ => ok none
+  | magnetite_v2_validator.rv32i_isa.Rv32iInstr.Andi _ _ _ => ok none
+  | magnetite_v2_validator.rv32i_isa.Rv32iInstr.Slli _ _ _ => ok none
+  | magnetite_v2_validator.rv32i_isa.Rv32iInstr.Srli _ _ _ => ok none
+  | magnetite_v2_validator.rv32i_isa.Rv32iInstr.Srai _ _ _ => ok none
+  | magnetite_v2_validator.rv32i_isa.Rv32iInstr.Lb _ _ _ => ok none
+  | magnetite_v2_validator.rv32i_isa.Rv32iInstr.Lh _ _ _ => ok none
+  | magnetite_v2_validator.rv32i_isa.Rv32iInstr.Lw _ _ _ => ok none
+  | magnetite_v2_validator.rv32i_isa.Rv32iInstr.Lbu _ _ _ => ok none
+  | magnetite_v2_validator.rv32i_isa.Rv32iInstr.Lhu _ _ _ => ok none
+  | magnetite_v2_validator.rv32i_isa.Rv32iInstr.Jalr _ _ _ => ok none
+  | magnetite_v2_validator.rv32i_isa.Rv32iInstr.Sb _ _ _ => ok none
+  | magnetite_v2_validator.rv32i_isa.Rv32iInstr.Sh _ _ _ => ok none
+  | magnetite_v2_validator.rv32i_isa.Rv32iInstr.Sw _ _ _ => ok none
+  | magnetite_v2_validator.rv32i_isa.Rv32iInstr.Beq rs1 rs2 _ =>
+    if rs2 = magnetite_v2_validator.rv32i_isa.REG_ZERO
+    then ok (some (false, rs1))
+    else ok none
+  | magnetite_v2_validator.rv32i_isa.Rv32iInstr.Bne rs1 rs2 _ =>
+    if rs2 = magnetite_v2_validator.rv32i_isa.REG_ZERO
+    then ok (some (true, rs1))
+    else ok none
+  | magnetite_v2_validator.rv32i_isa.Rv32iInstr.Blt _ _ _ => ok none
+  | magnetite_v2_validator.rv32i_isa.Rv32iInstr.Bge _ _ _ => ok none
+  | magnetite_v2_validator.rv32i_isa.Rv32iInstr.Bltu _ _ _ => ok none
+  | magnetite_v2_validator.rv32i_isa.Rv32iInstr.Bgeu _ _ _ => ok none
+  | magnetite_v2_validator.rv32i_isa.Rv32iInstr.Lui _ _ => ok none
+  | magnetite_v2_validator.rv32i_isa.Rv32iInstr.Auipc _ _ => ok none
+  | magnetite_v2_validator.rv32i_isa.Rv32iInstr.Jal _ _ => ok none
+
+/-- [magnetite_v2_validator::rv32i_trace::build_rv32i_trace_entry]:
+    Source: 'crates/magnetite-v2-validator/src/rv32i_trace.rs', lines 117:0-184:1 -/
+def magnetite_v2_validator.rv32i_trace.build_rv32i_trace_entry
+  (opt : ModuleV2) (plan : magnetite_v2_validator.rv32i_val.Rv32iPlan)
+  (prog : Slice magnetite_v2_validator.rv32i_isa.Rv32iInstr)
+  (prov : magnetite_v2_validator.ir_opt.IrBranchProvenance) :
+  Result (Option magnetite_v2_validator.rv32i_trace.Rv32iBranchTraceEntry)
+  := do
+  match prov.outcome with
+  | magnetite_v2_validator.ir_opt.IrBranchOutcome.Surviving opt_block =>
+    let fi ← lift (UScalar.cast .Usize prov.func_idx)
+    let ob ← lift (UScalar.cast .Usize opt_block)
+    let i := alloc.vec.Vec.len opt.functions
+    if fi >= i
+    then ok none
+    else
+      let i1 := alloc.vec.Vec.len plan.funcs
+      if fi >= i1
+      then ok none
+      else
+        let opt_f ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+            FunctionV2) opt.functions fi
+        let fplan ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+            magnetite_v2_validator.rv32i_val.Rv32iFuncPlan) plan.funcs fi
+        let i2 := alloc.vec.Vec.len opt_f.blocks
+        if ob >= i2
+        then ok none
+        else
+          let i3 := alloc.vec.Vec.len fplan.blocks
+          if ob >= i3
+          then ok none
+          else
+            let bv ←
+              alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                BlockV2) opt_f.blocks ob
+            match bv.term with
+            | TermV2.Jump _ _ => ok none
+            | TermV2.BrIf _ then_target _ else_target _ =>
+              let then_t ← lift (UScalar.cast .Usize then_target)
+              let else_t ← lift (UScalar.cast .Usize else_target)
+              let i4 := alloc.vec.Vec.len fplan.blocks
+              if then_t >= i4
+              then ok none
+              else
+                let i5 := alloc.vec.Vec.len fplan.blocks
+                if else_t >= i5
+                then ok none
+                else
+                  let bplan ←
+                    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                      magnetite_v2_validator.rv32i_val.Rv32iBlockPlan)
+                      fplan.blocks ob
+                  let br_idx ← lift (UScalar.cast .Usize bplan.br_idx)
+                  let stub2 ← lift (UScalar.cast .Usize bplan.else_stub_idx)
+                  let i6 := Slice.len prog
+                  if br_idx >= i6
+                  then ok none
+                  else
+                    let i7 ← br_idx + 1#usize
+                    let i8 := Slice.len prog
+                    if i7 > i8
+                    then ok none
+                    else
+                      let i9 := Slice.len prog
+                      if stub2 > i9
+                      then ok none
+                      else
+                        let rii ← Slice.index_usize prog br_idx
+                        let o ←
+                          magnetite_v2_validator.rv32i_trace.decode_branch_zero_info
+                            rii
+                        match o with
+                        | none => ok none
+                        | some info =>
+                          let (is_bne, cond_reg) := info
+                          let branch_pc_offset ←
+                            lift (core.num.U32.wrapping_mul bplan.br_idx 4#u32)
+                          let i10 ←
+                            lift (core.num.U32.wrapping_add bplan.br_idx 1#u32)
+                          let fall_pc_offset ←
+                            lift (core.num.U32.wrapping_mul i10 4#u32)
+                          let taken_pc_offset ←
+                            lift (core.num.U32.wrapping_mul bplan.else_stub_idx
+                              4#u32)
+                          let then_edge_pc_offset ←
+                            magnetite_v2_validator.rv32i_trace.choose_u32
+                              is_bne taken_pc_offset fall_pc_offset
+                          let else_edge_pc_offset ←
+                            magnetite_v2_validator.rv32i_trace.choose_u32
+                              is_bne fall_pc_offset taken_pc_offset
+                          let ribp ←
+                            alloc.vec.Vec.index
+                              (core.slice.index.SliceIndexUsizeSlice
+                              magnetite_v2_validator.rv32i_val.Rv32iBlockPlan)
+                              fplan.blocks then_t
+                          let then_block_pc_offset ←
+                            lift (core.num.U32.wrapping_mul ribp.start_idx
+                              4#u32)
+                          let ribp1 ←
+                            alloc.vec.Vec.index
+                              (core.slice.index.SliceIndexUsizeSlice
+                              magnetite_v2_validator.rv32i_val.Rv32iBlockPlan)
+                              fplan.blocks else_t
+                          let else_block_pc_offset ←
+                            lift (core.num.U32.wrapping_mul ribp1.start_idx
+                              4#u32)
+                          ok (some
+                            {
+                              func_idx := prov.func_idx,
+                              orig_block := prov.orig_block,
+                              kind :=
+                                (magnetite_v2_validator.rv32i_trace.Rv32iBranchTraceKind.Emitted
+                                  opt_block
+                                  branch_pc_offset
+                                  is_bne
+                                  cond_reg
+                                  then_edge_pc_offset
+                                  else_edge_pc_offset
+                                  then_block_pc_offset
+                                  else_block_pc_offset)
+                            })
+            | TermV2.Return _ => ok none
+  | magnetite_v2_validator.ir_opt.IrBranchOutcome.ConstantFolded taken =>
+    ok (some
+      {
+        func_idx := prov.func_idx,
+        orig_block := prov.orig_block,
+        kind :=
+          (magnetite_v2_validator.rv32i_trace.Rv32iBranchTraceKind.ConstantFolded
+            taken)
+      })
+  | magnetite_v2_validator.ir_opt.IrBranchOutcome.SameTargetFolded =>
+    ok (some
+      {
+        func_idx := prov.func_idx,
+        orig_block := prov.orig_block,
+        kind :=
+          magnetite_v2_validator.rv32i_trace.Rv32iBranchTraceKind.SameTargetFolded
+      })
+  | magnetite_v2_validator.ir_opt.IrBranchOutcome.JumpThreaded =>
+    ok (some
+      {
+        func_idx := prov.func_idx,
+        orig_block := prov.orig_block,
+        kind :=
+          magnetite_v2_validator.rv32i_trace.Rv32iBranchTraceKind.JumpThreaded
+      })
+  | magnetite_v2_validator.ir_opt.IrBranchOutcome.DeadBlock =>
+    ok (some
+      {
+        func_idx := prov.func_idx,
+        orig_block := prov.orig_block,
+        kind :=
+          magnetite_v2_validator.rv32i_trace.Rv32iBranchTraceKind.DeadBlock
+      })
+
+/-- [magnetite_v2_validator::rv32i_trace::build_rv32i_trace_at]:
+    Source: 'crates/magnetite-v2-validator/src/rv32i_trace.rs', lines 186:0-205:1 -/
+def magnetite_v2_validator.rv32i_trace.build_rv32i_trace_at
+  (opt : ModuleV2) (plan : magnetite_v2_validator.rv32i_val.Rv32iPlan)
+  (prog : Slice magnetite_v2_validator.rv32i_isa.Rv32iInstr)
+  (provs : Slice magnetite_v2_validator.ir_opt.IrBranchProvenance)
+  (i : Std.Usize)
+  (out : alloc.vec.Vec
+  magnetite_v2_validator.rv32i_trace.Rv32iBranchTraceEntry) :
+  Result (Option (alloc.vec.Vec
+    magnetite_v2_validator.rv32i_trace.Rv32iBranchTraceEntry))
+  := do
+  let i1 := Slice.len provs
+  if i >= i1
+  then ok (some out)
+  else
+    let ibp ← Slice.index_usize provs i
+    let o ←
+      magnetite_v2_validator.rv32i_trace.build_rv32i_trace_entry opt plan prog
+        ibp
+    match o with
+    | none => ok none
+    | some entry =>
+      let out1 ← alloc.vec.Vec.push out entry
+      let i2 ← i + 1#usize
+      magnetite_v2_validator.rv32i_trace.build_rv32i_trace_at opt plan prog
+        provs i2 out1
+partial_fixpoint
+
+/-- [magnetite_v2_validator::rv32i_trace::extract_rv32i_v2_branch_trace]:
+    Source: 'crates/magnetite-v2-validator/src/rv32i_trace.rs', lines 212:0-231:1
+    Visibility: public -/
+def magnetite_v2_validator.rv32i_trace.extract_rv32i_v2_branch_trace
+  (orig : ModuleV2) (opt : ModuleV2)
+  (cert : magnetite_v2_validator.ir_opt.OptCert)
+  (plan : magnetite_v2_validator.rv32i_val.Rv32iPlan)
+  (code_bytes : Slice Std.U8) :
+  Result (Option (alloc.vec.Vec
+    magnetite_v2_validator.rv32i_trace.Rv32iBranchTraceEntry))
+  := do
+  let b ←
+    magnetite_v2_validator.validate_v2_pipeline orig opt cert plan code_bytes
+  if b
+  then
+    let o ← magnetite_v2_validator.rv32i_isa.decode_code_bytes code_bytes
+    match o with
+    | none => ok none
+    | some p =>
+      let o1 ←
+        magnetite_v2_validator.ir_opt.extract_ir_branch_provenance orig opt
+          cert
+      match o1 with
+      | none => ok none
+      | some p1 =>
+        let s := alloc.vec.Vec.deref p
+        let s1 := alloc.vec.Vec.deref p1
+        magnetite_v2_validator.rv32i_trace.build_rv32i_trace_at opt plan s s1
+          0#usize (alloc.vec.Vec.new
+          magnetite_v2_validator.rv32i_trace.Rv32iBranchTraceEntry)
+  else ok none
+
+/-- [magnetite_v2_validator::rv32i_trace::lift_boot_trace_entry]:
+    Source: 'crates/magnetite-v2-validator/src/rv32i_trace.rs', lines 233:0-267:1 -/
+def magnetite_v2_validator.rv32i_trace.lift_boot_trace_entry
+  (code_base : Std.U32)
+  (e : magnetite_v2_validator.rv32i_trace.Rv32iBranchTraceEntry) :
+  Result magnetite_v2_validator.rv32i_trace.Rv32iBootBranchTraceEntry
+  := do
+  match e.kind with
+  | magnetite_v2_validator.rv32i_trace.Rv32iBranchTraceKind.Emitted opt_block
+    branch_pc_offset is_bne cond_reg then_edge_pc_offset else_edge_pc_offset
+    then_block_pc_offset else_block_pc_offset =>
+    let i ← lift (core.num.U32.wrapping_add code_base branch_pc_offset)
+    let i1 ← lift (core.num.U32.wrapping_add code_base then_edge_pc_offset)
+    let i2 ← lift (core.num.U32.wrapping_add code_base else_edge_pc_offset)
+    let i3 ← lift (core.num.U32.wrapping_add code_base then_block_pc_offset)
+    let i4 ← lift (core.num.U32.wrapping_add code_base else_block_pc_offset)
+    ok
+      {
+        func_idx := e.func_idx,
+        orig_block := e.orig_block,
+        kind :=
+          (magnetite_v2_validator.rv32i_trace.Rv32iBootBranchTraceKind.Emitted
+            opt_block
+            branch_pc_offset
+            i
+            is_bne
+            cond_reg
+            i1
+            i2
+            i3
+            i4)
+      }
+  | magnetite_v2_validator.rv32i_trace.Rv32iBranchTraceKind.ConstantFolded
+    taken =>
+    ok
+      {
+        func_idx := e.func_idx,
+        orig_block := e.orig_block,
+        kind :=
+          (magnetite_v2_validator.rv32i_trace.Rv32iBootBranchTraceKind.ConstantFolded
+            taken)
+      }
+  | magnetite_v2_validator.rv32i_trace.Rv32iBranchTraceKind.SameTargetFolded =>
+    ok
+      {
+        func_idx := e.func_idx,
+        orig_block := e.orig_block,
+        kind :=
+          magnetite_v2_validator.rv32i_trace.Rv32iBootBranchTraceKind.SameTargetFolded
+      }
+  | magnetite_v2_validator.rv32i_trace.Rv32iBranchTraceKind.JumpThreaded =>
+    ok
+      {
+        func_idx := e.func_idx,
+        orig_block := e.orig_block,
+        kind :=
+          magnetite_v2_validator.rv32i_trace.Rv32iBootBranchTraceKind.JumpThreaded
+      }
+  | magnetite_v2_validator.rv32i_trace.Rv32iBranchTraceKind.DeadBlock =>
+    ok
+      {
+        func_idx := e.func_idx,
+        orig_block := e.orig_block,
+        kind :=
+          magnetite_v2_validator.rv32i_trace.Rv32iBootBranchTraceKind.DeadBlock
+      }
+
+/-- [magnetite_v2_validator::rv32i_trace::lift_boot_trace_at]:
+    Source: 'crates/magnetite-v2-validator/src/rv32i_trace.rs', lines 269:0-281:1 -/
+def magnetite_v2_validator.rv32i_trace.lift_boot_trace_at
+  (code_base : Std.U32)
+  (entries : Slice magnetite_v2_validator.rv32i_trace.Rv32iBranchTraceEntry)
+  (i : Std.Usize)
+  (out : alloc.vec.Vec
+  magnetite_v2_validator.rv32i_trace.Rv32iBootBranchTraceEntry) :
+  Result (alloc.vec.Vec
+    magnetite_v2_validator.rv32i_trace.Rv32iBootBranchTraceEntry)
+  := do
+  let i1 := Slice.len entries
+  if i >= i1
+  then ok out
+  else
+    let ribte ← Slice.index_usize entries i
+    let ribbte ←
+      magnetite_v2_validator.rv32i_trace.lift_boot_trace_entry code_base ribte
+    let out1 ← alloc.vec.Vec.push out ribbte
+    let i2 ← i + 1#usize
+    magnetite_v2_validator.rv32i_trace.lift_boot_trace_at code_base entries i2
+      out1
+partial_fixpoint
+
+/-- [magnetite_v2_validator::rv32i_trace::extract_rv32i_v2_boot_branch_trace]:
+    Source: 'crates/magnetite-v2-validator/src/rv32i_trace.rs', lines 288:0-306:1
+    Visibility: public -/
+def magnetite_v2_validator.rv32i_trace.extract_rv32i_v2_boot_branch_trace
+  (orig : ModuleV2) (opt : ModuleV2)
+  (cert : magnetite_v2_validator.ir_opt.OptCert)
+  (plan : magnetite_v2_validator.rv32i_val.Rv32iPlan)
+  (code_bytes : Slice Std.U8)
+  (cfg : magnetite_v2_validator.rv32i_image.BootImageConfig) :
+  Result (Option (alloc.vec.Vec
+    magnetite_v2_validator.rv32i_trace.Rv32iBootBranchTraceEntry))
+  := do
+  let o ←
+    magnetite_v2_validator.rv32i_image.build_rv32i_v2_boot_image orig opt cert
+      plan code_bytes cfg
+  match o with
+  | none => ok none
+  | some img =>
+    let o1 ←
+      magnetite_v2_validator.rv32i_trace.extract_rv32i_v2_branch_trace orig opt
+        cert plan code_bytes
+    match o1 with
+    | none => ok none
+    | some e =>
+      let code_base ←
+        lift (core.num.U32.wrapping_add cfg.image_base img.stub_bytes_len)
+      let s := alloc.vec.Vec.deref e
+      let v ←
+        magnetite_v2_validator.rv32i_trace.lift_boot_trace_at code_base s
+          0#usize (alloc.vec.Vec.new
+          magnetite_v2_validator.rv32i_trace.Rv32iBootBranchTraceEntry)
+      ok (some v)
 
 end magnetite_ir_v2

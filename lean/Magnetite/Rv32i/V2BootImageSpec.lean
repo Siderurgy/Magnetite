@@ -121,9 +121,9 @@ def emitBootStubBytes (cfg : BootImageConfig) (entryIdx : Nat) (hasMem : Bool)
   encodeProgram (emitBootStubInstrs cfg entryIdx hasMem argWords)
 
 /-- Fail-closed pure Lean specification of `magnetite_v2_validator::rv32i_image::build_rv32i_v2_boot_image`. -/
-def buildRv32iV2BootImage (orig opt : ModuleV2) (plan : Rv32iPlan) (codeBytes : List UInt8)
-    (cfg : BootImageConfig) : Option BootImage :=
-  if !(validateIrOpt orig opt && validateRv32iV2 opt plan codeBytes) then none
+def buildRv32iV2BootImage (orig opt : ModuleV2) (cert : OptCert) (plan : Rv32iPlan)
+    (codeBytes : List UInt8) (cfg : BootImageConfig) : Option BootImage :=
+  if !(validateIrOpt orig opt cert && validateRv32iV2 opt plan codeBytes) then none
   else
     let fi := orig.entryFunc
     match orig.functions[fi]?, plan.funcs[fi]? with

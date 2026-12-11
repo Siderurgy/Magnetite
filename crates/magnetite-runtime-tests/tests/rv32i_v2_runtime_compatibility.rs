@@ -1586,7 +1586,7 @@ fn committed_bootable_flat_image_boots_from_reset_on_sail_and_rrs() {
     let m = gcd_plus_one();
     let art = compile_v2_verified(&m).expect("gcd_plus_one compiles");
     let cfg = DEFAULT_BOOT_IMAGE_CONFIG;
-    let built = build_rv32i_v2_boot_image(&m, &art.opt_module, &art.plan, &art.code_bytes, cfg)
+    let built = build_rv32i_v2_boot_image(&m, &art.opt_module, &art.opt_cert, &art.plan, &art.code_bytes, cfg)
         .expect("verified boot builder must accept gcd_plus_one");
     assert_eq!(built.image_bytes, committed_img);
     assert_eq!(built.halt_offset, cert_halt_offset);
@@ -1634,7 +1634,7 @@ fn bootable_flat_image_u64_linear_memory_boots_from_reset_on_sail_and_rrs() {
     let m = u64_mem_mix();
     let art = compile_v2_verified(&m).expect("u64_mem_mix compiles");
     let cfg = DEFAULT_BOOT_IMAGE_CONFIG;
-    let built = build_rv32i_v2_boot_image(&m, &art.opt_module, &art.plan, &art.code_bytes, cfg)
+    let built = build_rv32i_v2_boot_image(&m, &art.opt_module, &art.opt_cert, &art.plan, &art.code_bytes, cfg)
         .expect("verified boot builder must accept u64_mem_mix");
     validate_disassembly_v2(&built.image_bytes);
 
@@ -1683,7 +1683,7 @@ fn boot_image_builder_rejects_invalid_configs_and_recursive_modules() {
     let m_gcd = gcd_plus_one();
     let art_gcd = compile_v2_verified(&m_gcd).unwrap();
     let ok_cfg = DEFAULT_BOOT_IMAGE_CONFIG;
-    assert!(build_rv32i_v2_boot_image(&m_gcd, &art_gcd.opt_module, &art_gcd.plan, &art_gcd.code_bytes, ok_cfg).is_some());
+    assert!(build_rv32i_v2_boot_image(&m_gcd, &art_gcd.opt_module, &art_gcd.opt_cert, &art_gcd.plan, &art_gcd.code_bytes, ok_cfg).is_some());
 
     // 1. Misaligned regions
     for bad in [
@@ -1692,16 +1692,16 @@ fn boot_image_builder_rejects_invalid_configs_and_recursive_modules() {
         BootImageConfig { mem_base: ok_cfg.mem_base + 2, ..ok_cfg },
         BootImageConfig { args_base: ok_cfg.args_base + 2, ..ok_cfg },
     ] {
-        assert!(build_rv32i_v2_boot_image(&m_gcd, &art_gcd.opt_module, &art_gcd.plan, &art_gcd.code_bytes, bad).is_none());
+        assert!(build_rv32i_v2_boot_image(&m_gcd, &art_gcd.opt_module, &art_gcd.opt_cert, &art_gcd.plan, &art_gcd.code_bytes, bad).is_none());
     }
 
     // 2. Insufficient stack budget (< static_peak_stack = 32) or budget > stack_top
     assert!(build_rv32i_v2_boot_image(
-        &m_gcd, &art_gcd.opt_module, &art_gcd.plan, &art_gcd.code_bytes,
+        &m_gcd, &art_gcd.opt_module, &art_gcd.opt_cert, &art_gcd.plan, &art_gcd.code_bytes,
         BootImageConfig { stack_budget: 16, ..ok_cfg }
     ).is_none());
     assert!(build_rv32i_v2_boot_image(
-        &m_gcd, &art_gcd.opt_module, &art_gcd.plan, &art_gcd.code_bytes,
+        &m_gcd, &art_gcd.opt_module, &art_gcd.opt_cert, &art_gcd.plan, &art_gcd.code_bytes,
         BootImageConfig { stack_top: 0x100, stack_budget: 0x200, ..ok_cfg }
     ).is_none());
 
@@ -1727,7 +1727,7 @@ fn boot_image_builder_rejects_invalid_configs_and_recursive_modules() {
         BootImageConfig { args_base: 0xFFFF_FFFC, ..ok_cfg },
     ] {
         assert!(
-            build_rv32i_v2_boot_image(&m_mem, &art_mem.opt_module, &art_mem.plan, &art_mem.code_bytes, bad).is_none(),
+            build_rv32i_v2_boot_image(&m_mem, &art_mem.opt_module, &art_mem.opt_cert, &art_mem.plan, &art_mem.code_bytes, bad).is_none(),
             "expected rejection for overlapping/wraparound config {bad:?}"
         );
     }
@@ -1735,10 +1735,867 @@ fn boot_image_builder_rejects_invalid_configs_and_recursive_modules() {
     // 4. Recursive module rejected fail-closed (no static peak stack bound)
     let m_fib = fib_rec();
     let art_fib = compile_v2_verified(&m_fib).unwrap();
-    assert!(build_rv32i_v2_boot_image(&m_fib, &art_fib.opt_module, &art_fib.plan, &art_fib.code_bytes, ok_cfg).is_none());
+    assert!(build_rv32i_v2_boot_image(&m_fib, &art_fib.opt_module, &art_fib.opt_cert, &art_fib.plan, &art_fib.code_bytes, ok_cfg).is_none());
 
     // 5. Corrupted .text byte rejected fail-closed
     let mut bad_code = art_gcd.code_bytes.clone();
     bad_code[0] ^= 0x01;
-    assert!(build_rv32i_v2_boot_image(&m_gcd, &art_gcd.opt_module, &art_gcd.plan, &bad_code, ok_cfg).is_none());
+    assert!(build_rv32i_v2_boot_image(&m_gcd, &art_gcd.opt_module, &art_gcd.opt_cert, &art_gcd.plan, &bad_code, ok_cfg).is_none());
+}
+
+// ============================================================================
+// External Frontend Binary Interchange (--dump-ir / --in-ir),
+// Gate 1 Witness-Driven CFG & CSE Negative Tests,
+// and DAL-A Branch Traceability Verification on Sail v0.17 & rrs-lib
+// ============================================================================
+
+/// Multi-branch CFG fixture exercising EVERY Gate 1 CFG + CSE optimization and
+/// branch-provenance outcome in a single acyclic module:
+/// - Block 0 (live entry -> opt 0): intra-block CSE (`(a + b) ^ (b + a)` = 0 via swapped-comm CSE),
+///   associative constant reassociation (`(a + 3) + 5`), variable cancellation (`(a + b) - b`),
+///   then jumps to Block 1 (constant-folded `BrIf` with `cond = 1`).
+/// - Block 1 (folded trampoline / constant-folded `BrIf` -> `ConstantFolded { taken: true }`):
+///   `cond = 1`, `BrIf` to Block 2 (then) vs Block 7 (dead unreachable block).
+/// - Block 2 (live loop header): `BrIf` (`n == 0` -> Block 5, else Block 3) => `Emitted`.
+/// - Block 3 (empty trampoline block jumping to Block 4): folded away via jump threading!
+/// - Block 4 (live loop body): `BrIf` (`n > acc` -> Block 6, else Block 6 with same args? No,
+///   distinct branches to test both `Emitted` and `SameTargetFolded`!):
+///   Block 4 has a `BrIf` (`n & 1` -> Block 6 vs Block 8) => `Emitted`.
+/// - Block 5 (live return block): same-target `BrIf` (`a` -> Block 9 [acc] vs Block 9 [acc])
+///   => `SameTargetFolded`, jumping to Block 9 (return).
+/// - Block 6 (live then-arm): updates `acc = acc + n`, jumps back to Block 2.
+/// - Block 7 (unreachable dead block containing a `BrIf`): eliminated => `DeadBlock`.
+/// - Block 8 (live else-arm): updates `acc = acc ^ n`, jumps back to Block 2.
+/// - Block 9 (live exit block): returns `acc`.
+fn build_cfg_opt_and_branch_trace_fixture() -> ModuleV2 {
+    let f = FunctionV2 {
+        name: b"cfg_trace_mix".to_vec(),
+        value_types: vec![
+            IntTy::U32, // 0: entry a
+            IntTy::U32, // 1: entry n
+            IntTy::U32, // 2: a + n
+            IntTy::U32, // 3: n + a  (CSE with 2!)
+            IntTy::U32, // 4: (a + n) ^ (n + a) = 0
+            IntTy::U32, // 5: 3
+            IntTy::U32, // 6: a + 3
+            IntTy::U32, // 7: 5
+            IntTy::U32, // 8: (a + 3) + 5  (reassoc -> a + 8)
+            IntTy::U32, // 9: (a + n) - n  (var cancel -> a)
+            IntTy::U32, // 10: ((a + 8) + 0) ^ a  (= (a + 8) ^ a)
+            IntTy::U32, // 11: 1 (const cond for folded BrIf)
+            // Block 1 params (const-folded BrIf)
+            IntTy::U32, // 12: b1 acc
+            IntTy::U32, // 13: b1 n
+            IntTy::U32, // 14: b1 const 1
+            // Block 2 params (loop header)
+            IntTy::U32, // 15: b2 acc
+            IntTy::U32, // 16: b2 n
+            IntTy::U32, // 17: 0
+            IntTy::U32, // 18: n == 0
+            // Block 3 params (empty trampoline -> Block 4)
+            IntTy::U32, // 19: b3 acc
+            IntTy::U32, // 20: b3 n
+            // Block 4 params (loop body)
+            IntTy::U32, // 21: b4 acc
+            IntTy::U32, // 22: b4 n
+            IntTy::U32, // 23: 1
+            IntTy::U32, // 24: n & 1
+            // Block 5 params (same-target BrIf -> Block 9)
+            IntTy::U32, // 25: b5 acc
+            // Block 6 params (odd branch)
+            IntTy::U32, // 26: b6 acc
+            IntTy::U32, // 27: b6 n
+            IntTy::U32, // 28: acc + n
+            IntTy::U32, // 29: 1
+            IntTy::U32, // 30: n - 1
+            // Block 7 params (dead unreachable block with BrIf)
+            IntTy::U32, // 31: b7 x
+            // Block 8 params (even branch)
+            IntTy::U32, // 32: b8 acc
+            IntTy::U32, // 33: b8 n
+            IntTy::U32, // 34: acc ^ n
+            IntTy::U32, // 35: 1
+            IntTy::U32, // 36: n - 1
+            // Block 9 params (return)
+            IntTy::U32, // 37: b9 ret
+            // Extra helper value for entry
+            IntTy::U32, // 38: v8 + v4
+        ],
+        param_count: 2,
+        ret_ty: IntTy::U32,
+        blocks: vec![
+            // Block 0: entry with CSE + reassoc + var-cancel -> jump to Block 1
+            BlockV2 {
+                params: vec![0, 1],
+                instrs: vec![
+                    InstrV2::Binary { dst: 2, op: BinOpV2::Add, op_ty: IntTy::U32, lhs: 0, rhs: 1 },
+                    InstrV2::Binary { dst: 3, op: BinOpV2::Add, op_ty: IntTy::U32, lhs: 1, rhs: 0 },
+                    InstrV2::Binary { dst: 4, op: BinOpV2::Xor, op_ty: IntTy::U32, lhs: 2, rhs: 3 },
+                    InstrV2::Const { dst: 5, ty: IntTy::U32, val: 3 },
+                    InstrV2::Binary { dst: 6, op: BinOpV2::Add, op_ty: IntTy::U32, lhs: 0, rhs: 5 },
+                    InstrV2::Const { dst: 7, ty: IntTy::U32, val: 5 },
+                    InstrV2::Binary { dst: 8, op: BinOpV2::Add, op_ty: IntTy::U32, lhs: 6, rhs: 7 },
+                    InstrV2::Binary { dst: 9, op: BinOpV2::Sub, op_ty: IntTy::U32, lhs: 2, rhs: 1 },
+                    InstrV2::Binary { dst: 38, op: BinOpV2::Add, op_ty: IntTy::U32, lhs: 8, rhs: 4 },
+                    InstrV2::Binary { dst: 10, op: BinOpV2::Xor, op_ty: IntTy::U32, lhs: 38, rhs: 9 },
+                    InstrV2::Const { dst: 11, ty: IntTy::U32, val: 1 },
+                ],
+                term: TermV2::Jump { target: 1, args: vec![10, 1] },
+            },
+            // Block 1: constant-folded BrIf (cond = 1 -> always Block 2, never dead Block 7)
+            BlockV2 {
+                params: vec![12, 13],
+                instrs: vec![
+                    InstrV2::Const { dst: 14, ty: IntTy::U32, val: 1 },
+                ],
+                term: TermV2::BrIf {
+                    cond: 14,
+                    then_target: 2,
+                    then_args: vec![12, 13],
+                    else_target: 7,
+                    else_args: vec![12],
+                },
+            },
+            // Block 2: loop header (Emitted BrIf)
+            BlockV2 {
+                params: vec![15, 16],
+                instrs: vec![
+                    InstrV2::Const { dst: 17, ty: IntTy::U32, val: 0 },
+                    InstrV2::Binary { dst: 18, op: BinOpV2::Eq, op_ty: IntTy::U32, lhs: 16, rhs: 17 },
+                ],
+                term: TermV2::BrIf {
+                    cond: 18,
+                    then_target: 5,
+                    then_args: vec![15],
+                    else_target: 3,
+                    else_args: vec![15, 16],
+                },
+            },
+            // Block 3: empty trampoline forwarding directly to Block 4 (folded away by jump threading!)
+            BlockV2 {
+                params: vec![19, 20],
+                instrs: vec![],
+                term: TermV2::Jump { target: 4, args: vec![19, 20] },
+            },
+            // Block 4: loop body (Emitted BrIf on n & 1)
+            BlockV2 {
+                params: vec![21, 22],
+                instrs: vec![
+                    InstrV2::Const { dst: 23, ty: IntTy::U32, val: 1 },
+                    InstrV2::Binary { dst: 24, op: BinOpV2::And, op_ty: IntTy::U32, lhs: 22, rhs: 23 },
+                ],
+                term: TermV2::BrIf {
+                    cond: 24,
+                    then_target: 6,
+                    then_args: vec![21, 22],
+                    else_target: 8,
+                    else_args: vec![21, 22],
+                },
+            },
+            // Block 5: same-target BrIf -> Block 9 (SameTargetFolded!)
+            BlockV2 {
+                params: vec![25],
+                instrs: vec![],
+                term: TermV2::BrIf {
+                    cond: 25,
+                    then_target: 9,
+                    then_args: vec![25],
+                    else_target: 9,
+                    else_args: vec![25],
+                },
+            },
+            // Block 6: odd step
+            BlockV2 {
+                params: vec![26, 27],
+                instrs: vec![
+                    InstrV2::Binary { dst: 28, op: BinOpV2::Add, op_ty: IntTy::U32, lhs: 26, rhs: 27 },
+                    InstrV2::Const { dst: 29, ty: IntTy::U32, val: 1 },
+                    InstrV2::Binary { dst: 30, op: BinOpV2::Sub, op_ty: IntTy::U32, lhs: 27, rhs: 29 },
+                ],
+                term: TermV2::Jump { target: 2, args: vec![28, 30] },
+            },
+            // Block 7: unreachable dead block containing a BrIf (DeadBlock!)
+            BlockV2 {
+                params: vec![31],
+                instrs: vec![],
+                term: TermV2::BrIf {
+                    cond: 31,
+                    then_target: 9,
+                    then_args: vec![31],
+                    else_target: 9,
+                    else_args: vec![31],
+                },
+            },
+            // Block 8: even step
+            BlockV2 {
+                params: vec![32, 33],
+                instrs: vec![
+                    InstrV2::Binary { dst: 34, op: BinOpV2::Xor, op_ty: IntTy::U32, lhs: 32, rhs: 33 },
+                    InstrV2::Const { dst: 35, ty: IntTy::U32, val: 1 },
+                    InstrV2::Binary { dst: 36, op: BinOpV2::Sub, op_ty: IntTy::U32, lhs: 33, rhs: 35 },
+                ],
+                term: TermV2::Jump { target: 2, args: vec![34, 36] },
+            },
+            // Block 9: return
+            BlockV2 {
+                params: vec![37],
+                instrs: vec![],
+                term: TermV2::Return { val: 37 },
+            },
+        ],
+    };
+    ModuleV2 {
+        version: MINI_IR_V2_VERSION,
+        feature_flags: 0,
+        mem_size: 0,
+        entry_func: 0,
+        functions: vec![f],
+    }
+}
+
+/// Boot a flat image on `rrs-lib`, returning `(ret_val, final_mem, executed_branches)`
+/// where each executed branch is `(branch_pc, is_bne, cond_reg, next_pc)`.
+fn boot_image_on_rrs_with_branch_trace(
+    m: &ModuleV2,
+    cfg: magnetite_v2_validator::BootImageConfig,
+    image_bytes: &[u8],
+    halt_offset: u32,
+    args: &[u64],
+    init_mem: &[u8],
+) -> (u64, Vec<u8>, Vec<(u32, bool, u8, u32)>) {
+    const RAM_SIZE: usize = 0xC000;
+    let halt_pc = cfg.image_base.wrapping_add(halt_offset);
+    let args_bytes = flatten_entry_args_le(m, args);
+
+    let mut ram = BasedRecordingRam::new_with_canaries(cfg.image_base, RAM_SIZE);
+    ram.load_bytes_untracked(cfg.image_base, image_bytes);
+    if !args_bytes.is_empty() {
+        ram.load_bytes_untracked(cfg.args_base, &args_bytes);
+    }
+    if m.mem_size > 0 {
+        ram.load_bytes_untracked(cfg.mem_base, init_mem);
+    }
+
+    let mut hart = HartState::new();
+    hart.pc = cfg.image_base;
+    for r in 1..32 {
+        hart.registers[r] = 0xDEAD_0000 ^ ((r as u32) * 0x0101_0101);
+    }
+
+    let mut branches = Vec::new();
+    let mut steps = 0usize;
+    let max_steps = 200_000usize;
+    while hart.pc != halt_pc {
+        assert!(steps < max_steps, "rrs-lib exceeded step limit");
+        let pc_before = hart.pc;
+        let word = ram.read_mem(pc_before, MemAccessSize::Word).unwrap();
+        let decoded = riscv_decode::decode(word).unwrap();
+        let br_info = match decoded {
+            DecodedInstr::Beq(b) => Some((false, b.rs1() as u8)),
+            DecodedInstr::Bne(b) => Some((true, b.rs1() as u8)),
+            _ => None,
+        };
+        let mut exec = InstructionExecutor {
+            hart_state: &mut hart,
+            mem: &mut ram,
+        };
+        exec.step()
+            .unwrap_or_else(|e| panic!("rrs-lib trapped at pc=0x{pc_before:08X}: {e:?}"));
+        if let Some((is_bne, rs1)) = br_info {
+            branches.push((pc_before, is_bne, rs1, hart.pc));
+        }
+        steps += 1;
+    }
+
+    let f = &m.functions[m.entry_func as usize];
+    let ret_val = if f.ret_ty.is_64() {
+        (hart.registers[10] as u64) | ((hart.registers[11] as u64) << 32)
+    } else {
+        magnetite_ir_v2::mask_val(f.ret_ty, hart.registers[10] as u64)
+    };
+    let final_mem = if m.mem_size > 0 {
+        ram.slice(cfg.mem_base, m.mem_size as usize).to_vec()
+    } else {
+        Vec::new()
+    };
+    (ret_val, final_mem, branches)
+}
+
+/// Boot a flat image on pinned Sail RISC-V v0.17 with `--trace-instr` and extract every
+/// dynamically executed conditional branch `(branch_pc, is_bne, cond_reg, next_pc)`.
+fn boot_image_on_sail_branch_trace(
+    m: &ModuleV2,
+    cfg: magnetite_v2_validator::BootImageConfig,
+    image_bytes: &[u8],
+    halt_offset: u32,
+    args: &[u64],
+    init_mem: &[u8],
+) -> Vec<(u32, bool, u8, u32)> {
+    const RAM_SIZE: usize = 0xC000;
+    let halt_pc = cfg.image_base.wrapping_add(halt_offset);
+    let args_bytes = flatten_entry_args_le(m, args);
+
+    let mut ram = vec![0u8; RAM_SIZE];
+    ram[0..image_bytes.len()].copy_from_slice(image_bytes);
+    let args_off = (cfg.args_base - cfg.image_base) as usize;
+    if !args_bytes.is_empty() {
+        ram[args_off..args_off + args_bytes.len()].copy_from_slice(&args_bytes);
+    }
+    let mem_off = (cfg.mem_base - cfg.image_base) as usize;
+    if m.mem_size > 0 {
+        ram[mem_off..mem_off + init_mem.len()].copy_from_slice(init_mem);
+    }
+
+    let mem_aligned = ((m.mem_size + 3) / 4) * 4;
+    let elf_bytes = build_sail_exec_elf32(
+        cfg.image_base,
+        cfg.image_base,
+        &ram,
+        cfg.image_base,
+        cfg.mem_base + mem_aligned.max(4),
+    );
+
+    let uid = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let tmp_dir = std::env::temp_dir().join(format!("magnetite-v2-sail-brtrace-{pid}-{uid}"));
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+    let elf_path = tmp_dir.join("boot.elf");
+    let trace_path = tmp_dir.join("trace.txt");
+    std::fs::write(&elf_path, &elf_bytes).unwrap();
+
+    let out = Command::new(sail_sim_path())
+        .args([
+            "--rv32",
+            "--stop-at-pc",
+            &format!("0x{halt_pc:08x}"),
+            "--inst-limit",
+            "500000",
+            "--trace-instr",
+            "--trace-exception",
+            "--trace-output",
+            trace_path.to_str().unwrap(),
+            elf_path.to_str().unwrap(),
+        ])
+        .output()
+        .expect("failed to invoke sail_riscv_sim");
+
+    let trace = std::fs::read_to_string(&trace_path).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+    assert!(
+        out.status.success(),
+        "Sail branch trace failed: status={:?}\nstderr={}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    // Parse `[<n>] [M]: 0x<PC> (0x<WORD>) ...` lines.
+    let mut executed: Vec<(u32, u32)> = Vec::new();
+    for raw in trace.lines() {
+        let line = raw.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let Some((_, rest)) = line.split_once("]: ") else {
+            panic!("Sail branch trace saw unexpected/exception line: {line}");
+        };
+        let mut toks = rest.split_whitespace();
+        let pc_tok = toks.next().expect("pc token");
+        let word_tok = toks.next().expect("word token");
+        let pc = u32::from_str_radix(pc_tok.trim_start_matches("0x"), 16).unwrap();
+        let word_hex = word_tok
+            .trim_start_matches('(')
+            .trim_end_matches(')')
+            .trim_start_matches("0x");
+        let word = u32::from_str_radix(word_hex, 16).unwrap();
+        executed.push((pc, word));
+    }
+    assert!(!executed.is_empty(), "Sail executed zero instructions");
+
+    let mut branches = Vec::new();
+    for idx in 0..executed.len() {
+        let (pc, word) = executed[idx];
+        let decoded = riscv_decode::decode(word).unwrap();
+        let br_info = match decoded {
+            DecodedInstr::Beq(b) => Some((false, b.rs1() as u8)),
+            DecodedInstr::Bne(b) => Some((true, b.rs1() as u8)),
+            _ => None,
+        };
+        if let Some((is_bne, rs1)) = br_info {
+            let next_pc = executed
+                .get(idx + 1)
+                .map(|&(npc, _)| npc)
+                .unwrap_or(halt_pc);
+            branches.push((pc, is_bne, rs1, next_pc));
+        }
+    }
+    branches
+}
+
+#[test]
+fn cli_dump_ir_and_in_ir_interchange_round_trip_and_fail_closed() {
+    use magnetite_cli::examples_v2::gcd_plus_one;
+    use magnetite_cli::sha256::sha256_hex;
+    use magnetite_ir_v2::{decode_module_v2, encode_module_v2};
+
+    let uid = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let tmp_dir = std::env::temp_dir().join(format!("magnetite-cli-ir-rt-{pid}-{uid}"));
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+
+    let ir_path = tmp_dir.join("gcd_plus_one.mni2");
+    let a_bin = tmp_dir.join("a.bin");
+    let a_boot = tmp_dir.join("a.boot.bin");
+    let a_manifest = tmp_dir.join("a.manifest.json");
+    let b_bin = tmp_dir.join("b.bin");
+    let b_boot = tmp_dir.join("b.boot.bin");
+    let b_manifest = tmp_dir.join("b.manifest.json");
+
+    // 1. Dump wire IR + compile from built-in example
+    let out1 = Command::new("cargo")
+        .current_dir(repo_root())
+        .args([
+            "run",
+            "--quiet",
+            "-p",
+            "magnetite-cli",
+            "--",
+            "compile-rv32i-v2",
+            "gcd_plus_one",
+            "--dump-ir",
+            ir_path.to_str().unwrap(),
+            "--out-bin",
+            a_bin.to_str().unwrap(),
+            "--out-boot-img",
+            a_boot.to_str().unwrap(),
+            "--out-manifest",
+            a_manifest.to_str().unwrap(),
+        ])
+        .output()
+        .expect("invoke magnetite-cli --dump-ir");
+    assert!(
+        out1.status.success(),
+        "CLI --dump-ir failed:\n{}",
+        String::from_utf8_lossy(&out1.stderr)
+    );
+
+    let ir_bytes = std::fs::read(&ir_path).expect("dumped .mni2 exists");
+    let decoded = decode_module_v2(&ir_bytes).expect("dumped .mni2 decodes cleanly");
+    assert_eq!(decoded, gcd_plus_one());
+    assert_eq!(encode_module_v2(&decoded), ir_bytes);
+    let ir_sha = sha256_hex(&ir_bytes);
+
+    // 2. Compile purely from external `--in-ir` wire file
+    let out2 = Command::new("cargo")
+        .current_dir(repo_root())
+        .args([
+            "run",
+            "--quiet",
+            "-p",
+            "magnetite-cli",
+            "--",
+            "compile-rv32i-v2",
+            "--in-ir",
+            ir_path.to_str().unwrap(),
+            "--out-bin",
+            b_bin.to_str().unwrap(),
+            "--out-boot-img",
+            b_boot.to_str().unwrap(),
+            "--out-manifest",
+            b_manifest.to_str().unwrap(),
+        ])
+        .output()
+        .expect("invoke magnetite-cli --in-ir");
+    assert!(
+        out2.status.success(),
+        "CLI --in-ir failed:\n{}",
+        String::from_utf8_lossy(&out2.stderr)
+    );
+
+    assert_eq!(std::fs::read(&a_bin).unwrap(), std::fs::read(&b_bin).unwrap());
+    assert_eq!(std::fs::read(&a_boot).unwrap(), std::fs::read(&b_boot).unwrap());
+    let man_a = std::fs::read_to_string(&a_manifest).unwrap();
+    let man_b = std::fs::read_to_string(&b_manifest).unwrap();
+    assert_eq!(man_a, man_b);
+    assert!(
+        man_b.contains(&format!("\"input_ir_sha256\": \"{ir_sha}\"")),
+        "manifest input_ir_sha256 must match SHA-256 of .mni2 wire file"
+    );
+
+    // 3. Malformed / bad-version / unknown-feature-flag wire inputs fail closed
+    let mut bad_magic = ir_bytes.clone();
+    bad_magic[0] ^= 0xFF;
+    let mut bad_version = ir_bytes.clone();
+    bad_version[4..8].copy_from_slice(&(MINI_IR_V2_VERSION + 1).to_le_bytes());
+    let mut bad_flags = ir_bytes.clone();
+    bad_flags[8..12].copy_from_slice(&1u32.to_le_bytes());
+    let truncated = ir_bytes[..ir_bytes.len() - 3].to_vec();
+    let mut trailing = ir_bytes.clone();
+    trailing.push(0x00);
+
+    for (label, bytes) in [
+        ("bad_magic", bad_magic),
+        ("bad_version", bad_version),
+        ("bad_flags", bad_flags),
+        ("truncated", truncated),
+        ("trailing", trailing),
+    ] {
+        assert!(
+            decode_module_v2(&bytes).is_none(),
+            "decode_module_v2 must reject {label}"
+        );
+        let bad_path = tmp_dir.join(format!("{label}.mni2"));
+        std::fs::write(&bad_path, &bytes).unwrap();
+        let bad_out = Command::new("cargo")
+            .current_dir(repo_root())
+            .args([
+                "run",
+                "--quiet",
+                "-p",
+                "magnetite-cli",
+                "--",
+                "compile-rv32i-v2",
+                "--in-ir",
+                bad_path.to_str().unwrap(),
+            ])
+            .output()
+            .expect("invoke magnetite-cli on bad IR");
+        assert!(
+            !bad_out.status.success(),
+            "CLI --in-ir must reject {label} fail-closed"
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}
+
+#[test]
+fn gate1_rejects_corrupted_opt_cert_witnesses_and_invalid_cfg_rewrites() {
+    use magnetite_v2_validator::{validate_ir_opt, OptBlockRule};
+
+    let orig = build_cfg_opt_and_branch_trace_fixture();
+    let art = compile_v2_verified(&orig).expect("CFG fixture must pass Gate 1 + Gate 2");
+    assert!(validate_ir_opt(&orig, &art.opt_module, &art.opt_cert));
+    assert!(
+        art.opt_module.functions[0].blocks.len() < orig.functions[0].blocks.len(),
+        "expected Gate 1 CFG passes to reduce blocks ({} -> {})",
+        orig.functions[0].blocks.len(),
+        art.opt_module.functions[0].blocks.len()
+    );
+
+    // 1. Entry block marked Dead
+    let mut c1 = art.opt_cert.clone();
+    c1.funcs[0].blocks[0] = OptBlockRule::Dead;
+    assert!(!validate_ir_opt(&orig, &art.opt_module, &c1));
+
+    // 2. Entry block marked FoldedTrampoline
+    let mut c2 = art.opt_cert.clone();
+    c2.funcs[0].blocks[0] = OptBlockRule::FoldedTrampoline;
+    assert!(!validate_ir_opt(&orig, &art.opt_module, &c2));
+
+    // 3. Entry block mapped to non-zero opt_block
+    let mut c3 = art.opt_cert.clone();
+    c3.funcs[0].blocks[0] = OptBlockRule::Live {
+        opt_block: 1,
+        edge1_hops: vec![],
+        edge2_hops: vec![],
+    };
+    assert!(!validate_ir_opt(&orig, &art.opt_module, &c3));
+
+    // 4. Truncated jump-threading hops on loop header (Block 2 threads through Block 3)
+    let mut c4 = art.opt_cert.clone();
+    if let OptBlockRule::Live { edge2_hops, .. } = &mut c4.funcs[0].blocks[2] {
+        assert!(!edge2_hops.is_empty(), "Block 2 should thread through trampoline Block 3");
+        edge2_hops.clear();
+    } else {
+        panic!("Block 2 must be Live");
+    }
+    assert!(!validate_ir_opt(&orig, &art.opt_module, &c4));
+
+    // 5. Hop pointing to Dead block (Block 7)
+    let mut c5 = art.opt_cert.clone();
+    if let OptBlockRule::Live { edge1_hops, .. } = &mut c5.funcs[0].blocks[0] {
+        edge1_hops.push(7);
+    }
+    assert!(!validate_ir_opt(&orig, &art.opt_module, &c5));
+
+    // 6. Marking a reachable live block (Block 2) as Dead
+    let mut c6 = art.opt_cert.clone();
+    c6.funcs[0].blocks[2] = OptBlockRule::Dead;
+    assert!(!validate_ir_opt(&orig, &art.opt_module, &c6));
+
+    // 7. Invalid CFG rewrite in opt (swapping then/else targets on surviving loop-body BrIf)
+    let mut bad_opt = art.opt_module.clone();
+    let mut swapped = false;
+    for blk in &mut bad_opt.functions[0].blocks {
+        if let TermV2::BrIf {
+            then_target,
+            else_target,
+            ..
+        } = &mut blk.term
+        {
+            core::mem::swap(then_target, else_target);
+            swapped = true;
+            break;
+        }
+    }
+    assert!(swapped);
+    assert!(!validate_ir_opt(&orig, &bad_opt, &art.opt_cert));
+
+    // 8. Wrong opt_block mapping in Live rule
+    let mut c8 = art.opt_cert.clone();
+    if let OptBlockRule::Live { opt_block, .. } = &mut c8.funcs[0].blocks[2] {
+        *opt_block = (*opt_block + 1) % (art.opt_module.functions[0].blocks.len() as u32);
+    }
+    assert!(!validate_ir_opt(&orig, &art.opt_module, &c8));
+}
+
+#[test]
+fn branch_traceability_verified_on_sail_and_rrs_for_gcd_and_cfg_opt_fixture() {
+    use std::collections::BTreeMap;
+    use magnetite_cli::cert_v2::DEFAULT_BOOT_IMAGE_CONFIG;
+    use magnetite_cli::examples_v2::gcd_plus_one;
+    use magnetite_v2_validator::{
+        build_rv32i_v2_boot_image, extract_rv32i_v2_boot_branch_trace,
+        extract_rv32i_v2_branch_trace, Rv32iBootBranchTraceKind, Rv32iBranchTraceKind,
+    };
+
+    let cfg = DEFAULT_BOOT_IMAGE_CONFIG;
+
+    // --- Part A: Committed multi-branch loop fixture `gcd_plus_one` ---
+    {
+        let m = gcd_plus_one();
+        let art = compile_v2_verified(&m).unwrap();
+        let boot = build_rv32i_v2_boot_image(
+            &m,
+            &art.opt_module,
+            &art.opt_cert,
+            &art.plan,
+            &art.code_bytes,
+            cfg,
+        )
+        .unwrap();
+        let text_trace = extract_rv32i_v2_branch_trace(
+            &m,
+            &art.opt_module,
+            &art.opt_cert,
+            &art.plan,
+            &art.code_bytes,
+        )
+        .expect("gcd_plus_one text branch trace");
+        let boot_trace = extract_rv32i_v2_boot_branch_trace(
+            &m,
+            &art.opt_module,
+            &art.opt_cert,
+            &art.plan,
+            &art.code_bytes,
+            cfg,
+        )
+        .expect("gcd_plus_one boot branch trace");
+        assert_eq!(text_trace.len(), 2);
+        assert_eq!(boot_trace.len(), 2);
+
+        let mut emitted_by_pc: BTreeMap<u32, (bool, u8, u32, u32)> = BTreeMap::new();
+        for e in &boot_trace {
+            match e.kind {
+                Rv32iBootBranchTraceKind::Emitted {
+                    branch_pc,
+                    is_bne,
+                    cond_reg,
+                    then_edge_pc,
+                    else_edge_pc,
+                    ..
+                } => {
+                    emitted_by_pc.insert(branch_pc, (is_bne, cond_reg, then_edge_pc, else_edge_pc));
+                }
+                other => panic!("expected Emitted in gcd_plus_one, got {other:?}"),
+            }
+        }
+
+        let mut observed_rrs: BTreeMap<u32, (bool, bool)> = BTreeMap::new();
+        let mut observed_sail: BTreeMap<u32, (bool, bool)> = BTreeMap::new();
+        for &(a, b) in &[(1071u64, 462u64), (18, 48), (9, 0)] {
+            let expected = eval_v2_module(&m, m.entry_func, &[a, b], &[], 300).unwrap();
+            let (rrs_val, _, rrs_brs) = boot_image_on_rrs_with_branch_trace(
+                &m,
+                cfg,
+                &boot.image_bytes,
+                boot.halt_offset,
+                &[a, b],
+                &[],
+            );
+            assert_eq!(rrs_val, expected.value);
+
+            let sail_brs = boot_image_on_sail_branch_trace(
+                &m,
+                cfg,
+                &boot.image_bytes,
+                boot.halt_offset,
+                &[a, b],
+                &[],
+            );
+            assert_eq!(
+                rrs_brs, sail_brs,
+                "Sail and rrs-lib must execute identical dynamic conditional branch sequences"
+            );
+            assert!(!sail_brs.is_empty());
+
+            for &(pc, is_bne, rs1, next_pc) in &rrs_brs {
+                let &(exp_bne, exp_reg, then_pc, else_pc) = emitted_by_pc
+                    .get(&pc)
+                    .unwrap_or_else(|| panic!("untracked branch PC 0x{pc:08x}"));
+                assert_eq!(is_bne, exp_bne);
+                assert_eq!(rs1, exp_reg);
+                assert!(
+                    next_pc == then_pc || next_pc == else_pc,
+                    "branch at 0x{pc:08x} jumped to 0x{next_pc:08x}, expected 0x{then_pc:08x} or 0x{else_pc:08x}"
+                );
+                let ent = observed_rrs.entry(pc).or_insert((false, false));
+                if next_pc == then_pc {
+                    ent.0 = true;
+                } else {
+                    ent.1 = true;
+                }
+            }
+            for &(pc, _, _, next_pc) in &sail_brs {
+                let &(_, _, then_pc, _else_pc) = emitted_by_pc.get(&pc).unwrap();
+                let ent = observed_sail.entry(pc).or_insert((false, false));
+                if next_pc == then_pc {
+                    ent.0 = true;
+                } else {
+                    ent.1 = true;
+                }
+            }
+        }
+        // Confirm 100% branch-edge coverage (both then & else observed on both engines!)
+        for (&pc, _) in &emitted_by_pc {
+            assert_eq!(
+                observed_rrs.get(&pc),
+                Some(&(true, true)),
+                "rrs-lib did not cover both edges of branch at 0x{pc:08x}"
+            );
+            assert_eq!(
+                observed_sail.get(&pc),
+                Some(&(true, true)),
+                "Sail did not cover both edges of branch at 0x{pc:08x}"
+            );
+        }
+    }
+
+    // --- Part B: CFG-optimized multi-branch fixture with eliminated & surviving branches ---
+    {
+        let m = build_cfg_opt_and_branch_trace_fixture();
+        let art = compile_v2_verified(&m).expect("CFG fixture compiles through Gate 1 + Gate 2");
+        assert!(
+            art.stats.opt_ir_instrs < art.stats.orig_ir_instrs,
+            "expected CSE/reassoc/var-cancel to reduce IR instrs ({} -> {})",
+            art.stats.orig_ir_instrs,
+            art.stats.opt_ir_instrs
+        );
+        let boot = build_rv32i_v2_boot_image(
+            &m,
+            &art.opt_module,
+            &art.opt_cert,
+            &art.plan,
+            &art.code_bytes,
+            cfg,
+        )
+        .expect("CFG fixture builds verified boot image");
+        validate_disassembly_v2(&boot.image_bytes);
+
+        let text_trace = extract_rv32i_v2_branch_trace(
+            &m,
+            &art.opt_module,
+            &art.opt_cert,
+            &art.plan,
+            &art.code_bytes,
+        )
+        .expect("CFG fixture text branch trace");
+        let boot_trace = extract_rv32i_v2_boot_branch_trace(
+            &m,
+            &art.opt_module,
+            &art.opt_cert,
+            &art.plan,
+            &art.code_bytes,
+            cfg,
+        )
+        .expect("CFG fixture boot branch trace");
+
+        // All 5 BrIfs in `orig` (blocks 1, 2, 4, 5, 7) must appear in strict order!
+        assert_eq!(text_trace.len(), 5);
+        assert_eq!(boot_trace.len(), 5);
+        assert_eq!(
+            text_trace.iter().map(|e| e.orig_block).collect::<Vec<_>>(),
+            vec![1, 2, 4, 5, 7]
+        );
+        // Verify Gate 1 provenance classification of eliminated branches:
+        assert!(
+            matches!(
+                text_trace[0].kind,
+                Rv32iBranchTraceKind::ConstantFolded { taken: true }
+                    | Rv32iBranchTraceKind::JumpThreaded
+            ),
+            "Block 1 should be ConstantFolded(true) or JumpThreaded, got {:?}",
+            text_trace[0].kind
+        );
+        assert!(matches!(text_trace[1].kind, Rv32iBranchTraceKind::Emitted { .. }));
+        assert!(matches!(text_trace[2].kind, Rv32iBranchTraceKind::Emitted { .. }));
+        assert!(
+            matches!(
+                text_trace[3].kind,
+                Rv32iBranchTraceKind::SameTargetFolded | Rv32iBranchTraceKind::JumpThreaded
+            ),
+            "Block 5 should be SameTargetFolded or JumpThreaded, got {:?}",
+            text_trace[3].kind
+        );
+        assert_eq!(text_trace[4].kind, Rv32iBranchTraceKind::DeadBlock);
+
+        let mut emitted_by_pc: BTreeMap<u32, (bool, u8, u32, u32)> = BTreeMap::new();
+        for e in &boot_trace {
+            if let Rv32iBootBranchTraceKind::Emitted {
+                branch_pc,
+                is_bne,
+                cond_reg,
+                then_edge_pc,
+                else_edge_pc,
+                ..
+            } = e.kind
+            {
+                emitted_by_pc.insert(branch_pc, (is_bne, cond_reg, then_edge_pc, else_edge_pc));
+            }
+        }
+        assert_eq!(emitted_by_pc.len(), 2);
+
+        for &(a, n) in &[(7u64, 0u64), (13, 5), (0x1234, 8)] {
+            let expected = eval_v2_module(&m, 0, &[a, n], &[], 300).unwrap();
+            let (rrs_val, _, rrs_brs) = boot_image_on_rrs_with_branch_trace(
+                &m,
+                cfg,
+                &boot.image_bytes,
+                boot.halt_offset,
+                &[a, n],
+                &[],
+            );
+            let (sail_val, _) =
+                boot_image_on_sail(&m, cfg, &boot.image_bytes, boot.halt_offset, &[a, n], &[]);
+            let sail_brs = boot_image_on_sail_branch_trace(
+                &m,
+                cfg,
+                &boot.image_bytes,
+                boot.halt_offset,
+                &[a, n],
+                &[],
+            );
+            assert_eq!(rrs_val, expected.value);
+            assert_eq!(sail_val, expected.value);
+            assert_eq!(rrs_brs, sail_brs);
+            for &(pc, is_bne, rs1, next_pc) in &sail_brs {
+                let &(exp_bne, exp_reg, then_pc, else_pc) = emitted_by_pc
+                    .get(&pc)
+                    .unwrap_or_else(|| panic!("untracked CFG-opt branch PC 0x{pc:08x}"));
+                assert_eq!(is_bne, exp_bne);
+                assert_eq!(rs1, exp_reg);
+                assert!(next_pc == then_pc || next_pc == else_pc);
+            }
+        }
+    }
 }

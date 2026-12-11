@@ -4,11 +4,15 @@
 
 use core::fmt::Write;
 use magnetite_ir_v2::{
-    BinOpV2, BlockV2, CastOp, FunctionV2, InstrV2, IntTy, MemWidth, ModuleV2, TermV2,
+    encode_module_v2, BinOpV2, BlockV2, CastOp, FunctionV2, InstrV2, IntTy, MemWidth, ModuleV2,
+    TermV2,
 };
 use magnetite_v2_opt::VerifiedRv32iV2Artifact;
 use magnetite_v2_validator::{
-    BootImage, BootImageConfig, Rv32iBlockPlan, Rv32iFuncPlan, Rv32iPlan, ValLoc,
+    extract_rv32i_v2_boot_branch_trace, extract_rv32i_v2_branch_trace, BootImage, BootImageConfig,
+    OptBlockRule, OptCert, OptFuncCert, Rv32iBlockPlan, Rv32iBootBranchTraceEntry,
+    Rv32iBootBranchTraceKind, Rv32iBranchTraceEntry, Rv32iBranchTraceKind, Rv32iFuncPlan,
+    Rv32iPlan, ValLoc,
 };
 
 use crate::sha256::sha256_hex;
@@ -28,202 +32,11 @@ pub const DEFAULT_BOOT_IMAGE_CONFIG: BootImageConfig = BootImageConfig {
     args_base: 0x8000_9000,
 };
 
-fn encode_int_ty(ty: IntTy) -> u8 {
-    match ty {
-        IntTy::U8 => 0,
-        IntTy::I8 => 1,
-        IntTy::U16 => 2,
-        IntTy::I16 => 3,
-        IntTy::U32 => 4,
-        IntTy::I32 => 5,
-        IntTy::U64 => 6,
-        IntTy::I64 => 7,
-    }
-}
-
-fn encode_binop_v2(op: BinOpV2) -> u8 {
-    match op {
-        BinOpV2::Add => 0,
-        BinOpV2::Sub => 1,
-        BinOpV2::And => 2,
-        BinOpV2::Or => 3,
-        BinOpV2::Xor => 4,
-        BinOpV2::Shl => 5,
-        BinOpV2::ShrU => 6,
-        BinOpV2::ShrS => 7,
-        BinOpV2::Eq => 8,
-        BinOpV2::Ne => 9,
-        BinOpV2::LtU => 10,
-        BinOpV2::LeU => 11,
-        BinOpV2::GtU => 12,
-        BinOpV2::GeU => 13,
-        BinOpV2::LtS => 14,
-        BinOpV2::LeS => 15,
-        BinOpV2::GtS => 16,
-        BinOpV2::GeS => 17,
-    }
-}
-
-fn encode_cast_op(op: CastOp) -> u8 {
-    match op {
-        CastOp::ZExt => 0,
-        CastOp::SExt => 1,
-        CastOp::Trunc => 2,
-        CastOp::Bitcast => 3,
-    }
-}
-
-fn encode_mem_width(w: MemWidth) -> u8 {
-    match w {
-        MemWidth::Byte => 0,
-        MemWidth::Half => 1,
-        MemWidth::Word => 2,
-        MemWidth::DWord => 3,
-    }
-}
-
-/// Canonical deterministic binary encoding of a `MiniIR v2` module for input/opt SHA-256 hashing.
+/// Canonical deterministic binary encoding of a `MiniIR v2` module using the Lean-verified
+/// wire codec (`magnetite_ir_v2::encode_module_v2`), ensuring manifest `input_ir_sha256`
+/// matches `--in-ir` / `--dump-ir` `.mni2` wire files byte-for-byte.
 pub fn encode_canonical_ir_v2(module: &ModuleV2) -> Vec<u8> {
-    let mut out = Vec::new();
-    out.extend_from_slice(b"MAGNETITE-MINIIR-V2");
-    out.extend_from_slice(&module.version.to_le_bytes());
-    out.extend_from_slice(&module.feature_flags.to_le_bytes());
-    out.extend_from_slice(&module.mem_size.to_le_bytes());
-    out.extend_from_slice(&module.entry_func.to_le_bytes());
-    out.extend_from_slice(&(module.functions.len() as u32).to_le_bytes());
-    for f in &module.functions {
-        encode_canonical_fn_v2(f, &mut out);
-    }
-    out
-}
-
-fn encode_canonical_fn_v2(f: &FunctionV2, out: &mut Vec<u8>) {
-    out.extend_from_slice(&(f.name.len() as u32).to_le_bytes());
-    out.extend_from_slice(&f.name);
-    out.extend_from_slice(&(f.value_types.len() as u32).to_le_bytes());
-    for &ty in &f.value_types {
-        out.push(encode_int_ty(ty));
-    }
-    out.extend_from_slice(&f.param_count.to_le_bytes());
-    out.push(encode_int_ty(f.ret_ty));
-    out.extend_from_slice(&(f.blocks.len() as u32).to_le_bytes());
-    for b in &f.blocks {
-        encode_canonical_block_v2(b, out);
-    }
-}
-
-fn encode_canonical_block_v2(b: &BlockV2, out: &mut Vec<u8>) {
-    out.extend_from_slice(&(b.params.len() as u32).to_le_bytes());
-    for &p in &b.params {
-        out.extend_from_slice(&p.to_le_bytes());
-    }
-    out.extend_from_slice(&(b.instrs.len() as u32).to_le_bytes());
-    for ins in &b.instrs {
-        match ins {
-            InstrV2::Const { dst, ty, val } => {
-                out.push(0x01);
-                out.extend_from_slice(&dst.to_le_bytes());
-                out.push(encode_int_ty(*ty));
-                out.extend_from_slice(&val.to_le_bytes());
-            }
-            InstrV2::Copy { dst, src } => {
-                out.push(0x02);
-                out.extend_from_slice(&dst.to_le_bytes());
-                out.extend_from_slice(&src.to_le_bytes());
-            }
-            InstrV2::Binary {
-                dst,
-                op,
-                op_ty,
-                lhs,
-                rhs,
-            } => {
-                out.push(0x03);
-                out.extend_from_slice(&dst.to_le_bytes());
-                out.push(encode_binop_v2(*op));
-                out.push(encode_int_ty(*op_ty));
-                out.extend_from_slice(&lhs.to_le_bytes());
-                out.extend_from_slice(&rhs.to_le_bytes());
-            }
-            InstrV2::Cast {
-                dst,
-                op,
-                src_ty,
-                dst_ty,
-                src,
-            } => {
-                out.push(0x04);
-                out.extend_from_slice(&dst.to_le_bytes());
-                out.push(encode_cast_op(*op));
-                out.push(encode_int_ty(*src_ty));
-                out.push(encode_int_ty(*dst_ty));
-                out.extend_from_slice(&src.to_le_bytes());
-            }
-            InstrV2::Load {
-                dst,
-                width,
-                signed,
-                dst_ty,
-                addr,
-            } => {
-                out.push(0x05);
-                out.extend_from_slice(&dst.to_le_bytes());
-                out.push(encode_mem_width(*width));
-                out.push(u8::from(*signed));
-                out.push(encode_int_ty(*dst_ty));
-                out.extend_from_slice(&addr.to_le_bytes());
-            }
-            InstrV2::Store { width, addr, val } => {
-                out.push(0x06);
-                out.push(encode_mem_width(*width));
-                out.extend_from_slice(&addr.to_le_bytes());
-                out.extend_from_slice(&val.to_le_bytes());
-            }
-            InstrV2::Call { dst, callee, args } => {
-                out.push(0x07);
-                out.extend_from_slice(&dst.to_le_bytes());
-                out.extend_from_slice(&callee.to_le_bytes());
-                out.extend_from_slice(&(args.len() as u32).to_le_bytes());
-                for &a in args {
-                    out.extend_from_slice(&a.to_le_bytes());
-                }
-            }
-        }
-    }
-    match &b.term {
-        TermV2::Jump { target, args } => {
-            out.push(0x10);
-            out.extend_from_slice(&target.to_le_bytes());
-            out.extend_from_slice(&(args.len() as u32).to_le_bytes());
-            for &a in args {
-                out.extend_from_slice(&a.to_le_bytes());
-            }
-        }
-        TermV2::BrIf {
-            cond,
-            then_target,
-            then_args,
-            else_target,
-            else_args,
-        } => {
-            out.push(0x11);
-            out.extend_from_slice(&cond.to_le_bytes());
-            out.extend_from_slice(&then_target.to_le_bytes());
-            out.extend_from_slice(&(then_args.len() as u32).to_le_bytes());
-            for &a in then_args {
-                out.extend_from_slice(&a.to_le_bytes());
-            }
-            out.extend_from_slice(&else_target.to_le_bytes());
-            out.extend_from_slice(&(else_args.len() as u32).to_le_bytes());
-            for &a in else_args {
-                out.extend_from_slice(&a.to_le_bytes());
-            }
-        }
-        TermV2::Return { val } => {
-            out.push(0x12);
-            out.extend_from_slice(&val.to_le_bytes());
-        }
-    }
+    encode_module_v2(module)
 }
 
 /// Exact Rust mirror of Lean's `staticPeakStack (planFrameWeight plan) orig entry_func`.
@@ -359,6 +172,26 @@ pub fn render_rv32i_v2_manifest_json(
         ));
     }
     lines.push("  ],".to_string());
+
+    let branch_trace = extract_rv32i_v2_branch_trace(
+        orig,
+        &art.opt_module,
+        &art.opt_cert,
+        &art.plan,
+        &art.code_bytes,
+    )
+    .expect("verified v2 artifact must produce verified branch trace");
+    if branch_trace.is_empty() {
+        lines.push("  \"branch_trace\": [],".to_string());
+    } else {
+        lines.push("  \"branch_trace\": [".to_string());
+        for (idx, e) in branch_trace.iter().enumerate() {
+            let comma = if idx + 1 < branch_trace.len() { "," } else { "" };
+            lines.push(format!("    {}{comma}", render_json_branch_trace_entry(e)));
+        }
+        lines.push("  ],".to_string());
+    }
+
     lines.push(
         "  \"post_processing\": \"none (direct verified RV32I machine-code bytes; ELF wrapper carries verbatim .text)\""
             .to_string(),
@@ -368,6 +201,81 @@ pub fn render_rv32i_v2_manifest_json(
     let mut out = lines.join("\n");
     out.push('\n');
     out
+}
+
+fn render_json_branch_trace_entry(e: &Rv32iBranchTraceEntry) -> String {
+    match e.kind {
+        Rv32iBranchTraceKind::Emitted {
+            opt_block,
+            branch_pc_offset,
+            is_bne,
+            cond_reg,
+            then_edge_pc_offset,
+            else_edge_pc_offset,
+            then_block_pc_offset,
+            else_block_pc_offset,
+        } => {
+            let opcode = if is_bne { "bne" } else { "beq" };
+            format!(
+                "{{ \"func_idx\": {}, \"orig_block\": {}, \"kind\": \"emitted\", \"opt_block\": {opt_block}, \"branch_pc_offset\": {branch_pc_offset}, \"opcode\": \"{opcode}\", \"cond_reg\": {cond_reg}, \"then_edge_pc_offset\": {then_edge_pc_offset}, \"else_edge_pc_offset\": {else_edge_pc_offset}, \"then_block_pc_offset\": {then_block_pc_offset}, \"else_block_pc_offset\": {else_block_pc_offset} }}",
+                e.func_idx, e.orig_block
+            )
+        }
+        Rv32iBranchTraceKind::ConstantFolded { taken } => format!(
+            "{{ \"func_idx\": {}, \"orig_block\": {}, \"kind\": \"constant_folded\", \"taken\": {taken} }}",
+            e.func_idx, e.orig_block
+        ),
+        Rv32iBranchTraceKind::SameTargetFolded => format!(
+            "{{ \"func_idx\": {}, \"orig_block\": {}, \"kind\": \"same_target_folded\" }}",
+            e.func_idx, e.orig_block
+        ),
+        Rv32iBranchTraceKind::JumpThreaded => format!(
+            "{{ \"func_idx\": {}, \"orig_block\": {}, \"kind\": \"jump_threaded\" }}",
+            e.func_idx, e.orig_block
+        ),
+        Rv32iBranchTraceKind::DeadBlock => format!(
+            "{{ \"func_idx\": {}, \"orig_block\": {}, \"kind\": \"dead_block\" }}",
+            e.func_idx, e.orig_block
+        ),
+    }
+}
+
+fn render_json_boot_branch_trace_entry(e: &Rv32iBootBranchTraceEntry) -> String {
+    match e.kind {
+        Rv32iBootBranchTraceKind::Emitted {
+            opt_block,
+            branch_pc_offset,
+            branch_pc,
+            is_bne,
+            cond_reg,
+            then_edge_pc,
+            else_edge_pc,
+            then_block_pc,
+            else_block_pc,
+        } => {
+            let opcode = if is_bne { "bne" } else { "beq" };
+            format!(
+                "{{ \"func_idx\": {}, \"orig_block\": {}, \"kind\": \"emitted\", \"opt_block\": {opt_block}, \"branch_pc_offset\": {branch_pc_offset}, \"branch_pc\": \"0x{branch_pc:08x}\", \"opcode\": \"{opcode}\", \"cond_reg\": {cond_reg}, \"then_edge_pc\": \"0x{then_edge_pc:08x}\", \"else_edge_pc\": \"0x{else_edge_pc:08x}\", \"then_block_pc\": \"0x{then_block_pc:08x}\", \"else_block_pc\": \"0x{else_block_pc:08x}\" }}",
+                e.func_idx, e.orig_block
+            )
+        }
+        Rv32iBootBranchTraceKind::ConstantFolded { taken } => format!(
+            "{{ \"func_idx\": {}, \"orig_block\": {}, \"kind\": \"constant_folded\", \"taken\": {taken} }}",
+            e.func_idx, e.orig_block
+        ),
+        Rv32iBootBranchTraceKind::SameTargetFolded => format!(
+            "{{ \"func_idx\": {}, \"orig_block\": {}, \"kind\": \"same_target_folded\" }}",
+            e.func_idx, e.orig_block
+        ),
+        Rv32iBootBranchTraceKind::JumpThreaded => format!(
+            "{{ \"func_idx\": {}, \"orig_block\": {}, \"kind\": \"jump_threaded\" }}",
+            e.func_idx, e.orig_block
+        ),
+        Rv32iBootBranchTraceKind::DeadBlock => format!(
+            "{{ \"func_idx\": {}, \"orig_block\": {}, \"kind\": \"dead_block\" }}",
+            e.func_idx, e.orig_block
+        ),
+    }
 }
 
 fn lean_int_ty(ty: IntTy) -> &'static str {
@@ -608,6 +516,122 @@ fn render_lean_plan(def_name: &str, plan: &Rv32iPlan, out: &mut String) {
     let _ = writeln!(out, "}}");
 }
 
+fn render_lean_opt_block_rule(rule: &OptBlockRule) -> String {
+    match rule {
+        OptBlockRule::Dead => ".dead".to_string(),
+        OptBlockRule::FoldedTrampoline => ".foldedTrampoline".to_string(),
+        OptBlockRule::Live {
+            opt_block,
+            edge1_hops,
+            edge2_hops,
+        } => format!(
+            ".live {opt_block} {} {}",
+            fmt_nat_list_u32(edge1_hops),
+            fmt_nat_list_u32(edge2_hops)
+        ),
+    }
+}
+
+fn render_lean_opt_func_cert(fc: &OptFuncCert, out: &mut String) {
+    let rules: Vec<String> = fc.blocks.iter().map(render_lean_opt_block_rule).collect();
+    let _ = write!(out, "    {{ blocks := [{}] }}", rules.join(", "));
+}
+
+fn render_lean_opt_cert(def_name: &str, cert: &OptCert, out: &mut String) {
+    let _ = writeln!(out, "def {def_name} : OptCert := {{");
+    let _ = writeln!(out, "  funcs := [");
+    for (i, fc) in cert.funcs.iter().enumerate() {
+        render_lean_opt_func_cert(fc, out);
+        if i + 1 < cert.funcs.len() {
+            out.push(',');
+        }
+        out.push('\n');
+    }
+    let _ = writeln!(out, "  ]");
+    let _ = writeln!(out, "}}");
+}
+
+fn render_lean_branch_trace(
+    def_name: &str,
+    entries: &[Rv32iBranchTraceEntry],
+    out: &mut String,
+) {
+    if entries.is_empty() {
+        let _ = writeln!(out, "def {def_name} : List Rv32iBranchTraceEntry := []");
+        return;
+    }
+    let _ = writeln!(out, "def {def_name} : List Rv32iBranchTraceEntry := [");
+    for (i, e) in entries.iter().enumerate() {
+        let comma = if i + 1 < entries.len() { "," } else { "" };
+        let kind_str = match e.kind {
+            Rv32iBranchTraceKind::Emitted {
+                opt_block,
+                branch_pc_offset,
+                is_bne,
+                cond_reg,
+                then_edge_pc_offset,
+                else_edge_pc_offset,
+                then_block_pc_offset,
+                else_block_pc_offset,
+            } => format!(
+                ".emitted {opt_block} {branch_pc_offset} {is_bne} {cond_reg} {then_edge_pc_offset} {else_edge_pc_offset} {then_block_pc_offset} {else_block_pc_offset}"
+            ),
+            Rv32iBranchTraceKind::ConstantFolded { taken } => format!(".constantFolded {taken}"),
+            Rv32iBranchTraceKind::SameTargetFolded => ".sameTargetFolded".to_string(),
+            Rv32iBranchTraceKind::JumpThreaded => ".jumpThreaded".to_string(),
+            Rv32iBranchTraceKind::DeadBlock => ".deadBlock".to_string(),
+        };
+        let _ = writeln!(
+            out,
+            "  {{ funcIdx := {}, origBlock := {}, kind := {kind_str} }}{comma}",
+            e.func_idx, e.orig_block
+        );
+    }
+    let _ = writeln!(out, "]");
+}
+
+fn render_lean_boot_branch_trace(
+    def_name: &str,
+    entries: &[Rv32iBootBranchTraceEntry],
+    out: &mut String,
+) {
+    if entries.is_empty() {
+        let _ = writeln!(out, "def {def_name} : List Rv32iBootBranchTraceEntry := []");
+        return;
+    }
+    let _ = writeln!(out, "def {def_name} : List Rv32iBootBranchTraceEntry := [");
+    for (i, e) in entries.iter().enumerate() {
+        let comma = if i + 1 < entries.len() { "," } else { "" };
+        let kind_str = match e.kind {
+            Rv32iBootBranchTraceKind::Emitted {
+                opt_block,
+                branch_pc_offset,
+                branch_pc,
+                is_bne,
+                cond_reg,
+                then_edge_pc,
+                else_edge_pc,
+                then_block_pc,
+                else_block_pc,
+            } => format!(
+                ".emitted {opt_block} {branch_pc_offset} 0x{branch_pc:08X} {is_bne} {cond_reg} 0x{then_edge_pc:08X} 0x{else_edge_pc:08X} 0x{then_block_pc:08X} 0x{else_block_pc:08X}"
+            ),
+            Rv32iBootBranchTraceKind::ConstantFolded { taken } => {
+                format!(".constantFolded {taken}")
+            }
+            Rv32iBootBranchTraceKind::SameTargetFolded => ".sameTargetFolded".to_string(),
+            Rv32iBootBranchTraceKind::JumpThreaded => ".jumpThreaded".to_string(),
+            Rv32iBootBranchTraceKind::DeadBlock => ".deadBlock".to_string(),
+        };
+        let _ = writeln!(
+            out,
+            "  {{ funcIdx := {}, origBlock := {}, kind := {kind_str} }}{comma}",
+            e.func_idx, e.orig_block
+        );
+    }
+    let _ = writeln!(out, "]");
+}
+
 /// Emit a standalone Lean 4 per-output proof certificate for a `MiniIR v2` artifact:
 /// - Acyclic call graph (`static_peak_stack = Some(peak)`): instantiates
 ///   `v2_concrete_artifact_correct` with a static peak stack bound (`staticPeakStack`).
@@ -636,6 +660,15 @@ pub fn render_rv32i_v2_lean_certificate(
         code_list.push_str(if i % 12 == 0 { "\n  " } else { " " });
         let _ = write!(&mut code_list, "0x{b:02X}");
     }
+
+    let branch_trace = extract_rv32i_v2_branch_trace(
+        orig,
+        &art.opt_module,
+        &art.opt_cert,
+        &art.plan,
+        &art.code_bytes,
+    )
+    .expect("verified v2 artifact must produce verified branch trace");
 
     let mut out = String::new();
     let _ = writeln!(out, "import Magnetite.Proofs.AxiomAudit");
@@ -741,17 +774,24 @@ pub fn render_rv32i_v2_lean_certificate(
     let _ = writeln!(out, "namespace {namespace}");
     let _ = writeln!(out);
     let _ = writeln!(out, "open Magnetite.MiniIRv2");
+    let _ = writeln!(out, "open Magnetite.MiniIRv2.OptValidator");
     let _ = writeln!(out, "open Magnetite.Rv32i.V2ValidatorSpec");
+    let _ = writeln!(out, "open Magnetite.Rv32i.V2BranchTraceSpec");
     let _ = writeln!(out, "open Magnetite.Proofs.Rv32iV2EndToEnd");
+    let _ = writeln!(out, "open Magnetite.Proofs.Rv32iV2BranchTrace");
     let _ = writeln!(out);
     render_lean_module_v2("certOrigModule", orig, &mut out);
     let _ = writeln!(out);
     render_lean_module_v2("certOptModule", &art.opt_module, &mut out);
     let _ = writeln!(out);
+    render_lean_opt_cert("certOptCert", &art.opt_cert, &mut out);
+    let _ = writeln!(out);
     render_lean_plan("certPlan", &art.plan, &mut out);
     let _ = writeln!(out);
     let _ = writeln!(out, "def certArtifactBytes : List UInt8 := [{code_list}");
     let _ = writeln!(out, "]");
+    let _ = writeln!(out);
+    render_lean_branch_trace("certBranchTrace", &branch_trace, &mut out);
     let _ = writeln!(out);
     let _ = writeln!(out, "def certEntryFunc : Nat := {entry_func}");
     let _ = writeln!(out, "def certEntryIdx : Nat := {entry_idx}");
@@ -768,7 +808,7 @@ pub fn render_rv32i_v2_lean_certificate(
             let _ = writeln!(out, "  v2_concrete_artifact_correct");
             let _ = writeln!(
                 out,
-                "    certOrigModule certOptModule certPlan certArtifactBytes"
+                "    certOrigModule certOptModule certOptCert certPlan certArtifactBytes"
             );
             let _ = writeln!(
                 out,
@@ -791,7 +831,7 @@ pub fn render_rv32i_v2_lean_certificate(
             let _ = writeln!(out, "  v2_concrete_recursive_artifact_correct");
             let _ = writeln!(
                 out,
-                "    certOrigModule certOptModule certPlan certArtifactBytes"
+                "    certOrigModule certOptModule certOptCert certPlan certArtifactBytes"
             );
             let _ = writeln!(
                 out,
@@ -804,9 +844,50 @@ pub fn render_rv32i_v2_lean_certificate(
         }
     }
     let _ = writeln!(out);
+    let _ = writeln!(out, "set_option maxRecDepth 16384 in");
+    let _ = writeln!(out, "theorem cert_branch_trace_verified :");
     let _ = writeln!(
         out,
-        "#eval Magnetite.Proofs.AxiomAudit.assertStandardAxioms [``cert_artifact_verified]"
+        "    (∀ e ∈ certBranchTrace, Rv32iBranchTraceEntrySound certOrigModule certOptModule certOptCert certPlan certArtifactBytes e) ∧"
+    );
+    let _ = writeln!(
+        out,
+        "    (∀ fi bi origF origB c tt ta et ea,"
+    );
+    let _ = writeln!(
+        out,
+        "      certOrigModule.functions[fi]? = some origF →"
+    );
+    let _ = writeln!(
+        out,
+        "      origF.blocks[bi]? = some origB →"
+    );
+    let _ = writeln!(
+        out,
+        "      origB.term = .brIf c tt ta et ea →"
+    );
+    let _ = writeln!(
+        out,
+        "      ∃ e ∈ certBranchTrace, e.funcIdx = fi ∧ e.origBlock = bi) ∧"
+    );
+    let _ = writeln!(
+        out,
+        "    (∀ (i j : Nat) (e1 e2 : Rv32iBranchTraceEntry), i < j → certBranchTrace[i]? = some e1 → certBranchTrace[j]? = some e2 →"
+    );
+    let _ = writeln!(
+        out,
+        "      e1.funcIdx < e2.funcIdx ∨ (e1.funcIdx = e2.funcIdx ∧ e1.origBlock < e2.origBlock)) :="
+    );
+    let _ = writeln!(out, "  v2_concrete_branch_trace_verified");
+    let _ = writeln!(
+        out,
+        "    certOrigModule certOptModule certOptCert certPlan certArtifactBytes certBranchTrace"
+    );
+    let _ = writeln!(out, "    rfl");
+    let _ = writeln!(out);
+    let _ = writeln!(
+        out,
+        "#eval Magnetite.Proofs.AxiomAudit.assertStandardAxioms [``cert_artifact_verified, ``cert_branch_trace_verified]"
     );
     let _ = writeln!(out);
     let _ = writeln!(out, "end {namespace}");
@@ -836,7 +917,7 @@ pub fn render_rv32i_v2_boot_manifest_json(
     let halt_pc = cfg.image_base.wrapping_add(boot_img.halt_offset);
     let stack_lo = cfg.stack_top.wrapping_sub(cfg.stack_budget);
 
-    let lines = vec![
+    let mut lines = vec![
         "{".to_string(),
         "  \"schema\": \"magnetite-rv32i-v2-boot-image-manifest-v1\",".to_string(),
         format!("  \"artifact_name\": \"{}\",", json_escape(artifact_name)),
@@ -870,9 +951,31 @@ pub fn render_rv32i_v2_boot_manifest_json(
         format!("  \"boot_image_sha256\": \"{image_sha256}\","),
         "  \"stack_bound\": \"static (discharged inside verified config check)\",".to_string(),
         format!("  \"static_peak_stack_bytes\": {},", boot_img.static_peak_stack),
-        "  \"post_processing\": \"none (flat image = startup_stub ++ verified .text verbatim; no linker or relocations)\"".to_string(),
-        "}".to_string(),
     ];
+
+    let boot_trace = extract_rv32i_v2_boot_branch_trace(
+        orig,
+        &art.opt_module,
+        &art.opt_cert,
+        &art.plan,
+        &art.code_bytes,
+        cfg,
+    )
+    .expect("verified boot image must produce verified boot branch trace");
+    if boot_trace.is_empty() {
+        lines.push("  \"branch_trace\": [],".to_string());
+    } else {
+        lines.push("  \"branch_trace\": [".to_string());
+        for (idx, e) in boot_trace.iter().enumerate() {
+            let comma = if idx + 1 < boot_trace.len() { "," } else { "" };
+            lines.push(format!("    {}{comma}", render_json_boot_branch_trace_entry(e)));
+        }
+        lines.push("  ],".to_string());
+    }
+    lines.push(
+        "  \"post_processing\": \"none (flat image = startup_stub ++ verified .text verbatim; no linker or relocations)\"".to_string(),
+    );
+    lines.push("}".to_string());
 
     let mut out = lines.join("\n");
     out.push('\n');
@@ -911,6 +1014,15 @@ pub fn render_rv32i_v2_boot_lean_certificate(
 
     let code_list = fmt_byte_lines(&art.code_bytes);
     let image_list = fmt_byte_lines(&boot_img.image_bytes);
+    let boot_trace = extract_rv32i_v2_boot_branch_trace(
+        orig,
+        &art.opt_module,
+        &art.opt_cert,
+        &art.plan,
+        &art.code_bytes,
+        cfg,
+    )
+    .expect("verified boot image must produce verified boot branch trace");
 
     let mut out = String::new();
     let _ = writeln!(out, "import Magnetite.Proofs.AxiomAudit");
@@ -998,14 +1110,19 @@ pub fn render_rv32i_v2_boot_lean_certificate(
     let _ = writeln!(out, "namespace {namespace}");
     let _ = writeln!(out);
     let _ = writeln!(out, "open Magnetite.MiniIRv2");
+    let _ = writeln!(out, "open Magnetite.MiniIRv2.OptValidator");
     let _ = writeln!(out, "open Magnetite.Rv32i.V2ValidatorSpec");
     let _ = writeln!(out, "open Magnetite.Rv32i.V2BootImageSpec");
+    let _ = writeln!(out, "open Magnetite.Rv32i.V2BranchTraceSpec");
     let _ = writeln!(out, "open Magnetite.Proofs.Rv32iV2BootImage");
     let _ = writeln!(out, "open Magnetite.Proofs.Rv32iV2BootEndToEnd");
+    let _ = writeln!(out, "open Magnetite.Proofs.Rv32iV2BranchTrace");
     let _ = writeln!(out);
     render_lean_module_v2("certOrigModule", orig, &mut out);
     let _ = writeln!(out);
     render_lean_module_v2("certOptModule", &art.opt_module, &mut out);
+    let _ = writeln!(out);
+    render_lean_opt_cert("certOptCert", &art.opt_cert, &mut out);
     let _ = writeln!(out);
     render_lean_plan("certPlan", &art.plan, &mut out);
     let _ = writeln!(out);
@@ -1033,6 +1150,8 @@ pub fn render_rv32i_v2_boot_lean_certificate(
     let _ = writeln!(out, "  argWords := {}", boot_img.arg_words);
     let _ = writeln!(out, "}}");
     let _ = writeln!(out);
+    render_lean_boot_branch_trace("certBootBranchTrace", &boot_trace, &mut out);
+    let _ = writeln!(out);
     let _ = writeln!(out, "set_option maxRecDepth 16384 in");
     let _ = writeln!(out, "theorem cert_boot_image_verified :");
     let _ = writeln!(
@@ -1042,14 +1161,56 @@ pub fn render_rv32i_v2_boot_lean_certificate(
     let _ = writeln!(out, "  v2_concrete_boot_image_correct");
     let _ = writeln!(
         out,
-        "    certOrigModule certOptModule certPlan certCodeBytes"
+        "    certOrigModule certOptModule certOptCert certPlan certCodeBytes"
     );
     let _ = writeln!(out, "    certBootConfig certBootImage");
     let _ = writeln!(out, "    rfl");
     let _ = writeln!(out);
+    let _ = writeln!(out, "set_option maxRecDepth 16384 in");
+    let _ = writeln!(out, "theorem cert_boot_branch_trace_verified :");
     let _ = writeln!(
         out,
-        "#eval Magnetite.Proofs.AxiomAudit.assertStandardAxioms [``cert_boot_image_verified]"
+        "    (∀ e ∈ certBootBranchTrace, Rv32iBootBranchTraceEntrySound certOrigModule certOptModule certOptCert certPlan certCodeBytes certBootConfig certBootImage e) ∧"
+    );
+    let _ = writeln!(
+        out,
+        "    (∀ fi bi origF origB c tt ta et ea,"
+    );
+    let _ = writeln!(
+        out,
+        "      certOrigModule.functions[fi]? = some origF →"
+    );
+    let _ = writeln!(
+        out,
+        "      origF.blocks[bi]? = some origB →"
+    );
+    let _ = writeln!(
+        out,
+        "      origB.term = .brIf c tt ta et ea →"
+    );
+    let _ = writeln!(
+        out,
+        "      ∃ e ∈ certBootBranchTrace, e.funcIdx = fi ∧ e.origBlock = bi) ∧"
+    );
+    let _ = writeln!(
+        out,
+        "    (∀ (i j : Nat) (e1 e2 : Rv32iBootBranchTraceEntry), i < j → certBootBranchTrace[i]? = some e1 → certBootBranchTrace[j]? = some e2 →"
+    );
+    let _ = writeln!(
+        out,
+        "      e1.funcIdx < e2.funcIdx ∨ (e1.funcIdx = e2.funcIdx ∧ e1.origBlock < e2.origBlock)) :="
+    );
+    let _ = writeln!(out, "  v2_concrete_boot_branch_trace_verified");
+    let _ = writeln!(
+        out,
+        "    certOrigModule certOptModule certOptCert certPlan certCodeBytes certBootConfig certBootImage certBootBranchTrace"
+    );
+    let _ = writeln!(out, "    rfl");
+    let _ = writeln!(out, "    rfl");
+    let _ = writeln!(out);
+    let _ = writeln!(
+        out,
+        "#eval Magnetite.Proofs.AxiomAudit.assertStandardAxioms [``cert_boot_image_verified, ``cert_boot_branch_trace_verified]"
     );
     let _ = writeln!(out);
     let _ = writeln!(out, "end {namespace}");

@@ -24,5 +24,8 @@
   "functions": [
     { "index": 0, "name": "fib_rec", "entry_pc_offset": 0, "frame_bytes": 16, "spill_slots": 0, "saved_regs": [8, 9, 18] }
   ],
+  "branch_trace": [
+    { "func_idx": 0, "orig_block": 0, "kind": "emitted", "opt_block": 0, "branch_pc_offset": 28, "opcode": "bne", "cond_reg": 5, "then_edge_pc_offset": 36, "else_edge_pc_offset": 32, "then_block_pc_offset": 36, "else_block_pc_offset": 64 }
+  ],
   "post_processing": "none (direct verified RV32I machine-code bytes; ELF wrapper carries verbatim .text)"
 }

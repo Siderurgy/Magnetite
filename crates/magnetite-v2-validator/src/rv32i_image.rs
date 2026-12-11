@@ -1,6 +1,7 @@
 use alloc::vec::Vec;
 use magnetite_ir_v2::{BlockV2, FunctionV2, InstrV2, IntTy, ModuleV2};
 
+use crate::ir_opt::OptCert;
 use crate::rv32i_isa::{encode_instr, Rv32iInstr, REG_A0, REG_A1, REG_RA, REG_SP, REG_T0, REG_ZERO};
 use crate::rv32i_val::Rv32iPlan;
 use crate::validate_v2_pipeline;
@@ -268,11 +269,12 @@ pub fn emit_boot_stub_bytes(
 pub fn build_rv32i_v2_boot_image(
     orig: &ModuleV2,
     opt: &ModuleV2,
+    cert: &OptCert,
     plan: &Rv32iPlan,
     code_bytes: &[u8],
     cfg: BootImageConfig,
 ) -> Option<BootImage> {
-    if !validate_v2_pipeline(orig, opt, plan, code_bytes) {
+    if !validate_v2_pipeline(orig, opt, cert, plan, code_bytes) {
         return None;
     }
     let fi = orig.entry_func as usize;

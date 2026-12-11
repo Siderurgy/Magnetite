@@ -827,12 +827,12 @@ the emitted flat image `bootImg.imageBytes` satisfies `Rv32iV2BootImageCorrect o
 bootImg.imageBytes bootImg.haltOffset`.
 -/
 theorem buildRv32iV2BootImage_sound
-    (orig opt : ModuleV2) (plan : Rv32iPlan) (codeBytes : List UInt8)
+    (orig opt : ModuleV2) (cert : OptCert) (plan : Rv32iPlan) (codeBytes : List UInt8)
     (cfg : BootImageConfig) (bootImg : BootImage)
-    (hBuild : buildRv32iV2BootImage orig opt plan codeBytes cfg = some bootImg) :
+    (hBuild : buildRv32iV2BootImage orig opt cert plan codeBytes cfg = some bootImg) :
     Rv32iV2BootImageCorrect orig cfg bootImg.imageBytes bootImg.haltOffset := by
   unfold buildRv32iV2BootImage at hBuild
-  by_cases hVal : (validateIrOpt orig opt && validateRv32iV2 opt plan codeBytes) = true
+  by_cases hVal : (validateIrOpt orig opt cert && validateRv32iV2 opt plan codeBytes) = true
   · simp only [hVal, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hBuild
     simp only [Bool.and_eq_true] at hVal
     rcases hVal with ⟨hIr, hRv⟩
@@ -925,7 +925,7 @@ theorem buildRv32iV2BootImage_sound
                                           · omega
                                   have hEntLt : fplan.entryIdx < 16384 := by omega
                                   -- Compose existing v2_concrete_artifact_correct
-                                  have hV2 := v2_concrete_artifact_correct orig opt plan codeBytes
+                                  have hV2 := v2_concrete_artifact_correct orig opt cert plan codeBytes
                                     orig.entryFunc fplan.entryIdx staticPeak hIr hRv
                                     (by simp [hfp]) hPeak
                                   rcases hV2 with ⟨fOrig', b0Orig, hfOrig', hb0Orig, hV2Exec⟩

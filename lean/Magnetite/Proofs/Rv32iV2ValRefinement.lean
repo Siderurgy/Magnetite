@@ -4813,13 +4813,15 @@ theorem validate_rv32i_v2_refines
 
 /-- Unconditional Aeneas refinement of the full two-gate Rust validator pipeline
     (`magnetite_v2_validator::validate_v2_pipeline`).
-    If the extracted Rust pipeline accepts `(orig, opt, plan, codeBytes)`, then BOTH
+    If the extracted Rust pipeline accepts `(orig, opt, cert, plan, codeBytes)`, then BOTH
     the Lean 4 IR-optimizer validator (`validateIrOpt`) AND the Lean 4 RV32I direct-binary
     validator (`validateRv32iV2`) accept the lifted inputs. -/
 theorem validate_v2_pipeline_refines
-    (orig opt : magnetite_ir_v2.ModuleV2) (plan : RPlan) (codeBytes : Slice Std.U8)
-    (h : magnetite_ir_v2.magnetite_v2_validator.validate_v2_pipeline orig opt plan codeBytes = ok true) :
-    validateIrOpt (liftModuleV2 orig) (liftModuleV2 opt) = true ∧
+    (orig opt : magnetite_ir_v2.ModuleV2)
+    (cert : magnetite_ir_v2.magnetite_v2_validator.ir_opt.OptCert)
+    (plan : RPlan) (codeBytes : Slice Std.U8)
+    (h : magnetite_ir_v2.magnetite_v2_validator.validate_v2_pipeline orig opt cert plan codeBytes = ok true) :
+    validateIrOpt (liftModuleV2 orig) (liftModuleV2 opt) (liftOptCert cert) = true ∧
     validateRv32iV2 (liftModuleV2 opt) (liftRv32iPlan plan) (bytesToList codeBytes.val) = true := by
   unfold magnetite_ir_v2.magnetite_v2_validator.validate_v2_pipeline at h
   rcases ok_bind_elim h with ⟨b1, hb1, h⟩
@@ -4827,6 +4829,6 @@ theorem validate_v2_pipeline_refines
   | false => simp only [Bool.false_eq_true, ↓reduceIte, ok.injEq] at h
   | true =>
       simp only [↓reduceIte] at h
-      exact ⟨validate_ir_opt_refines orig opt hb1, validate_rv32i_v2_refines opt plan codeBytes h⟩
+      exact ⟨validate_ir_opt_refines orig opt cert hb1, validate_rv32i_v2_refines opt plan codeBytes h⟩
 
 end Magnetite.Proofs.Rv32iV2ValRefinement
