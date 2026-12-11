@@ -4,12 +4,21 @@
 extern crate alloc;
 
 pub mod ir_opt;
+pub mod rv32i_image;
 pub mod rv32i_isa;
+pub mod rv32i_trace;
 pub mod rv32i_val;
 
 use magnetite_ir_v2::ModuleV2;
 
-pub use ir_opt::validate_ir_opt;
+pub use ir_opt::{
+    extract_ir_branch_provenance, identity_opt_cert, validate_ir_opt, IrBranchOutcome,
+    IrBranchProvenance, OptBlockRule, OptCert, OptFuncCert,
+};
+pub use rv32i_image::{
+    build_rv32i_v2_boot_image, emit_boot_stub_bytes, func_entry_arg_words, static_peak_stack_v2,
+    BootImage, BootImageConfig,
+};
 pub use rv32i_isa::{
     decode_code_bytes, decode_instr_word, encode_instr, is_callee_saved_reg, is_caller_saved_reg,
     sext12, sext13, sext21, Rv32iInstr, REG_A0, REG_A1, REG_A2, REG_A3, REG_A4, REG_A5, REG_A6,
@@ -17,21 +26,28 @@ pub use rv32i_isa::{
     REG_S6, REG_S7, REG_S8, REG_S9, REG_SP, REG_T0, REG_T1, REG_T2, REG_T3, REG_T4, REG_T5,
     REG_T6, REG_TP, REG_ZERO,
 };
+pub use rv32i_trace::{
+    extract_rv32i_v2_boot_branch_trace, extract_rv32i_v2_branch_trace, Rv32iBootBranchTraceEntry,
+    Rv32iBootBranchTraceKind, Rv32iBranchTraceEntry, Rv32iBranchTraceKind,
+};
 pub use rv32i_val::{
     validate_rv32i_v2, MachEffect, Rv32iBlockPlan, Rv32iFuncPlan, Rv32iPlan, RvAluOp, Sym32,
     Sym32Arena, ValLoc,
 };
 
 /// Combined verified translation-validation gate for the full MiniIR v2 -> RV32I pipeline:
-///   1. Gate 1 (`validate_ir_opt`): proves `opt` semantically equals `orig`.
+///   1. Gate 1 (`validate_ir_opt`): proves `opt` preserves `orig`'s semantics and active
+///      call-stack peak weight as witnessed by `cert` (CFG dead-block elimination, block
+///      renumbering, jump threading, and intra-block CSE/algebraic/constant simplifications).
 ///   2. Gate 2 (`validate_rv32i_v2`): proves raw RV32I `code_bytes` decode cleanly and
 ///      faithfully execute `opt` under register allocation, peephole optimization,
 ///      ILP32 ABI framing, and unified von Neumann memory semantics.
 pub fn validate_v2_pipeline(
     orig: &ModuleV2,
     opt: &ModuleV2,
+    cert: &OptCert,
     plan: &Rv32iPlan,
     code_bytes: &[u8],
 ) -> bool {
-    validate_ir_opt(orig, opt) && validate_rv32i_v2(opt, plan, code_bytes)
+    validate_ir_opt(orig, opt, cert) && validate_rv32i_v2(opt, plan, code_bytes)
 }

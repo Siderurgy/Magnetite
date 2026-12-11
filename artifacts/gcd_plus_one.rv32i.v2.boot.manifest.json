@@ -1,0 +1,39 @@
+{
+  "schema": "magnetite-rv32i-v2-boot-image-manifest-v1",
+  "artifact_name": "gcd_plus_one",
+  "entry_func": 1,
+  "entry_name": "gcd_plus_one",
+  "mini_ir_version": 2,
+  "mem_size": 0,
+  "isa_spec_revision": "RISC-V Unprivileged ISA Specification v20191213 (RV32I Base Integer ISA, ILP32 ABI)",
+  "verification_mode": "bootable-flat-image (build_rv32i_v2_boot_image = startup_stub ++ Gate 1/Gate 2 verified .text)",
+  "entry_args_abi": "fixed-memory-args-block (little-endian 32-bit flattened ILP32 words at args_base)",
+  "halt_convention": "jal x0, 0 (0x0000006F) at halt_pc = image_base + halt_offset",
+  "layout": {
+    "image_base": "0x80000000",
+    "code_base": "0x80000020",
+    "halt_pc": "0x8000001c",
+    "halt_offset": 28,
+    "stub_byte_len": 32,
+    "code_byte_len": 164,
+    "image_byte_len": 196,
+    "stack_top": "0x80008000",
+    "stack_lo": "0x80007000",
+    "stack_budget": 4096,
+    "args_base": "0x80009000",
+    "arg_words": 2,
+    "mem_base": "0x8000a000",
+    "mem_size": 0
+  },
+  "input_ir_sha256": "60d5ce901d9aaf4b9da53eb7501b2953367d2745afc70b0752748e6146afe79b",
+  "opt_ir_sha256": "1bf1c750d1381355045a746e6228d5643e63393a241e6f49d9ec6d1724a1c048",
+  "code_sha256": "aa78547b134a0bfa324b83554626612f8dbf883585d6e39998412bc5ed619eaf",
+  "boot_image_sha256": "b5d3124d0ce145bbd1809ade76e994aba69386ef2e057c63d6fdcd0191562421",
+  "stack_bound": "static (discharged inside verified config check)",
+  "static_peak_stack_bytes": 32,
+  "branch_trace": [
+    { "func_idx": 0, "orig_block": 1, "kind": "emitted", "opt_block": 1, "branch_pc_offset": 28, "branch_pc": "0x8000003c", "opcode": "beq", "cond_reg": 5, "then_edge_pc": "0x80000040", "else_edge_pc": "0x80000044", "then_block_pc": "0x80000068", "else_block_pc": "0x80000044" },
+    { "func_idx": 0, "orig_block": 2, "kind": "emitted", "opt_block": 2, "branch_pc_offset": 40, "branch_pc": "0x80000048", "opcode": "bne", "cond_reg": 5, "then_edge_pc": "0x80000050", "else_edge_pc": "0x8000004c", "then_block_pc": "0x80000050", "else_block_pc": "0x8000005c" }
+  ],
+  "post_processing": "none (flat image = startup_stub ++ verified .text verbatim; no linker or relocations)"
+}

@@ -3,8 +3,14 @@
 
 extern crate alloc;
 
+pub mod codec;
+
 use alloc::vec;
 use alloc::vec::Vec;
+
+pub use codec::{
+    decode_module_v2, encode_module_v2, MINI_IR_V2_KNOWN_FEATURE_FLAGS, MINI_IR_V2_MAGIC_LEN,
+};
 
 /// Version tag for MiniIR v2 modules (CFG/SSA + calls + loops + linear memory + i*/u8..u64).
 pub const MINI_IR_V2_VERSION: u32 = 2;
@@ -1391,5 +1397,171 @@ mod tests {
         assert_eq!(eval_binop_v2(BinOpV2::LtS, IntTy::I8, 0xFF, 0x01), 1);
         assert_eq!(eval_binop_v2(BinOpV2::LtU, IntTy::U8, 0xFF, 0x01), 0);
         assert_eq!(eval_cast_v2(CastOp::SExt, IntTy::I8, IntTy::I32, 0x80), 0xFFFF_FF80);
+    }
+
+    #[test]
+    fn codec_round_trip_and_fail_closed_rejections() {
+        let f0 = FunctionV2 {
+            name: b"all_forms".to_vec(),
+            value_types: vec![
+                IntTy::U8,
+                IntTy::I8,
+                IntTy::U16,
+                IntTy::I16,
+                IntTy::U32,
+                IntTy::I32,
+                IntTy::U64,
+                IntTy::I64,
+            ],
+            param_count: 2,
+            ret_ty: IntTy::U64,
+            blocks: vec![
+                BlockV2 {
+                    params: vec![4, 5],
+                    instrs: vec![
+                        InstrV2::Const { dst: 0, ty: IntTy::U8, val: 0xAB },
+                        InstrV2::Copy { dst: 1, src: 0 },
+                        InstrV2::Binary { dst: 2, op: BinOpV2::Xor, op_ty: IntTy::U16, lhs: 0, rhs: 1 },
+                        InstrV2::Cast { dst: 3, op: CastOp::SExt, src_ty: IntTy::I8, dst_ty: IntTy::I16, src: 1 },
+                        InstrV2::Load { dst: 6, width: MemWidth::DWord, signed: true, dst_ty: IntTy::U64, addr: 4 },
+                        InstrV2::Store { width: MemWidth::Word, addr: 4, val: 5 },
+                        InstrV2::Call { dst: 7, callee: 0, args: vec![4, 5] },
+                    ],
+                    term: TermV2::BrIf {
+                        cond: 4,
+                        then_target: 1,
+                        then_args: vec![6],
+                        else_target: 2,
+                        else_args: vec![7],
+                    },
+                },
+                BlockV2 {
+                    params: vec![6],
+                    instrs: vec![],
+                    term: TermV2::Jump { target: 2, args: vec![6] },
+                },
+                BlockV2 {
+                    params: vec![7],
+                    instrs: vec![],
+                    term: TermV2::Return { val: 7 },
+                },
+            ],
+        };
+        let m = ModuleV2 {
+            version: MINI_IR_V2_VERSION,
+            feature_flags: 0,
+            mem_size: 32,
+            entry_func: 0,
+            functions: vec![f0],
+        };
+        let encoded = encode_module_v2(&m);
+        assert_eq!(decode_module_v2(&encoded), Some(m.clone()));
+
+        // Bad magic
+        let mut bad_magic = encoded.clone();
+        bad_magic[0] ^= 1;
+        assert_eq!(decode_module_v2(&bad_magic), None);
+
+        // Wrong version
+        let mut bad_ver = encoded.clone();
+        bad_ver[MINI_IR_V2_MAGIC_LEN] = 99;
+        assert_eq!(decode_module_v2(&bad_ver), None);
+
+        // Unknown feature_flags bit must fail closed
+        let mut bad_flags = encoded.clone();
+        bad_flags[MINI_IR_V2_MAGIC_LEN + 4] = 0x01;
+        assert_eq!(decode_module_v2(&bad_flags), None);
+        let mut m_flag = m.clone();
+        m_flag.feature_flags = 1 << 7;
+        assert_eq!(decode_module_v2(&encode_module_v2(&m_flag)), None);
+
+        // Trailing garbage byte
+        let mut trailing = encoded.clone();
+        trailing.push(0x00);
+        assert_eq!(decode_module_v2(&trailing), None);
+
+        // Truncated at every prefix
+        for cut in 0..encoded.len() {
+            assert_eq!(decode_module_v2(&encoded[..cut]), None);
+        }
+
+        // Invalid instruction tag
+        let mut bad_tag = encoded.clone();
+        if let Some(pos) = bad_tag.windows(2).position(|w| w == [0x12, 0x07]) {
+            bad_tag[pos] = 0x99;
+            assert_eq!(decode_module_v2(&bad_tag), None);
+        }
+    }
+
+    #[test]
+    fn codec_handles_large_module_and_large_truncated_counts_in_constant_stack() {
+        // 20,000 instructions + 16,384-byte name + 4,096 jump args would overflow a debug
+        // host stack under per-element recursion; iterative loops handle it in O(1) stack.
+        let n_instrs: u32 = 20_000;
+        let mut value_types = Vec::with_capacity((n_instrs + 2) as usize);
+        value_types.push(IntTy::U32);
+        value_types.push(IntTy::U32);
+        let mut instrs = Vec::with_capacity(n_instrs as usize);
+        for i in 0..n_instrs {
+            let dst = i + 2;
+            value_types.push(IntTy::U32);
+            let op = if i % 2 == 0 {
+                BinOpV2::Xor
+            } else {
+                BinOpV2::Add
+            };
+            instrs.push(InstrV2::Binary {
+                dst,
+                op,
+                op_ty: IntTy::U32,
+                lhs: dst - 1,
+                rhs: i % 2,
+            });
+        }
+        let f0 = FunctionV2 {
+            name: vec![b'f'; 16_384],
+            value_types,
+            param_count: 2,
+            ret_ty: IntTy::U32,
+            blocks: vec![
+                BlockV2 {
+                    params: vec![0, 1],
+                    instrs,
+                    term: TermV2::Jump {
+                        target: 1,
+                        args: vec![n_instrs + 1; 4_096],
+                    },
+                },
+                BlockV2 {
+                    params: vec![0],
+                    instrs: vec![],
+                    term: TermV2::Return { val: 0 },
+                },
+            ],
+        };
+        let large = ModuleV2 {
+            version: MINI_IR_V2_VERSION,
+            feature_flags: 0,
+            mem_size: 0,
+            entry_func: 0,
+            functions: vec![f0],
+        };
+
+        let encoded = encode_module_v2(&large);
+        assert!(encoded.len() > 250_000);
+        let decoded = decode_module_v2(&encoded).expect("large module must decode cleanly");
+        assert_eq!(decoded, large);
+
+        // Truncated wire input claiming huge counts must fail closed in O(1) stack.
+        let mut bogus = Vec::new();
+        bogus.extend_from_slice(b"MAGNETITE-MINIIR-V2");
+        bogus.extend_from_slice(&MINI_IR_V2_VERSION.to_le_bytes());
+        bogus.extend_from_slice(&0u32.to_le_bytes()); // feature_flags
+        bogus.extend_from_slice(&0u32.to_le_bytes()); // mem_size
+        bogus.extend_from_slice(&0u32.to_le_bytes()); // entry_func
+        bogus.extend_from_slice(&1u32.to_le_bytes()); // fn_count = 1
+        bogus.extend_from_slice(&100_000u32.to_le_bytes()); // name_len = 100_000 (truncated)
+        bogus.extend_from_slice(&[b'x'; 64]);
+        assert_eq!(decode_module_v2(&bogus), None);
     }
 }

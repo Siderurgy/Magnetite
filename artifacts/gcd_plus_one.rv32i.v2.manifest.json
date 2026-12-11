@@ -9,7 +9,7 @@
   "isa_spec_revision": "RISC-V Unprivileged ISA Specification v20191213 (RV32I Base Integer ISA, ILP32 ABI)",
   "verification_mode": "two-gate-translation-validation (Gate 1 validate_ir_opt + Gate 2 validate_rv32i_v2)",
   "input_ir_sha256": "60d5ce901d9aaf4b9da53eb7501b2953367d2745afc70b0752748e6146afe79b",
-  "opt_ir_sha256": "1d241add4751c1eecdb62ffaa14438283925144c74241bf555bf97cd7f183f6c",
+  "opt_ir_sha256": "1bf1c750d1381355045a746e6228d5643e63393a241e6f49d9ec6d1724a1c048",
   "code_sha256": "aa78547b134a0bfa324b83554626612f8dbf883585d6e39998412bc5ed619eaf",
   "code_byte_len": 164,
   "instr_count": 41,
@@ -24,6 +24,10 @@
   "functions": [
     { "index": 0, "name": "gcd", "entry_pc_offset": 0, "frame_bytes": 16, "spill_slots": 0, "saved_regs": [8, 9] },
     { "index": 1, "name": "gcd_plus_one", "entry_pc_offset": 96, "frame_bytes": 16, "spill_slots": 0, "saved_regs": [8, 9] }
+  ],
+  "branch_trace": [
+    { "func_idx": 0, "orig_block": 1, "kind": "emitted", "opt_block": 1, "branch_pc_offset": 28, "opcode": "beq", "cond_reg": 5, "then_edge_pc_offset": 32, "else_edge_pc_offset": 36, "then_block_pc_offset": 72, "else_block_pc_offset": 36 },
+    { "func_idx": 0, "orig_block": 2, "kind": "emitted", "opt_block": 2, "branch_pc_offset": 40, "opcode": "bne", "cond_reg": 5, "then_edge_pc_offset": 48, "else_edge_pc_offset": 44, "then_block_pc_offset": 48, "else_block_pc_offset": 60 }
   ],
   "post_processing": "none (direct verified RV32I machine-code bytes; ELF wrapper carries verbatim .text)"
 }

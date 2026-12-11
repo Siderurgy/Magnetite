@@ -24,8 +24,11 @@ and raw `.bin` bytes into these Lean definitions; ELF symbol tables are outside 
 namespace Magnetite.Certificates.SampleRv32iV2MemCert
 
 open Magnetite.MiniIRv2
+open Magnetite.MiniIRv2.OptValidator
 open Magnetite.Rv32i.V2ValidatorSpec
+open Magnetite.Rv32i.V2BranchTraceSpec
 open Magnetite.Proofs.Rv32iV2EndToEnd
+open Magnetite.Proofs.Rv32iV2BranchTrace
 
 def certOrigModule : ModuleV2 := {
   version := 2,
@@ -85,6 +88,12 @@ def certOptModule : ModuleV2 := {
   ]
 }
 
+def certOptCert : OptCert := {
+  funcs := [
+    { blocks := [.live 0 [] []] }
+  ]
+}
+
 def certPlan : Rv32iPlan := {
   funcs := [
     { entryIdx := 0,
@@ -120,6 +129,8 @@ def certArtifactBytes : List UInt8 := [
   0x83, 0x20, 0xC1, 0x01, 0x13, 0x01, 0x01, 0x02, 0x67, 0x80, 0x00, 0x00
 ]
 
+def certBranchTrace : List Rv32iBranchTraceEntry := []
+
 def certEntryFunc : Nat := 0
 def certEntryIdx : Nat := 0
 def certStaticPeakStack : Nat := 32
@@ -128,13 +139,27 @@ set_option maxRecDepth 16384 in
 theorem cert_artifact_verified :
     Rv32iV2BytesCorrect certOrigModule certEntryFunc certEntryIdx certArtifactBytes certStaticPeakStack :=
   v2_concrete_artifact_correct
-    certOrigModule certOptModule certPlan certArtifactBytes
+    certOrigModule certOptModule certOptCert certPlan certArtifactBytes
     certEntryFunc certEntryIdx certStaticPeakStack
     rfl
     rfl
     rfl
     rfl
 
-#eval Magnetite.Proofs.AxiomAudit.assertStandardAxioms [``cert_artifact_verified]
+set_option maxRecDepth 16384 in
+theorem cert_branch_trace_verified :
+    (∀ e ∈ certBranchTrace, Rv32iBranchTraceEntrySound certOrigModule certOptModule certOptCert certPlan certArtifactBytes e) ∧
+    (∀ fi bi origF origB c tt ta et ea,
+      certOrigModule.functions[fi]? = some origF →
+      origF.blocks[bi]? = some origB →
+      origB.term = .brIf c tt ta et ea →
+      ∃ e ∈ certBranchTrace, e.funcIdx = fi ∧ e.origBlock = bi) ∧
+    (∀ (i j : Nat) (e1 e2 : Rv32iBranchTraceEntry), i < j → certBranchTrace[i]? = some e1 → certBranchTrace[j]? = some e2 →
+      e1.funcIdx < e2.funcIdx ∨ (e1.funcIdx = e2.funcIdx ∧ e1.origBlock < e2.origBlock)) :=
+  v2_concrete_branch_trace_verified
+    certOrigModule certOptModule certOptCert certPlan certArtifactBytes certBranchTrace
+    rfl
+
+#eval Magnetite.Proofs.AxiomAudit.assertStandardAxioms [``cert_artifact_verified, ``cert_branch_trace_verified]
 
 end Magnetite.Certificates.SampleRv32iV2MemCert

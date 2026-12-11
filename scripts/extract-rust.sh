@@ -115,9 +115,15 @@ echo "==> Running Charon on crates/magnetite-ir-v2 + crates/magnetite-v2-validat
 V2_ROOTS=(
   magnetite_ir_v2::eval_v2_module
   magnetite_ir_v2::validate_v2_module
+  magnetite_ir_v2::codec::encode_module_v2
+  magnetite_ir_v2::codec::decode_module_v2
   magnetite_v2_validator::ir_opt::validate_ir_opt
+  magnetite_v2_validator::ir_opt::extract_ir_branch_provenance
   magnetite_v2_validator::rv32i_val::validate_rv32i_v2
   magnetite_v2_validator::validate_v2_pipeline
+  magnetite_v2_validator::rv32i_image::build_rv32i_v2_boot_image
+  magnetite_v2_validator::rv32i_trace::extract_rv32i_v2_branch_trace
+  magnetite_v2_validator::rv32i_trace::extract_rv32i_v2_boot_branch_trace
 )
 V2_START_FROM=()
 for root in "${V2_ROOTS[@]}"; do

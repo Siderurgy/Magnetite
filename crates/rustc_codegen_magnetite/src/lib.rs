@@ -225,6 +225,32 @@ impl CodegenBackend for MagnetiteCodegenBackend {
             }
         };
 
+        // Optional external-frontend interchange dump (`MAGNETITE_DUMP_IR=<path.mni2>`):
+        // writes the verified binary wire encoding (`magnetite_ir_v2::encode_module_v2`) so the
+        // lowered module can be fed directly into `magnetite-cli compile-rv32i-v2 --in-ir`.
+        if let Ok(dump_path) = std::env::var("MAGNETITE_DUMP_IR") {
+            if !dump_path.is_empty() {
+                let p = PathBuf::from(&dump_path);
+                if let Some(parent) = p.parent() {
+                    if !parent.as_os_str().is_empty() {
+                        if let Err(e) = fs::create_dir_all(parent) {
+                            tcx.dcx().fatal(format!(
+                                "rustc_codegen_magnetite: failed to create MAGNETITE_DUMP_IR parent `{}`: {e}",
+                                parent.display()
+                            ));
+                        }
+                    }
+                }
+                let encoded = magnetite_ir_v2::encode_module_v2(&lowered.module);
+                if let Err(e) = fs::write(&p, &encoded) {
+                    tcx.dcx().fatal(format!(
+                        "rustc_codegen_magnetite: failed to write MAGNETITE_DUMP_IR `{}`: {e}",
+                        p.display()
+                    ));
+                }
+            }
+        }
+
         // Run untrusted optimizer + regalloc + RV32I codegen, strictly gated by BOTH Lean-verified
         // Rust translation validators (Gate 1: validate_ir_opt, Gate 2: validate_rv32i_v2 +
         // validate_v2_pipeline).
@@ -248,6 +274,11 @@ impl CodegenBackend for MagnetiteCodegenBackend {
             Err(CompileV2Error::Gate2Rv32iBytesRejected) => {
                 tcx.dcx().fatal(format!(
                     "rustc_codegen_magnetite: VERIFIED GATE 2 (validate_rv32i_v2) rejected emitted RV32I bytes for `{crate_name}`"
+                ));
+            }
+            Err(CompileV2Error::BranchTraceExtractionFailed) => {
+                tcx.dcx().fatal(format!(
+                    "rustc_codegen_magnetite: VERIFIED branch traceability extraction failed for `{crate_name}`"
                 ));
             }
         };
