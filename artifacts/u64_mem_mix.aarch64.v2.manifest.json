@@ -1,0 +1,26 @@
+{
+  "schema": "magnetite-aarch64-v2-artifact-manifest-v1",
+  "artifact_name": "u64_mem_mix",
+  "entry_func": 0,
+  "entry_name": "u64_mem_mix",
+  "entry_pc_offset": 0,
+  "mini_ir_version": 2,
+  "feature_flags": 0,
+  "mem_size": 16,
+  "isa_spec_revision": "Armv8-A A64 Base Integer Subset (AAPCS64, 16B sp, x18 reserved, x28 mem_base)",
+  "verification_mode": "two-gate-translation-validation (Gate 1 validate_ir_opt + Gate 2 validate_aarch64_v2)",
+  "input_ir_sha256": "aa5092c87139f8f26470a133364955ce7dc60c1ab673f4fbd762fa8f6a8ceccf",
+  "opt_ir_sha256": "aa5092c87139f8f26470a133364955ce7dc60c1ab673f4fbd762fa8f6a8ceccf",
+  "code_sha256": "3be202c64634cb787a1724b65e0de1f3cc4fc779200f0b11aeec881100bc44ed",
+  "code_byte_len": 124,
+  "instr_count": 31,
+  "orig_ir_instrs": 10,
+  "opt_ir_instrs": 10,
+  "stack_bound": "static",
+  "static_peak_stack_bytes": 48,
+  "max_frame_bytes": 48,
+  "functions": [
+    { "index": 0, "name": "u64_mem_mix", "entry_pc_offset": 0, "frame_bytes": 48, "spill_slots": 0, "saved_regs": [19, 20, 28] }
+  ],
+  "post_processing": "none (direct verified AArch64 A64 machine-code bytes)"
+}

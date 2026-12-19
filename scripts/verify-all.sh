@@ -82,6 +82,31 @@ trap 'rm -rf "$TMP_DIR"' EXIT
     --out-manifest "$TMP_DIR/u64_mem_mix.v2.wasm.manifest.json" \
     --emit-cert "$TMP_DIR/SampleWasmV2MemCert.lean" \
     --cert-ns Magnetite.Certificates.SampleWasmV2MemCert
+  cargo run --quiet -p magnetite-cli -- compile-aarch64-v2 gcd_plus_one \
+    --dump-ir "$TMP_DIR/aarch64_ir/gcd_plus_one.mni2" \
+    --out-bin "$TMP_DIR/gcd_plus_one.aarch64.v2.bin" \
+    --out-manifest "$TMP_DIR/gcd_plus_one.aarch64.v2.manifest.json" \
+    --emit-cert "$TMP_DIR/SampleAArch64V2Cert.lean" \
+    --cert-ns Magnetite.Certificates.SampleAArch64V2Cert \
+    --out-boot-img "$TMP_DIR/gcd_plus_one.aarch64.v2.boot.bin" \
+    --out-boot-manifest "$TMP_DIR/gcd_plus_one.aarch64.v2.boot.manifest.json" \
+    --emit-boot-cert "$TMP_DIR/SampleAArch64V2BootCert.lean" \
+    --boot-cert-ns Magnetite.Certificates.SampleAArch64V2BootCert
+  cargo run --quiet -p magnetite-cli -- compile-aarch64-v2 \
+    --in-ir "$TMP_DIR/aarch64_ir/gcd_plus_one.mni2" \
+    --out-bin "$TMP_DIR/from_ir/gcd_plus_one.aarch64.v2.bin" \
+    --out-manifest "$TMP_DIR/from_ir/gcd_plus_one.aarch64.v2.manifest.json" \
+    --emit-cert "$TMP_DIR/from_ir/SampleAArch64V2Cert.lean" \
+    --cert-ns Magnetite.Certificates.SampleAArch64V2Cert \
+    --out-boot-img "$TMP_DIR/from_ir/gcd_plus_one.aarch64.v2.boot.bin" \
+    --out-boot-manifest "$TMP_DIR/from_ir/gcd_plus_one.aarch64.v2.boot.manifest.json" \
+    --emit-boot-cert "$TMP_DIR/from_ir/SampleAArch64V2BootCert.lean" \
+    --boot-cert-ns Magnetite.Certificates.SampleAArch64V2BootCert
+  cargo run --quiet -p magnetite-cli -- compile-aarch64-v2 u64_mem_mix \
+    --out-bin "$TMP_DIR/u64_mem_mix.aarch64.v2.bin" \
+    --out-manifest "$TMP_DIR/u64_mem_mix.aarch64.v2.manifest.json" \
+    --emit-cert "$TMP_DIR/SampleAArch64V2MemCert.lean" \
+    --cert-ns Magnetite.Certificates.SampleAArch64V2MemCert
 )
 
 check_committed() {
@@ -137,6 +162,21 @@ check_committed "$TMP_DIR/from_ir/SampleWasmV2Cert.lean" "lean/Magnetite/Certifi
 check_committed "$TMP_DIR/u64_mem_mix.v2.wasm" "artifacts/u64_mem_mix.v2.wasm"
 check_committed "$TMP_DIR/u64_mem_mix.v2.wasm.manifest.json" "artifacts/u64_mem_mix.v2.wasm.manifest.json"
 check_committed "$TMP_DIR/SampleWasmV2MemCert.lean" "lean/Magnetite/Certificates/SampleWasmV2MemCert.lean"
+check_committed "$TMP_DIR/gcd_plus_one.aarch64.v2.bin" "artifacts/gcd_plus_one.aarch64.v2.bin"
+check_committed "$TMP_DIR/gcd_plus_one.aarch64.v2.manifest.json" "artifacts/gcd_plus_one.aarch64.v2.manifest.json"
+check_committed "$TMP_DIR/SampleAArch64V2Cert.lean" "lean/Magnetite/Certificates/SampleAArch64V2Cert.lean"
+check_committed "$TMP_DIR/gcd_plus_one.aarch64.v2.boot.bin" "artifacts/gcd_plus_one.aarch64.v2.boot.bin"
+check_committed "$TMP_DIR/gcd_plus_one.aarch64.v2.boot.manifest.json" "artifacts/gcd_plus_one.aarch64.v2.boot.manifest.json"
+check_committed "$TMP_DIR/SampleAArch64V2BootCert.lean" "lean/Magnetite/Certificates/SampleAArch64V2BootCert.lean"
+check_committed "$TMP_DIR/from_ir/gcd_plus_one.aarch64.v2.bin" "artifacts/gcd_plus_one.aarch64.v2.bin"
+check_committed "$TMP_DIR/from_ir/gcd_plus_one.aarch64.v2.manifest.json" "artifacts/gcd_plus_one.aarch64.v2.manifest.json"
+check_committed "$TMP_DIR/from_ir/SampleAArch64V2Cert.lean" "lean/Magnetite/Certificates/SampleAArch64V2Cert.lean"
+check_committed "$TMP_DIR/from_ir/gcd_plus_one.aarch64.v2.boot.bin" "artifacts/gcd_plus_one.aarch64.v2.boot.bin"
+check_committed "$TMP_DIR/from_ir/gcd_plus_one.aarch64.v2.boot.manifest.json" "artifacts/gcd_plus_one.aarch64.v2.boot.manifest.json"
+check_committed "$TMP_DIR/from_ir/SampleAArch64V2BootCert.lean" "lean/Magnetite/Certificates/SampleAArch64V2BootCert.lean"
+check_committed "$TMP_DIR/u64_mem_mix.aarch64.v2.bin" "artifacts/u64_mem_mix.aarch64.v2.bin"
+check_committed "$TMP_DIR/u64_mem_mix.aarch64.v2.manifest.json" "artifacts/u64_mem_mix.aarch64.v2.manifest.json"
+check_committed "$TMP_DIR/SampleAArch64V2MemCert.lean" "lean/Magnetite/Certificates/SampleAArch64V2MemCert.lean"
 
 echo ""
 echo "==> Step 3/3: Running extraction drift check, Lean proofs, axiom audit, and lean4lean recheck..."

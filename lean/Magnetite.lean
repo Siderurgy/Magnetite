@@ -50,4 +50,16 @@ import Magnetite.WasmV2.ValidatorSpec
 import Magnetite.Proofs.WasmV2Validator
 import Magnetite.Proofs.WasmV2Refinement
 import Magnetite.Proofs.WasmV2EndToEnd
+import Magnetite.AArch64.Syntax
+import Magnetite.AArch64.Encode
+import Magnetite.AArch64.Semantics
+import Magnetite.AArch64.V2ValidatorSpec
+import Magnetite.AArch64.V2BootImageSpec
+import Magnetite.Proofs.AArch64V2EncodeRoundTrip
+import Magnetite.Proofs.AArch64V2Lowering
+import Magnetite.Proofs.AArch64V2Validator
+import Magnetite.Proofs.AArch64V2BootImage
+import Magnetite.Proofs.AArch64V2Refinement
+import Magnetite.Proofs.AArch64V2EndToEnd
+import Magnetite.Proofs.AArch64V2BootEndToEnd
 import Magnetite.Proofs.AxiomAudit

@@ -6,6 +6,8 @@ import Magnetite.Proofs.Rv32iV2EndToEnd
 import Magnetite.Proofs.Rv32iV2BootEndToEnd
 import Magnetite.Proofs.Rv32iV2TraceRefinement
 import Magnetite.Proofs.WasmV2EndToEnd
+import Magnetite.Proofs.AArch64V2EndToEnd
+import Magnetite.Proofs.AArch64V2BootEndToEnd
 
 /-!
 # Programmatic Axiom Audit
@@ -142,7 +144,39 @@ private def auditedTheorems : List Name :=
     ``Magnetite.Proofs.WasmV2EndToEnd.rust_v2_wasm_pipeline_bytes_correct_of_rust_eval,
     ``Magnetite.Proofs.WasmV2EndToEnd.rust_v2_wasm_pipeline_bytes_trapped_of_rust_eval,
     ``Magnetite.Proofs.WasmV2EndToEnd.v2_wasm_concrete_artifact_correct,
-    ``Magnetite.Proofs.WasmV2EndToEnd.v2_wasm_concrete_artifact_trapped ]
+    ``Magnetite.Proofs.WasmV2EndToEnd.v2_wasm_concrete_artifact_trapped,
+    ``Magnetite.Proofs.AArch64V2EncodeRoundTrip.decodeA64Word_encodeA64Instr,
+    ``Magnetite.Proofs.AArch64V2EncodeRoundTrip.decodeA64Bytes_encodeA64Bytes,
+    ``Magnetite.Proofs.AArch64V2EncodeRoundTrip.decodeA64Word_some_wf,
+    ``Magnetite.Proofs.AArch64V2EncodeRoundTrip.decodeA64Word_some_encode,
+    ``Magnetite.Proofs.AArch64V2Lowering.lowerIrBlockSymA64_wf,
+    ``Magnetite.Proofs.AArch64V2Lowering.lowerIrBlockSymA64_sim_ok,
+    ``Magnetite.Proofs.AArch64V2Lowering.lowerIrBlockSymA64_sim_trapped,
+    ``Magnetite.Proofs.AArch64V2Validator.validateAArch64V2_sound,
+    ``Magnetite.Proofs.AArch64V2Validator.validateAArch64V2_sound_trapped,
+    ``Magnetite.Proofs.AArch64V2BootImage.evalFuncV2Peak_le_aarch64StaticPeakStack,
+    ``Magnetite.Proofs.AArch64V2BootImage.buildAArch64V2BootImage_sound,
+    ``Magnetite.Proofs.AArch64V2BootImage.buildAArch64V2BootImage_sound_trapped,
+    ``Magnetite.Proofs.AArch64V2Refinement.decode_a64_word_spec,
+    ``Magnetite.Proofs.AArch64V2Refinement.decode_a64_bytes_spec,
+    ``Magnetite.Proofs.AArch64V2Refinement.validate_aarch64_v2_refines,
+    ``Magnetite.Proofs.AArch64V2Refinement.validate_v2_aarch64_pipeline_refines,
+    ``Magnetite.Proofs.AArch64V2Refinement.build_aarch64_v2_boot_image_refines,
+    ``Magnetite.Proofs.AArch64V2EndToEnd.validateAArch64V2_peakStack_le_callDepth,
+    ``Magnetite.Proofs.AArch64V2EndToEnd.rust_v2_aarch64_pipeline_bytes_correct,
+    ``Magnetite.Proofs.AArch64V2EndToEnd.rust_v2_aarch64_pipeline_bytes_correct_of_call_depth,
+    ``Magnetite.Proofs.AArch64V2EndToEnd.rust_v2_aarch64_pipeline_bytes_correct_of_static_peak,
+    ``Magnetite.Proofs.AArch64V2EndToEnd.rust_v2_aarch64_pipeline_bytes_correct_of_rust_eval,
+    ``Magnetite.Proofs.AArch64V2EndToEnd.v2_aarch64_concrete_artifact_correct,
+    ``Magnetite.Proofs.AArch64V2EndToEnd.rust_v2_aarch64_pipeline_bytes_trapped,
+    ``Magnetite.Proofs.AArch64V2EndToEnd.rust_v2_aarch64_pipeline_bytes_trapped_of_rust_eval,
+    ``Magnetite.Proofs.AArch64V2EndToEnd.v2_aarch64_concrete_artifact_trapped,
+    ``Magnetite.Proofs.AArch64V2BootEndToEnd.rust_v2_aarch64_boot_image_correct,
+    ``Magnetite.Proofs.AArch64V2BootEndToEnd.rust_v2_aarch64_boot_image_correct_of_rust_eval,
+    ``Magnetite.Proofs.AArch64V2BootEndToEnd.v2_aarch64_concrete_boot_image_correct,
+    ``Magnetite.Proofs.AArch64V2BootEndToEnd.rust_v2_aarch64_boot_image_trapped,
+    ``Magnetite.Proofs.AArch64V2BootEndToEnd.rust_v2_aarch64_boot_image_trapped_of_rust_eval,
+    ``Magnetite.Proofs.AArch64V2BootEndToEnd.v2_aarch64_concrete_boot_image_trapped ]
 
 #eval assertStandardAxioms auditedTheorems
 

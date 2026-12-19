@@ -1,0 +1,27 @@
+{
+  "schema": "magnetite-aarch64-v2-artifact-manifest-v1",
+  "artifact_name": "gcd_plus_one",
+  "entry_func": 1,
+  "entry_name": "gcd_plus_one",
+  "entry_pc_offset": 120,
+  "mini_ir_version": 2,
+  "feature_flags": 0,
+  "mem_size": 0,
+  "isa_spec_revision": "Armv8-A A64 Base Integer Subset (AAPCS64, 16B sp, x18 reserved, x28 mem_base)",
+  "verification_mode": "two-gate-translation-validation (Gate 1 validate_ir_opt + Gate 2 validate_aarch64_v2)",
+  "input_ir_sha256": "60d5ce901d9aaf4b9da53eb7501b2953367d2745afc70b0752748e6146afe79b",
+  "opt_ir_sha256": "1bf1c750d1381355045a746e6228d5643e63393a241e6f49d9ec6d1724a1c048",
+  "code_sha256": "70465fd153aaee082c7ed52d926b5637a56ef6b1693c09ea9b9468276021623d",
+  "code_byte_len": 196,
+  "instr_count": 49,
+  "orig_ir_instrs": 13,
+  "opt_ir_instrs": 8,
+  "stack_bound": "static",
+  "static_peak_stack_bytes": 64,
+  "max_frame_bytes": 32,
+  "functions": [
+    { "index": 0, "name": "gcd", "entry_pc_offset": 0, "frame_bytes": 32, "spill_slots": 0, "saved_regs": [19, 20] },
+    { "index": 1, "name": "gcd_plus_one", "entry_pc_offset": 120, "frame_bytes": 32, "spill_slots": 0, "saved_regs": [19, 20] }
+  ],
+  "post_processing": "none (direct verified AArch64 A64 machine-code bytes)"
+}
