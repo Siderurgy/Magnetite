@@ -13714,7 +13714,7 @@ def magnetite_v2_validator.rv32i_val.validate_rv32i_v2
   else ok false
 
 /-- [magnetite_v2_validator::validate_v2_pipeline]:
-    Source: 'crates/magnetite-v2-validator/src/lib.rs', lines 45:0-53:1
+    Source: 'crates/magnetite-v2-validator/src/lib.rs', lines 57:0-65:1
     Visibility: public -/
 def magnetite_v2_validator.validate_v2_pipeline
   (orig : ModuleV2) (opt : ModuleV2)
@@ -13726,6 +13726,14151 @@ def magnetite_v2_validator.validate_v2_pipeline
   let b ← magnetite_v2_validator.ir_opt.validate_ir_opt orig opt cert
   if b
   then magnetite_v2_validator.rv32i_val.validate_rv32i_v2 opt plan code_bytes
+  else ok false
+
+/-- [magnetite_v2_validator::wasm_val::check_br_table_labels_at]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 1177:0-1185:1 -/
+def magnetite_v2_validator.wasm_val.check_br_table_labels_at
+  (labels : Slice Std.U32) (li : Std.Usize) : Result Bool := do
+  let i := Slice.len labels
+  if li >= i
+  then ok true
+  else
+    let i1 ← Slice.index_usize labels li
+    let i2 ← lift (UScalar.cast .U32 li)
+    if i1 != i2
+    then ok false
+    else
+      let i3 ← li + 1#usize
+      magnetite_v2_validator.wasm_val.check_br_table_labels_at labels i3
+partial_fixpoint
+
+/-- [magnetite_v2_validator::wasm_bin::WasmV2MemArg]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 127:0-130:1
+    Visibility: public -/
+structure magnetite_v2_validator.wasm_bin.WasmV2MemArg where
+  align : Std.U32
+  offset : Std.U32
+
+/-- [magnetite_v2_validator::wasm_bin::WasmV2ValType]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 113:0-116:1
+    Visibility: public -/
+@[discriminant isize]
+inductive magnetite_v2_validator.wasm_bin.WasmV2ValType where
+| I32 : magnetite_v2_validator.wasm_bin.WasmV2ValType
+| I64 : magnetite_v2_validator.wasm_bin.WasmV2ValType
+
+/-- [magnetite_v2_validator::wasm_bin::WasmV2BlockType]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 120:0-123:1
+    Visibility: public -/
+@[discriminant isize]
+inductive magnetite_v2_validator.wasm_bin.WasmV2BlockType where
+| Empty : magnetite_v2_validator.wasm_bin.WasmV2BlockType
+| Val :
+  magnetite_v2_validator.wasm_bin.WasmV2ValType →
+  magnetite_v2_validator.wasm_bin.WasmV2BlockType
+
+/-- [magnetite_v2_validator::wasm_bin::WasmV2Instr]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 134:0-210:1
+    Visibility: public -/
+@[discriminant isize]
+inductive magnetite_v2_validator.wasm_bin.WasmV2Instr where
+| Unreachable : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| Block :
+  magnetite_v2_validator.wasm_bin.WasmV2BlockType →
+  magnetite_v2_validator.wasm_bin.WasmV2Instr
+| Loop :
+  magnetite_v2_validator.wasm_bin.WasmV2BlockType →
+  magnetite_v2_validator.wasm_bin.WasmV2Instr
+| If :
+  magnetite_v2_validator.wasm_bin.WasmV2BlockType →
+  magnetite_v2_validator.wasm_bin.WasmV2Instr
+| Else : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| End : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| Br : Std.U32 → magnetite_v2_validator.wasm_bin.WasmV2Instr
+| BrTable :
+  alloc.vec.Vec Std.U32 →
+  Std.U32 →
+  magnetite_v2_validator.wasm_bin.WasmV2Instr
+| Return : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| Call : Std.U32 → magnetite_v2_validator.wasm_bin.WasmV2Instr
+| LocalGet : Std.U32 → magnetite_v2_validator.wasm_bin.WasmV2Instr
+| LocalSet : Std.U32 → magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I32Load :
+  magnetite_v2_validator.wasm_bin.WasmV2MemArg →
+  magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I64Load :
+  magnetite_v2_validator.wasm_bin.WasmV2MemArg →
+  magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I32Load8S :
+  magnetite_v2_validator.wasm_bin.WasmV2MemArg →
+  magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I32Load8U :
+  magnetite_v2_validator.wasm_bin.WasmV2MemArg →
+  magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I32Load16S :
+  magnetite_v2_validator.wasm_bin.WasmV2MemArg →
+  magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I32Load16U :
+  magnetite_v2_validator.wasm_bin.WasmV2MemArg →
+  magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I64Load8S :
+  magnetite_v2_validator.wasm_bin.WasmV2MemArg →
+  magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I64Load8U :
+  magnetite_v2_validator.wasm_bin.WasmV2MemArg →
+  magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I64Load16S :
+  magnetite_v2_validator.wasm_bin.WasmV2MemArg →
+  magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I64Load16U :
+  magnetite_v2_validator.wasm_bin.WasmV2MemArg →
+  magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I64Load32S :
+  magnetite_v2_validator.wasm_bin.WasmV2MemArg →
+  magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I64Load32U :
+  magnetite_v2_validator.wasm_bin.WasmV2MemArg →
+  magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I32Store :
+  magnetite_v2_validator.wasm_bin.WasmV2MemArg →
+  magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I64Store :
+  magnetite_v2_validator.wasm_bin.WasmV2MemArg →
+  magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I32Store8 :
+  magnetite_v2_validator.wasm_bin.WasmV2MemArg →
+  magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I32Store16 :
+  magnetite_v2_validator.wasm_bin.WasmV2MemArg →
+  magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I64Store8 :
+  magnetite_v2_validator.wasm_bin.WasmV2MemArg →
+  magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I64Store16 :
+  magnetite_v2_validator.wasm_bin.WasmV2MemArg →
+  magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I64Store32 :
+  magnetite_v2_validator.wasm_bin.WasmV2MemArg →
+  magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I32Const : Std.U32 → magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I64Const : Std.U64 → magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I32Eq : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I32Ne : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I32LtS : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I32LtU : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I32GtS : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I32GtU : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I32LeS : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I32LeU : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I32GeS : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I32GeU : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I64Eq : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I64Ne : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I64LtS : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I64LtU : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I64GtS : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I64GtU : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I64LeS : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I64LeU : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I64GeS : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I64GeU : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I32Add : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I32Sub : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I32And : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I32Or : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I32Xor : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I32Shl : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I32ShrS : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I32ShrU : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I64Add : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I64Sub : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I64And : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I64Or : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I64Xor : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I64Shl : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I64ShrS : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I64ShrU : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I32WrapI64 : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I64ExtendI32S : magnetite_v2_validator.wasm_bin.WasmV2Instr
+| I64ExtendI32U : magnetite_v2_validator.wasm_bin.WasmV2Instr
+
+/-- [magnetite_v2_validator::wasm_val::expect_instr]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 62:0-68:1 -/
+def magnetite_v2_validator.wasm_val.expect_instr
+  (body : Slice magnetite_v2_validator.wasm_bin.WasmV2Instr) (pos : Std.Usize)
+  :
+  Result (Option (magnetite_v2_validator.wasm_bin.WasmV2Instr × Std.Usize))
+  := do
+  let i := Slice.len body
+  if pos >= i
+  then ok none
+  else
+    let wvi ← Slice.index_usize body pos
+    let i1 ← pos + 1#usize
+    ok (some (wvi, i1))
+
+/-- [magnetite_v2_validator::wasm_val::check_open_blocks_at]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 1164:0-1175:1 -/
+def magnetite_v2_validator.wasm_val.check_open_blocks_at
+  (body : Slice magnetite_v2_validator.wasm_bin.WasmV2Instr) (pos : Std.Usize)
+  (rem : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  if rem = 0#usize
+  then ok (some pos)
+  else
+    let o ← magnetite_v2_validator.wasm_val.expect_instr body pos
+    match o with
+    | none => ok none
+    | some p =>
+      let (wvi, p1) := p
+      match wvi with
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block wvbt =>
+        match wvbt with
+        | magnetite_v2_validator.wasm_bin.WasmV2BlockType.Empty =>
+          let i ← rem - 1#usize
+          magnetite_v2_validator.wasm_val.check_open_blocks_at body p1 i
+        | magnetite_v2_validator.wasm_bin.WasmV2BlockType.Val _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok none
+partial_fixpoint
+
+/-- [magnetite_v2_validator::wasm_val::expect_i32_const]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 84:0-89:1 -/
+def magnetite_v2_validator.wasm_val.expect_i32_const
+  (body : Slice magnetite_v2_validator.wasm_bin.WasmV2Instr) (pos : Std.Usize)
+  (expected : Std.U32) :
+  Result (Option Std.Usize)
+  := do
+  let o ← magnetite_v2_validator.wasm_val.expect_instr body pos
+  match o with
+  | none => ok none
+  | some p =>
+    let (wvi, np) := p
+    match wvi with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const v =>
+      if v = expected
+      then ok (some np)
+      else ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok none
+
+/-- [magnetite_v2_validator::wasm_val::expect_i32_mask]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 98:0-107:1 -/
+def magnetite_v2_validator.wasm_val.expect_i32_mask
+  (body : Slice magnetite_v2_validator.wasm_bin.WasmV2Instr) (pos : Std.Usize)
+  (mask : Std.U32) :
+  Result (Option Std.Usize)
+  := do
+  let o ← magnetite_v2_validator.wasm_val.expect_i32_const body pos mask
+  match o with
+  | none => ok none
+  | some p =>
+    let o1 ← magnetite_v2_validator.wasm_val.expect_instr body p
+    match o1 with
+    | none => ok none
+    | some p1 =>
+      let (wvi, p2) := p1
+      match wvi with
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok (some p2)
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok none
+
+/-- [magnetite_v2_validator::wasm_val::expect_local_set]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 77:0-82:1 -/
+def magnetite_v2_validator.wasm_val.expect_local_set
+  (body : Slice magnetite_v2_validator.wasm_bin.WasmV2Instr) (pos : Std.Usize)
+  (expected : Std.U32) :
+  Result (Option Std.Usize)
+  := do
+  let o ← magnetite_v2_validator.wasm_val.expect_instr body pos
+  match o with
+  | none => ok none
+  | some p =>
+    let (wvi, np) := p
+    match wvi with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet idx =>
+      if idx = expected
+      then ok (some np)
+      else ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok none
+
+/-- [magnetite_v2_validator::wasm_val::expect_local_get]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 70:0-75:1 -/
+def magnetite_v2_validator.wasm_val.expect_local_get
+  (body : Slice magnetite_v2_validator.wasm_bin.WasmV2Instr) (pos : Std.Usize)
+  (expected : Std.U32) :
+  Result (Option Std.Usize)
+  := do
+  let o ← magnetite_v2_validator.wasm_val.expect_instr body pos
+  match o with
+  | none => ok none
+  | some p =>
+    let (wvi, np) := p
+    match wvi with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet idx =>
+      if idx = expected
+      then ok (some np)
+      else ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok none
+
+/-- [magnetite_v2_validator::wasm_val::check_entry_param_masks_at]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 1128:0-1162:1 -/
+def magnetite_v2_validator.wasm_val.check_entry_param_masks_at
+  (f : FunctionV2) (body : Slice magnetite_v2_validator.wasm_bin.WasmV2Instr)
+  (pos : Std.Usize) (k : Std.Usize) (pc : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  if k >= pc
+  then ok (some pos)
+  else
+    let bv ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice BlockV2)
+        f.blocks 0#usize
+    let i ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32)
+        bv.params k
+    let pid ← lift (UScalar.cast .Usize i)
+    let i1 := alloc.vec.Vec.len f.value_types
+    if pid >= i1
+    then ok none
+    else
+      let p_ty ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice IntTy)
+          f.value_types pid
+      let b ← IntTy.is_64 p_ty
+      if b
+      then
+        let i2 ← k + 1#usize
+        magnetite_v2_validator.wasm_val.check_entry_param_masks_at f body pos
+          i2 pc
+      else
+        let i2 ← IntTy.bit_width p_ty
+        if i2 < 32#u32
+        then
+          let loc ← lift (UScalar.cast .U32 k)
+          let o ←
+            magnetite_v2_validator.wasm_val.expect_local_get body pos loc
+          match o with
+          | none => ok none
+          | some p =>
+            let i3 ← IntTy.mask p_ty
+            let i4 ← lift (UScalar.cast .U32 i3)
+            let o1 ←
+              magnetite_v2_validator.wasm_val.expect_i32_mask body p i4
+            match o1 with
+            | none => ok none
+            | some p1 =>
+              let o2 ←
+                magnetite_v2_validator.wasm_val.expect_local_set body p1 loc
+              match o2 with
+              | none => ok none
+              | some p2 =>
+                let i5 ← k + 1#usize
+                magnetite_v2_validator.wasm_val.check_entry_param_masks_at f
+                  body p2 i5 pc
+        else
+          let i3 ← k + 1#usize
+          magnetite_v2_validator.wasm_val.check_entry_param_masks_at f body pos
+            i3 pc
+partial_fixpoint
+
+/-- [magnetite_v2_validator::wasm_val::WasmV2FuncPlan]
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 17:0-22:1
+    Visibility: public -/
+structure magnetite_v2_validator.wasm_val.WasmV2FuncPlan where
+  val_locals : alloc.vec.Vec Std.U32
+  pc_local : Std.U32
+
+/-- [magnetite_v2_validator::wasm_val::check_entry_param_locs_at]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 1115:0-1126:1 -/
+def magnetite_v2_validator.wasm_val.check_entry_param_locs_at
+  (f : FunctionV2) (fp : magnetite_v2_validator.wasm_val.WasmV2FuncPlan)
+  (pi : Std.Usize) (pc : Std.Usize) :
+  Result Bool
+  := do
+  if pi >= pc
+  then ok true
+  else
+    let bv ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice BlockV2)
+        f.blocks 0#usize
+    let i ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32)
+        bv.params pi
+    let pid ← lift (UScalar.cast .Usize i)
+    let i1 := alloc.vec.Vec.len fp.val_locals
+    if pid >= i1
+    then ok false
+    else
+      let i2 ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32)
+          fp.val_locals pid
+      let i3 ← lift (UScalar.cast .U32 pi)
+      if i2 != i3
+      then ok false
+      else
+        let i4 ← pi + 1#usize
+        magnetite_v2_validator.wasm_val.check_entry_param_locs_at f fp i4 pc
+partial_fixpoint
+
+/-- [magnetite_v2_validator::wasm_val::wasm_val_type]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 31:0-37:1
+    Visibility: public -/
+def magnetite_v2_validator.wasm_val.wasm_val_type
+  (ty : IntTy) : Result magnetite_v2_validator.wasm_bin.WasmV2ValType := do
+  let b ← IntTy.is_64 ty
+  if b
+  then ok magnetite_v2_validator.wasm_bin.WasmV2ValType.I64
+  else ok magnetite_v2_validator.wasm_bin.WasmV2ValType.I32
+
+/-- [magnetite_v2_validator::wasm_val::func_local_type]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 1027:0-1052:1 -/
+def magnetite_v2_validator.wasm_val.func_local_type
+  (f : FunctionV2)
+  (extra_locals : Slice magnetite_v2_validator.wasm_bin.WasmV2ValType)
+  (loc : Std.U32) :
+  Result (Option magnetite_v2_validator.wasm_bin.WasmV2ValType)
+  := do
+  let lu ← lift (UScalar.cast .Usize loc)
+  let pc ← lift (UScalar.cast .Usize f.param_count)
+  if lu < pc
+  then
+    let b ← alloc.vec.Vec.is_empty f.blocks
+    if b
+    then ok none
+    else
+      let bv ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice BlockV2)
+          f.blocks 0#usize
+      let i := alloc.vec.Vec.len bv.params
+      if lu >= i
+      then ok none
+      else
+        let i1 ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32)
+            bv.params lu
+        let pid ← lift (UScalar.cast .Usize i1)
+        let i2 := alloc.vec.Vec.len f.value_types
+        if pid >= i2
+        then ok none
+        else
+          let it ←
+            alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice IntTy)
+              f.value_types pid
+          let wvvt ← magnetite_v2_validator.wasm_val.wasm_val_type it
+          ok (some wvvt)
+  else
+    let ei ← lu - pc
+    let i := Slice.len extra_locals
+    if ei >= i
+    then ok none
+    else let wvvt ← Slice.index_usize extra_locals ei
+         ok (some wvvt)
+
+/-- [magnetite_v2_validator::wasm_bin::{impl core::cmp::PartialEq<magnetite_v2_validator::wasm_bin::WasmV2ValType> for magnetite_v2_validator::wasm_bin::WasmV2ValType}::eq]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 112:29-112:38
+    Visibility: public -/
+def
+  magnetite_v2_validator.wasm_bin.WasmV2ValType.Insts.CoreCmpPartialEqWasmV2ValType.eq
+  (self : magnetite_v2_validator.wasm_bin.WasmV2ValType)
+  (other : magnetite_v2_validator.wasm_bin.WasmV2ValType) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- [magnetite_v2_validator::wasm_val::local_has_type]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 1054:0-1064:1 -/
+def magnetite_v2_validator.wasm_val.local_has_type
+  (f : FunctionV2)
+  (extra_locals : Slice magnetite_v2_validator.wasm_bin.WasmV2ValType)
+  (loc : Std.U32) (expected : magnetite_v2_validator.wasm_bin.WasmV2ValType) :
+  Result Bool
+  := do
+  let o ← magnetite_v2_validator.wasm_val.func_local_type f extra_locals loc
+  match o with
+  | none => ok false
+  | some vt =>
+    magnetite_v2_validator.wasm_bin.WasmV2ValType.Insts.CoreCmpPartialEqWasmV2ValType.eq
+      vt expected
+
+/-- [magnetite_v2_validator::wasm_val::check_val_locals_at]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 1095:0-1113:1 -/
+def magnetite_v2_validator.wasm_val.check_val_locals_at
+  (f : FunctionV2) (fp : magnetite_v2_validator.wasm_val.WasmV2FuncPlan)
+  (extra_locals : Slice magnetite_v2_validator.wasm_bin.WasmV2ValType)
+  (v : Std.Usize) :
+  Result Bool
+  := do
+  let i := alloc.vec.Vec.len f.value_types
+  if v >= i
+  then ok true
+  else
+    let loc ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32)
+        fp.val_locals v
+    if loc >= fp.pc_local
+    then ok false
+    else
+      let it ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice IntTy)
+          f.value_types v
+      let wvvt ← magnetite_v2_validator.wasm_val.wasm_val_type it
+      let b ←
+        magnetite_v2_validator.wasm_val.local_has_type f extra_locals loc wvvt
+      if b
+      then
+        let i1 ← v + 1#usize
+        magnetite_v2_validator.wasm_val.check_val_locals_at f fp extra_locals
+          i1
+      else ok false
+partial_fixpoint
+
+/-- [magnetite_v2_validator::wasm_val::val_loc]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 229:0-236:1 -/
+def magnetite_v2_validator.wasm_val.val_loc
+  (fp : magnetite_v2_validator.wasm_val.WasmV2FuncPlan) (ssa_id : Std.U32) :
+  Result (Option Std.U32)
+  := do
+  let idx ← lift (UScalar.cast .Usize ssa_id)
+  let i := alloc.vec.Vec.len fp.val_locals
+  if idx >= i
+  then ok none
+  else
+    let i1 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32)
+        fp.val_locals idx
+    ok (some i1)
+
+/-- [magnetite_v2_validator::wasm_val::NO_VAL]
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 13:0-13:29 -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.wasm_val.NO_VAL : Std.U32 := core.num.U32.MAX
+
+/-- [magnetite_v2_validator::wasm_val::init_block_holding_at]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 869:0-891:1 -/
+def magnetite_v2_validator.wasm_val.init_block_holding_at
+  (fp : magnetite_v2_validator.wasm_val.WasmV2FuncPlan)
+  (params : Slice Std.U32) (pi : Std.Usize) (holding : alloc.vec.Vec Std.U32) :
+  Result (Option (alloc.vec.Vec Std.U32))
+  := do
+  let i := Slice.len params
+  if pi >= i
+  then ok (some holding)
+  else
+    let p ← Slice.index_usize params pi
+    let o ← magnetite_v2_validator.wasm_val.val_loc fp p
+    match o with
+    | none => ok none
+    | some x =>
+      let lu ← lift (UScalar.cast .Usize x)
+      let i1 := alloc.vec.Vec.len holding
+      if lu >= i1
+      then ok none
+      else
+        let i2 ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32)
+            holding lu
+        if i2 != magnetite_v2_validator.wasm_val.NO_VAL
+        then ok none
+        else
+          let (_, index_mut_back) ←
+            alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+              Std.U32) holding lu
+          let i3 ← pi + 1#usize
+          let holding1 := index_mut_back p
+          magnetite_v2_validator.wasm_val.init_block_holding_at fp params i3
+            holding1
+partial_fixpoint
+
+/-- [magnetite_v2_validator::wasm_val::check_edge_sets_rev]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 803:0-824:1 -/
+def magnetite_v2_validator.wasm_val.check_edge_sets_rev
+  (body : Slice magnetite_v2_validator.wasm_bin.WasmV2Instr) (pos : Std.Usize)
+  (fp : magnetite_v2_validator.wasm_val.WasmV2FuncPlan)
+  (params : Slice Std.U32) (rem : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  if rem = 0#usize
+  then ok (some pos)
+  else
+    let idx ← rem - 1#usize
+    let i ← Slice.index_usize params idx
+    let o ← magnetite_v2_validator.wasm_val.val_loc fp i
+    match o with
+    | none => ok none
+    | some x =>
+      let o1 ← magnetite_v2_validator.wasm_val.expect_local_set body pos x
+      match o1 with
+      | none => ok none
+      | some p =>
+        magnetite_v2_validator.wasm_val.check_edge_sets_rev body p fp params
+          idx
+partial_fixpoint
+
+/-- [magnetite_v2_validator::wasm_val::loc_not_in_rest]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 778:0-787:1 -/
+def magnetite_v2_validator.wasm_val.loc_not_in_rest
+  (fp : magnetite_v2_validator.wasm_val.WasmV2FuncPlan)
+  (params : Slice Std.U32) (li : Std.U32) (j : Std.Usize) :
+  Result Bool
+  := do
+  let i := Slice.len params
+  if j >= i
+  then ok true
+  else
+    let i1 ← Slice.index_usize params j
+    let o ← magnetite_v2_validator.wasm_val.val_loc fp i1
+    match o with
+    | none => ok false
+    | some lj =>
+      if li != lj
+      then
+        let i2 ← j + 1#usize
+        magnetite_v2_validator.wasm_val.loc_not_in_rest fp params li i2
+      else ok false
+partial_fixpoint
+
+/-- [magnetite_v2_validator::wasm_val::block_params_distinct_locals_at]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 789:0-801:1 -/
+def magnetite_v2_validator.wasm_val.block_params_distinct_locals_at
+  (fp : magnetite_v2_validator.wasm_val.WasmV2FuncPlan)
+  (params : Slice Std.U32) (i : Std.Usize) :
+  Result Bool
+  := do
+  let i1 := Slice.len params
+  if i >= i1
+  then ok true
+  else
+    let i2 ← Slice.index_usize params i
+    let o ← magnetite_v2_validator.wasm_val.val_loc fp i2
+    match o with
+    | none => ok false
+    | some li =>
+      let i3 ← i + 1#usize
+      let b ← magnetite_v2_validator.wasm_val.loc_not_in_rest fp params li i3
+      if b
+      then
+        magnetite_v2_validator.wasm_val.block_params_distinct_locals_at fp
+          params i3
+      else ok false
+partial_fixpoint
+
+/-- [magnetite_v2_validator::wasm_val::check_holding]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 238:0-249:1 -/
+def magnetite_v2_validator.wasm_val.check_holding
+  (local_holding : Slice Std.U32)
+  (fp : magnetite_v2_validator.wasm_val.WasmV2FuncPlan) (ssa_id : Std.U32) :
+  Result (Option Std.U32)
+  := do
+  let o ← magnetite_v2_validator.wasm_val.val_loc fp ssa_id
+  match o with
+  | none => ok none
+  | some x =>
+    let lu ← lift (UScalar.cast .Usize x)
+    let i := Slice.len local_holding
+    if lu >= i
+    then ok none
+    else
+      let i1 ← Slice.index_usize local_holding lu
+      if i1 != ssa_id
+      then ok none
+      else ok o
+
+/-- [magnetite_v2_validator::wasm_val::check_call_args_get]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 512:0-533:1 -/
+def magnetite_v2_validator.wasm_val.check_call_args_get
+  (body : Slice magnetite_v2_validator.wasm_bin.WasmV2Instr) (pos : Std.Usize)
+  (fp : magnetite_v2_validator.wasm_val.WasmV2FuncPlan)
+  (local_holding : Slice Std.U32) (args : Slice Std.U32) (ai : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  let i := Slice.len args
+  if ai >= i
+  then ok (some pos)
+  else
+    let i1 ← Slice.index_usize args ai
+    let o ← magnetite_v2_validator.wasm_val.check_holding local_holding fp i1
+    match o with
+    | none => ok none
+    | some x =>
+      let o1 ← magnetite_v2_validator.wasm_val.expect_local_get body pos x
+      match o1 with
+      | none => ok none
+      | some p =>
+        let i2 ← ai + 1#usize
+        magnetite_v2_validator.wasm_val.check_call_args_get body p fp
+          local_holding args i2
+partial_fixpoint
+
+/-- [magnetite_v2_validator::wasm_val::check_edge_transfer]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 826:0-867:1 -/
+def magnetite_v2_validator.wasm_val.check_edge_transfer
+  (f : FunctionV2) (fp : magnetite_v2_validator.wasm_val.WasmV2FuncPlan)
+  (local_holding : Slice Std.U32)
+  (body : Slice magnetite_v2_validator.wasm_bin.WasmV2Instr) (pos : Std.Usize)
+  (target : Std.U32) (args : Slice Std.U32) (expected_br_depth : Std.U32) :
+  Result (Option Std.Usize)
+  := do
+  let tidx ← lift (UScalar.cast .Usize target)
+  let i := alloc.vec.Vec.len f.blocks
+  if tidx >= i
+  then ok none
+  else
+    let bv ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice BlockV2)
+        f.blocks tidx
+    let i1 := Slice.len args
+    let i2 := alloc.vec.Vec.len bv.params
+    if i1 != i2
+    then ok none
+    else
+      let s := alloc.vec.Vec.deref bv.params
+      let b ←
+        magnetite_v2_validator.wasm_val.block_params_distinct_locals_at fp s
+          0#usize
+      if b
+      then
+        let o ←
+          magnetite_v2_validator.wasm_val.check_call_args_get body pos fp
+            local_holding args 0#usize
+        match o with
+        | none => ok none
+        | some p =>
+          let s1 := alloc.vec.Vec.deref bv.params
+          let i3 := alloc.vec.Vec.len bv.params
+          let o1 ←
+            magnetite_v2_validator.wasm_val.check_edge_sets_rev body p fp s1 i3
+          match o1 with
+          | none => ok none
+          | some p1 =>
+            let o2 ←
+              magnetite_v2_validator.wasm_val.expect_i32_const body p1 target
+            match o2 with
+            | none => ok none
+            | some p2 =>
+              let o3 ←
+                magnetite_v2_validator.wasm_val.expect_local_set body p2
+                  fp.pc_local
+              match o3 with
+              | none => ok none
+              | some p3 =>
+                let o4 ← magnetite_v2_validator.wasm_val.expect_instr body p3
+                match o4 with
+                | none => ok none
+                | some p4 =>
+                  let (wvi, p5) := p4
+                  match wvi with
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br d =>
+                    if d = expected_br_depth
+                    then ok (some p5)
+                    else ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S
+                    =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U
+                    =>
+                    ok none
+      else ok none
+
+/-- [magnetite_v2_validator::wasm_val::expect_i32_sext_from_bits]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 109:0-133:1 -/
+def magnetite_v2_validator.wasm_val.expect_i32_sext_from_bits
+  (body : Slice magnetite_v2_validator.wasm_bin.WasmV2Instr) (pos : Std.Usize)
+  (width_bits : Std.U32) :
+  Result (Option Std.Usize)
+  := do
+  if width_bits = 32#u32
+  then ok (some pos)
+  else
+    if width_bits = 16#u32
+    then
+      let sh ← if width_bits = 16#u32
+                 then ok 16#u32
+                 else ok 24#u32
+      let o ← magnetite_v2_validator.wasm_val.expect_i32_const body pos sh
+      match o with
+      | none => ok none
+      | some p =>
+        let o1 ← magnetite_v2_validator.wasm_val.expect_instr body p
+        match o1 with
+        | none => ok none
+        | some p1 =>
+          let (wvi, np) := p1
+          match wvi with
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl =>
+            let o2 ←
+              magnetite_v2_validator.wasm_val.expect_i32_const body np sh
+            match o2 with
+            | none => ok none
+            | some p2 =>
+              let o3 ← magnetite_v2_validator.wasm_val.expect_instr body p2
+              match o3 with
+              | none => ok none
+              | some p3 =>
+                let (wvi1, p4) := p3
+                match wvi1 with
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS =>
+                  ok (some p4)
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U =>
+                  ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S =>
+            ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U =>
+            ok none
+    else
+      if width_bits = 8#u32
+      then
+        let sh ← if width_bits = 16#u32
+                   then ok 16#u32
+                   else ok 24#u32
+        let o ← magnetite_v2_validator.wasm_val.expect_i32_const body pos sh
+        match o with
+        | none => ok none
+        | some p =>
+          let o1 ← magnetite_v2_validator.wasm_val.expect_instr body p
+          match o1 with
+          | none => ok none
+          | some p1 =>
+            let (wvi, np) := p1
+            match wvi with
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl =>
+              let o2 ←
+                magnetite_v2_validator.wasm_val.expect_i32_const body np sh
+              match o2 with
+              | none => ok none
+              | some p2 =>
+                let o3 ← magnetite_v2_validator.wasm_val.expect_instr body p2
+                match o3 with
+                | none => ok none
+                | some p3 =>
+                  let (wvi1, p4) := p3
+                  match wvi1 with
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS =>
+                    ok (some p4)
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S
+                    =>
+                    ok none
+                  | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U
+                    =>
+                    ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U =>
+              ok none
+      else ok none
+
+/-- [magnetite_v2_validator::wasm_val::check_cast_ops]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 434:0-510:1 -/
+def magnetite_v2_validator.wasm_val.check_cast_ops
+  (body : Slice magnetite_v2_validator.wasm_bin.WasmV2Instr) (pos : Std.Usize)
+  (s_loc : Std.U32) (op : CastOp) (src_ty : IntTy) (dst_ty : IntTy) :
+  Result (Option Std.Usize)
+  := do
+  let o ← magnetite_v2_validator.wasm_val.expect_local_get body pos s_loc
+  match o with
+  | none => ok none
+  | some p =>
+    let sw ← IntTy.bit_width src_ty
+    let dw ← IntTy.bit_width dst_ty
+    match op with
+    | CastOp.ZExt =>
+      if sw >= dw
+      then ok none
+      else
+        if dw = 64#u32
+        then
+          let o1 ← magnetite_v2_validator.wasm_val.expect_instr body p
+          match o1 with
+          | none => ok none
+          | some p1 =>
+            let (wvi, np) := p1
+            match wvi with
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U =>
+              ok (some np)
+        else ok o
+    | CastOp.SExt =>
+      if sw >= dw
+      then ok none
+      else
+        if sw < 32#u32
+        then
+          let o1 ←
+            magnetite_v2_validator.wasm_val.expect_i32_sext_from_bits body p sw
+          match o1 with
+          | none => ok none
+          | some p1 =>
+            if dw = 64#u32
+            then
+              let o2 ← magnetite_v2_validator.wasm_val.expect_instr body p1
+              match o2 with
+              | none => ok none
+              | some p2 =>
+                let (wvi, np) := p2
+                match wvi with
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S =>
+                  ok (some np)
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U =>
+                  ok none
+            else
+              if dw < 32#u32
+              then
+                let i ← IntTy.mask dst_ty
+                let i1 ← lift (UScalar.cast .U32 i)
+                magnetite_v2_validator.wasm_val.expect_i32_mask body p1 i1
+              else ok o1
+        else
+          if dw = 64#u32
+          then
+            let o1 ← magnetite_v2_validator.wasm_val.expect_instr body p
+            match o1 with
+            | none => ok none
+            | some p1 =>
+              let (wvi, np) := p1
+              match wvi with
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S =>
+                ok (some np)
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U =>
+                ok none
+          else
+            if dw < 32#u32
+            then
+              let i ← IntTy.mask dst_ty
+              let i1 ← lift (UScalar.cast .U32 i)
+              magnetite_v2_validator.wasm_val.expect_i32_mask body p i1
+            else ok o
+    | CastOp.Trunc =>
+      if sw <= dw
+      then ok none
+      else
+        if sw = 64#u32
+        then
+          let o1 ← magnetite_v2_validator.wasm_val.expect_instr body p
+          match o1 with
+          | none => ok none
+          | some p1 =>
+            let (wvi, np) := p1
+            match wvi with
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 =>
+              if dw < 32#u32
+              then
+                let i ← IntTy.mask dst_ty
+                let i1 ← lift (UScalar.cast .U32 i)
+                magnetite_v2_validator.wasm_val.expect_i32_mask body np i1
+              else ok (some np)
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U =>
+              ok none
+        else
+          if dw < 32#u32
+          then
+            let i ← IntTy.mask dst_ty
+            let i1 ← lift (UScalar.cast .U32 i)
+            magnetite_v2_validator.wasm_val.expect_i32_mask body p i1
+          else ok o
+    | CastOp.Bitcast => if sw != dw
+                        then ok none
+                        else ok o
+
+/-- [magnetite_v2_validator::wasm_val::matches_i32_binop]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 135:0-156:1 -/
+def magnetite_v2_validator.wasm_val.matches_i32_binop
+  (instr : magnetite_v2_validator.wasm_bin.WasmV2Instr) (op : BinOpV2) :
+  Result Bool
+  := do
+  match op with
+  | BinOpV2.Add =>
+    match instr with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok true
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+  | BinOpV2.Sub =>
+    match instr with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok true
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+  | BinOpV2.And =>
+    match instr with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok true
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+  | BinOpV2.Or =>
+    match instr with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok true
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+  | BinOpV2.Xor =>
+    match instr with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok true
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+  | BinOpV2.Shl =>
+    match instr with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok true
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+  | BinOpV2.ShrU =>
+    match instr with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok true
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+  | BinOpV2.ShrS =>
+    match instr with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok true
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+  | BinOpV2.Eq =>
+    match instr with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok true
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+  | BinOpV2.Ne =>
+    match instr with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok true
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+  | BinOpV2.LtU =>
+    match instr with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok true
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+  | BinOpV2.LeU =>
+    match instr with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok true
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+  | BinOpV2.GtU =>
+    match instr with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok true
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+  | BinOpV2.GeU =>
+    match instr with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok true
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+  | BinOpV2.LtS =>
+    match instr with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok true
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+  | BinOpV2.LeS =>
+    match instr with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok true
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+  | BinOpV2.GtS =>
+    match instr with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok true
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+  | BinOpV2.GeS =>
+    match instr with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok true
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+
+/-- [magnetite_v2_validator::wasm_val::check_narrow_binary_ops]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 261:0-393:1 -/
+def magnetite_v2_validator.wasm_val.check_narrow_binary_ops
+  (body : Slice magnetite_v2_validator.wasm_bin.WasmV2Instr) (pos : Std.Usize)
+  (l_loc : Std.U32) (r_loc : Std.U32) (op : BinOpV2) (op_ty : IntTy) :
+  Result (Option Std.Usize)
+  := do
+  let width_bits ← IntTy.bit_width op_ty
+  let i ← IntTy.mask op_ty
+  let mask ← lift (UScalar.cast .U32 i)
+  let shift_mask ← IntTy.shift_mask op_ty
+  match op with
+  | BinOpV2.Add =>
+    let o ← magnetite_v2_validator.wasm_val.expect_local_get body pos l_loc
+    match o with
+    | none => ok none
+    | some p =>
+      let o1 ← magnetite_v2_validator.wasm_val.expect_local_get body p r_loc
+      match o1 with
+      | none => ok none
+      | some p1 =>
+        let o2 ← magnetite_v2_validator.wasm_val.expect_instr body p1
+        match o2 with
+        | none => ok none
+        | some p2 =>
+          let (ins, np) := p2
+          let b ←
+            magnetite_v2_validator.wasm_val.matches_i32_binop ins BinOpV2.Add
+          if b
+          then magnetite_v2_validator.wasm_val.expect_i32_mask body np mask
+          else ok none
+  | BinOpV2.Sub =>
+    let o ← magnetite_v2_validator.wasm_val.expect_local_get body pos l_loc
+    match o with
+    | none => ok none
+    | some p =>
+      let o1 ← magnetite_v2_validator.wasm_val.expect_local_get body p r_loc
+      match o1 with
+      | none => ok none
+      | some p1 =>
+        let o2 ← magnetite_v2_validator.wasm_val.expect_instr body p1
+        match o2 with
+        | none => ok none
+        | some p2 =>
+          let (ins, np) := p2
+          let b ←
+            magnetite_v2_validator.wasm_val.matches_i32_binop ins BinOpV2.Sub
+          if b
+          then magnetite_v2_validator.wasm_val.expect_i32_mask body np mask
+          else ok none
+  | BinOpV2.And =>
+    let o ← magnetite_v2_validator.wasm_val.expect_local_get body pos l_loc
+    match o with
+    | none => ok none
+    | some p =>
+      let o1 ← magnetite_v2_validator.wasm_val.expect_local_get body p r_loc
+      match o1 with
+      | none => ok none
+      | some p1 =>
+        let o2 ← magnetite_v2_validator.wasm_val.expect_instr body p1
+        match o2 with
+        | none => ok none
+        | some p2 =>
+          let (ins, p3) := p2
+          let b ←
+            magnetite_v2_validator.wasm_val.matches_i32_binop ins BinOpV2.And
+          if b
+          then ok (some p3)
+          else ok none
+  | BinOpV2.Or =>
+    let o ← magnetite_v2_validator.wasm_val.expect_local_get body pos l_loc
+    match o with
+    | none => ok none
+    | some p =>
+      let o1 ← magnetite_v2_validator.wasm_val.expect_local_get body p r_loc
+      match o1 with
+      | none => ok none
+      | some p1 =>
+        let o2 ← magnetite_v2_validator.wasm_val.expect_instr body p1
+        match o2 with
+        | none => ok none
+        | some p2 =>
+          let (ins, p3) := p2
+          let b ←
+            magnetite_v2_validator.wasm_val.matches_i32_binop ins BinOpV2.Or
+          if b
+          then ok (some p3)
+          else ok none
+  | BinOpV2.Xor =>
+    let o ← magnetite_v2_validator.wasm_val.expect_local_get body pos l_loc
+    match o with
+    | none => ok none
+    | some p =>
+      let o1 ← magnetite_v2_validator.wasm_val.expect_local_get body p r_loc
+      match o1 with
+      | none => ok none
+      | some p1 =>
+        let o2 ← magnetite_v2_validator.wasm_val.expect_instr body p1
+        match o2 with
+        | none => ok none
+        | some p2 =>
+          let (ins, p3) := p2
+          let b ←
+            magnetite_v2_validator.wasm_val.matches_i32_binop ins BinOpV2.Xor
+          if b
+          then ok (some p3)
+          else ok none
+  | BinOpV2.Shl =>
+    let o ← magnetite_v2_validator.wasm_val.expect_local_get body pos l_loc
+    match o with
+    | none => ok none
+    | some p =>
+      let o1 ← magnetite_v2_validator.wasm_val.expect_local_get body p r_loc
+      match o1 with
+      | none => ok none
+      | some p1 =>
+        let o2 ←
+          magnetite_v2_validator.wasm_val.expect_i32_mask body p1 shift_mask
+        match o2 with
+        | none => ok none
+        | some p2 =>
+          let o3 ← magnetite_v2_validator.wasm_val.expect_instr body p2
+          match o3 with
+          | none => ok none
+          | some p3 =>
+            let (wvi, np) := p3
+            match wvi with
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl =>
+              magnetite_v2_validator.wasm_val.expect_i32_mask body np mask
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U =>
+              ok none
+  | BinOpV2.ShrU =>
+    let o ← magnetite_v2_validator.wasm_val.expect_local_get body pos l_loc
+    match o with
+    | none => ok none
+    | some p =>
+      let o1 ← magnetite_v2_validator.wasm_val.expect_local_get body p r_loc
+      match o1 with
+      | none => ok none
+      | some p1 =>
+        let o2 ←
+          magnetite_v2_validator.wasm_val.expect_i32_mask body p1 shift_mask
+        match o2 with
+        | none => ok none
+        | some p2 =>
+          let o3 ← magnetite_v2_validator.wasm_val.expect_instr body p2
+          match o3 with
+          | none => ok none
+          | some p3 =>
+            let (wvi, p4) := p3
+            match wvi with
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU =>
+              ok (some p4)
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U =>
+              ok none
+  | BinOpV2.ShrS =>
+    let o ← magnetite_v2_validator.wasm_val.expect_local_get body pos l_loc
+    match o with
+    | none => ok none
+    | some p =>
+      let o1 ←
+        magnetite_v2_validator.wasm_val.expect_i32_sext_from_bits body p
+          width_bits
+      match o1 with
+      | none => ok none
+      | some p1 =>
+        let o2 ←
+          magnetite_v2_validator.wasm_val.expect_local_get body p1 r_loc
+        match o2 with
+        | none => ok none
+        | some p2 =>
+          let o3 ←
+            magnetite_v2_validator.wasm_val.expect_i32_mask body p2 shift_mask
+          match o3 with
+          | none => ok none
+          | some p3 =>
+            let o4 ← magnetite_v2_validator.wasm_val.expect_instr body p3
+            match o4 with
+            | none => ok none
+            | some p4 =>
+              let (wvi, np) := p4
+              match wvi with
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS =>
+                magnetite_v2_validator.wasm_val.expect_i32_mask body np mask
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S =>
+                ok none
+              | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U =>
+                ok none
+  | BinOpV2.Eq =>
+    let o ← magnetite_v2_validator.wasm_val.expect_local_get body pos l_loc
+    match o with
+    | none => ok none
+    | some p =>
+      let o1 ← magnetite_v2_validator.wasm_val.expect_local_get body p r_loc
+      match o1 with
+      | none => ok none
+      | some p1 =>
+        let o2 ← magnetite_v2_validator.wasm_val.expect_instr body p1
+        match o2 with
+        | none => ok none
+        | some p2 =>
+          let (ins, p3) := p2
+          let b ←
+            magnetite_v2_validator.wasm_val.matches_i32_binop ins BinOpV2.Eq
+          if b
+          then ok (some p3)
+          else ok none
+  | BinOpV2.Ne =>
+    let o ← magnetite_v2_validator.wasm_val.expect_local_get body pos l_loc
+    match o with
+    | none => ok none
+    | some p =>
+      let o1 ← magnetite_v2_validator.wasm_val.expect_local_get body p r_loc
+      match o1 with
+      | none => ok none
+      | some p1 =>
+        let o2 ← magnetite_v2_validator.wasm_val.expect_instr body p1
+        match o2 with
+        | none => ok none
+        | some p2 =>
+          let (ins, p3) := p2
+          let b ←
+            magnetite_v2_validator.wasm_val.matches_i32_binop ins BinOpV2.Ne
+          if b
+          then ok (some p3)
+          else ok none
+  | BinOpV2.LtU =>
+    let o ← magnetite_v2_validator.wasm_val.expect_local_get body pos l_loc
+    match o with
+    | none => ok none
+    | some p =>
+      let o1 ← magnetite_v2_validator.wasm_val.expect_local_get body p r_loc
+      match o1 with
+      | none => ok none
+      | some p1 =>
+        let o2 ← magnetite_v2_validator.wasm_val.expect_instr body p1
+        match o2 with
+        | none => ok none
+        | some p2 =>
+          let (ins, p3) := p2
+          let b ←
+            magnetite_v2_validator.wasm_val.matches_i32_binop ins BinOpV2.LtU
+          if b
+          then ok (some p3)
+          else ok none
+  | BinOpV2.LeU =>
+    let o ← magnetite_v2_validator.wasm_val.expect_local_get body pos l_loc
+    match o with
+    | none => ok none
+    | some p =>
+      let o1 ← magnetite_v2_validator.wasm_val.expect_local_get body p r_loc
+      match o1 with
+      | none => ok none
+      | some p1 =>
+        let o2 ← magnetite_v2_validator.wasm_val.expect_instr body p1
+        match o2 with
+        | none => ok none
+        | some p2 =>
+          let (ins, p3) := p2
+          let b ←
+            magnetite_v2_validator.wasm_val.matches_i32_binop ins BinOpV2.LeU
+          if b
+          then ok (some p3)
+          else ok none
+  | BinOpV2.GtU =>
+    let o ← magnetite_v2_validator.wasm_val.expect_local_get body pos l_loc
+    match o with
+    | none => ok none
+    | some p =>
+      let o1 ← magnetite_v2_validator.wasm_val.expect_local_get body p r_loc
+      match o1 with
+      | none => ok none
+      | some p1 =>
+        let o2 ← magnetite_v2_validator.wasm_val.expect_instr body p1
+        match o2 with
+        | none => ok none
+        | some p2 =>
+          let (ins, p3) := p2
+          let b ←
+            magnetite_v2_validator.wasm_val.matches_i32_binop ins BinOpV2.GtU
+          if b
+          then ok (some p3)
+          else ok none
+  | BinOpV2.GeU =>
+    let o ← magnetite_v2_validator.wasm_val.expect_local_get body pos l_loc
+    match o with
+    | none => ok none
+    | some p =>
+      let o1 ← magnetite_v2_validator.wasm_val.expect_local_get body p r_loc
+      match o1 with
+      | none => ok none
+      | some p1 =>
+        let o2 ← magnetite_v2_validator.wasm_val.expect_instr body p1
+        match o2 with
+        | none => ok none
+        | some p2 =>
+          let (ins, p3) := p2
+          let b ←
+            magnetite_v2_validator.wasm_val.matches_i32_binop ins BinOpV2.GeU
+          if b
+          then ok (some p3)
+          else ok none
+  | BinOpV2.LtS =>
+    let o ← magnetite_v2_validator.wasm_val.expect_local_get body pos l_loc
+    match o with
+    | none => ok none
+    | some p =>
+      let o1 ←
+        magnetite_v2_validator.wasm_val.expect_i32_sext_from_bits body p
+          width_bits
+      match o1 with
+      | none => ok none
+      | some p1 =>
+        let o2 ←
+          magnetite_v2_validator.wasm_val.expect_local_get body p1 r_loc
+        match o2 with
+        | none => ok none
+        | some p2 =>
+          let o3 ←
+            magnetite_v2_validator.wasm_val.expect_i32_sext_from_bits body p2
+              width_bits
+          match o3 with
+          | none => ok none
+          | some p3 =>
+            let o4 ← magnetite_v2_validator.wasm_val.expect_instr body p3
+            match o4 with
+            | none => ok none
+            | some p4 =>
+              let (ins, p5) := p4
+              let b ←
+                magnetite_v2_validator.wasm_val.matches_i32_binop ins
+                  BinOpV2.LtS
+              if b
+              then ok (some p5)
+              else ok none
+  | BinOpV2.LeS =>
+    let o ← magnetite_v2_validator.wasm_val.expect_local_get body pos l_loc
+    match o with
+    | none => ok none
+    | some p =>
+      let o1 ←
+        magnetite_v2_validator.wasm_val.expect_i32_sext_from_bits body p
+          width_bits
+      match o1 with
+      | none => ok none
+      | some p1 =>
+        let o2 ←
+          magnetite_v2_validator.wasm_val.expect_local_get body p1 r_loc
+        match o2 with
+        | none => ok none
+        | some p2 =>
+          let o3 ←
+            magnetite_v2_validator.wasm_val.expect_i32_sext_from_bits body p2
+              width_bits
+          match o3 with
+          | none => ok none
+          | some p3 =>
+            let o4 ← magnetite_v2_validator.wasm_val.expect_instr body p3
+            match o4 with
+            | none => ok none
+            | some p4 =>
+              let (ins, p5) := p4
+              let b ←
+                magnetite_v2_validator.wasm_val.matches_i32_binop ins
+                  BinOpV2.LeS
+              if b
+              then ok (some p5)
+              else ok none
+  | BinOpV2.GtS =>
+    let o ← magnetite_v2_validator.wasm_val.expect_local_get body pos l_loc
+    match o with
+    | none => ok none
+    | some p =>
+      let o1 ←
+        magnetite_v2_validator.wasm_val.expect_i32_sext_from_bits body p
+          width_bits
+      match o1 with
+      | none => ok none
+      | some p1 =>
+        let o2 ←
+          magnetite_v2_validator.wasm_val.expect_local_get body p1 r_loc
+        match o2 with
+        | none => ok none
+        | some p2 =>
+          let o3 ←
+            magnetite_v2_validator.wasm_val.expect_i32_sext_from_bits body p2
+              width_bits
+          match o3 with
+          | none => ok none
+          | some p3 =>
+            let o4 ← magnetite_v2_validator.wasm_val.expect_instr body p3
+            match o4 with
+            | none => ok none
+            | some p4 =>
+              let (ins, p5) := p4
+              let b ←
+                magnetite_v2_validator.wasm_val.matches_i32_binop ins
+                  BinOpV2.GtS
+              if b
+              then ok (some p5)
+              else ok none
+  | BinOpV2.GeS =>
+    let o ← magnetite_v2_validator.wasm_val.expect_local_get body pos l_loc
+    match o with
+    | none => ok none
+    | some p =>
+      let o1 ←
+        magnetite_v2_validator.wasm_val.expect_i32_sext_from_bits body p
+          width_bits
+      match o1 with
+      | none => ok none
+      | some p1 =>
+        let o2 ←
+          magnetite_v2_validator.wasm_val.expect_local_get body p1 r_loc
+        match o2 with
+        | none => ok none
+        | some p2 =>
+          let o3 ←
+            magnetite_v2_validator.wasm_val.expect_i32_sext_from_bits body p2
+              width_bits
+          match o3 with
+          | none => ok none
+          | some p3 =>
+            let o4 ← magnetite_v2_validator.wasm_val.expect_instr body p3
+            match o4 with
+            | none => ok none
+            | some p4 =>
+              let (ins, p5) := p4
+              let b ←
+                magnetite_v2_validator.wasm_val.matches_i32_binop ins
+                  BinOpV2.GeS
+              if b
+              then ok (some p5)
+              else ok none
+
+/-- [magnetite_v2_validator::wasm_val::matches_i64_binop]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 158:0-179:1 -/
+def magnetite_v2_validator.wasm_val.matches_i64_binop
+  (instr : magnetite_v2_validator.wasm_bin.WasmV2Instr) (op : BinOpV2) :
+  Result Bool
+  := do
+  match op with
+  | BinOpV2.Add =>
+    match instr with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok true
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+  | BinOpV2.Sub =>
+    match instr with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok true
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+  | BinOpV2.And =>
+    match instr with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok true
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+  | BinOpV2.Or =>
+    match instr with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok true
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+  | BinOpV2.Xor =>
+    match instr with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok true
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+  | BinOpV2.Shl =>
+    match instr with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok true
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+  | BinOpV2.ShrU =>
+    match instr with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok true
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+  | BinOpV2.ShrS =>
+    match instr with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok true
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+  | BinOpV2.Eq =>
+    match instr with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok true
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+  | BinOpV2.Ne =>
+    match instr with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok true
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+  | BinOpV2.LtU =>
+    match instr with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok true
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+  | BinOpV2.LeU =>
+    match instr with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok true
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+  | BinOpV2.GtU =>
+    match instr with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok true
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+  | BinOpV2.GeU =>
+    match instr with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok true
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+  | BinOpV2.LtS =>
+    match instr with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok true
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+  | BinOpV2.LeS =>
+    match instr with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok true
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+  | BinOpV2.GtS =>
+    match instr with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok true
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+  | BinOpV2.GeS =>
+    match instr with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok true
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+
+/-- [magnetite_v2_validator::wasm_val::check_binary_ops]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 395:0-432:1 -/
+def magnetite_v2_validator.wasm_val.check_binary_ops
+  (body : Slice magnetite_v2_validator.wasm_bin.WasmV2Instr) (pos : Std.Usize)
+  (l_loc : Std.U32) (r_loc : Std.U32) (op : BinOpV2) (op_ty : IntTy) :
+  Result (Option Std.Usize)
+  := do
+  let b ← IntTy.is_64 op_ty
+  if b
+  then
+    let o ← magnetite_v2_validator.wasm_val.expect_local_get body pos l_loc
+    match o with
+    | none => ok none
+    | some p =>
+      let o1 ← magnetite_v2_validator.wasm_val.expect_local_get body p r_loc
+      match o1 with
+      | none => ok none
+      | some p1 =>
+        let o2 ← magnetite_v2_validator.wasm_val.expect_instr body p1
+        match o2 with
+        | none => ok none
+        | some p2 =>
+          let (ins, p3) := p2
+          let b1 ← magnetite_v2_validator.wasm_val.matches_i64_binop ins op
+          if b1
+          then ok (some p3)
+          else ok none
+  else
+    let i ← IntTy.bit_width op_ty
+    if i = 32#u32
+    then
+      let o ← magnetite_v2_validator.wasm_val.expect_local_get body pos l_loc
+      match o with
+      | none => ok none
+      | some p =>
+        let o1 ←
+          magnetite_v2_validator.wasm_val.expect_local_get body p r_loc
+        match o1 with
+        | none => ok none
+        | some p1 =>
+          let o2 ← magnetite_v2_validator.wasm_val.expect_instr body p1
+          match o2 with
+          | none => ok none
+          | some p2 =>
+            let (ins, p3) := p2
+            let b1 ← magnetite_v2_validator.wasm_val.matches_i32_binop ins op
+            if b1
+            then ok (some p3)
+            else ok none
+    else
+      magnetite_v2_validator.wasm_val.check_narrow_binary_ops body pos l_loc
+        r_loc op op_ty
+
+/-- [magnetite_v2_validator::wasm_val::set_holding]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 251:0-259:1 -/
+def magnetite_v2_validator.wasm_val.set_holding
+  (local_holding : alloc.vec.Vec Std.U32) (loc : Std.U32) (ssa_id : Std.U32) :
+  Result (Option (alloc.vec.Vec Std.U32))
+  := do
+  let lu ← lift (UScalar.cast .Usize loc)
+  let i := alloc.vec.Vec.len local_holding
+  if lu >= i
+  then ok none
+  else
+    let (_, index_mut_back) ←
+      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice Std.U32)
+        local_holding lu
+    let local_holding1 := index_mut_back ssa_id
+    ok (some local_holding1)
+
+/-- [magnetite_v2_validator::wasm_val::mem_width_align_log2]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 49:0-56:1
+    Visibility: public -/
+def magnetite_v2_validator.wasm_val.mem_width_align_log2
+  (width : MemWidth) : Result Std.U32 := do
+  match width with
+  | MemWidth.Byte => ok 0#u32
+  | MemWidth.Half => ok 1#u32
+  | MemWidth.Word => ok 2#u32
+  | MemWidth.DWord => ok 3#u32
+
+/-- [magnetite_v2_validator::wasm_val::memarg_matches]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 58:0-60:1 -/
+def magnetite_v2_validator.wasm_val.memarg_matches
+  (m : magnetite_v2_validator.wasm_bin.WasmV2MemArg) (width : MemWidth) :
+  Result Bool
+  := do
+  let i ← magnetite_v2_validator.wasm_val.mem_width_align_log2 width
+  if m.align = i
+  then ok (m.offset = 0#u32)
+  else ok false
+
+/-- [magnetite_v2_validator::wasm_val::matches_store_instr]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 210:0-227:1 -/
+def magnetite_v2_validator.wasm_val.matches_store_instr
+  (instr : magnetite_v2_validator.wasm_bin.WasmV2Instr) (width : MemWidth)
+  (val_is_64 : Bool) :
+  Result Bool
+  := do
+  if val_is_64
+  then
+    match width with
+    | MemWidth.Byte =>
+      match instr with
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 m =>
+        magnetite_v2_validator.wasm_val.memarg_matches m width
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+    | MemWidth.Half =>
+      match instr with
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 m =>
+        magnetite_v2_validator.wasm_val.memarg_matches m width
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+    | MemWidth.Word =>
+      match instr with
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 m =>
+        magnetite_v2_validator.wasm_val.memarg_matches m width
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+    | MemWidth.DWord =>
+      match instr with
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store m =>
+        magnetite_v2_validator.wasm_val.memarg_matches m width
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+  else
+    match width with
+    | MemWidth.Byte =>
+      match instr with
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 m =>
+        magnetite_v2_validator.wasm_val.memarg_matches m width
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+    | MemWidth.Half =>
+      match instr with
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 m =>
+        magnetite_v2_validator.wasm_val.memarg_matches m width
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+    | MemWidth.Word =>
+      match instr with
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store m =>
+        magnetite_v2_validator.wasm_val.memarg_matches m width
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+    | MemWidth.DWord => ok false
+
+/-- [magnetite_v2_validator::wasm_val::matches_load_instr]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 181:0-208:1 -/
+def magnetite_v2_validator.wasm_val.matches_load_instr
+  (instr : magnetite_v2_validator.wasm_bin.WasmV2Instr) (width : MemWidth)
+  (signed : Bool) (dst_is_64 : Bool) :
+  Result Bool
+  := do
+  if dst_is_64
+  then
+    match width with
+    | MemWidth.Byte =>
+      if signed
+      then
+        match instr with
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S m =>
+          magnetite_v2_validator.wasm_val.memarg_matches m width
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+      else
+        match instr with
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U m =>
+          magnetite_v2_validator.wasm_val.memarg_matches m width
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+    | MemWidth.Half =>
+      if signed
+      then
+        match instr with
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S m =>
+          magnetite_v2_validator.wasm_val.memarg_matches m width
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+      else
+        match instr with
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U m =>
+          magnetite_v2_validator.wasm_val.memarg_matches m width
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+    | MemWidth.Word =>
+      if signed
+      then
+        match instr with
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S m =>
+          magnetite_v2_validator.wasm_val.memarg_matches m width
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+      else
+        match instr with
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U m =>
+          magnetite_v2_validator.wasm_val.memarg_matches m width
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+    | MemWidth.DWord =>
+      match instr with
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load m =>
+        magnetite_v2_validator.wasm_val.memarg_matches m width
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+  else
+    match width with
+    | MemWidth.Byte =>
+      if signed
+      then
+        match instr with
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S m =>
+          magnetite_v2_validator.wasm_val.memarg_matches m width
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+      else
+        match instr with
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U m =>
+          magnetite_v2_validator.wasm_val.memarg_matches m width
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+    | MemWidth.Half =>
+      if signed
+      then
+        match instr with
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S m =>
+          magnetite_v2_validator.wasm_val.memarg_matches m width
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+      else
+        match instr with
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U m =>
+          magnetite_v2_validator.wasm_val.memarg_matches m width
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+        | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+    | MemWidth.Word =>
+      match instr with
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load m =>
+        magnetite_v2_validator.wasm_val.memarg_matches m width
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok false
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok false
+    | MemWidth.DWord => ok false
+
+/-- [magnetite_v2_validator::wasm_val::expect_i64_const]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 91:0-96:1 -/
+def magnetite_v2_validator.wasm_val.expect_i64_const
+  (body : Slice magnetite_v2_validator.wasm_bin.WasmV2Instr) (pos : Std.Usize)
+  (expected : Std.U64) :
+  Result (Option Std.Usize)
+  := do
+  let o ← magnetite_v2_validator.wasm_val.expect_instr body pos
+  match o with
+  | none => ok none
+  | some p =>
+    let (wvi, np) := p
+    match wvi with
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const v =>
+      if v = expected
+      then ok (some np)
+      else ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok none
+    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok none
+
+/-- [magnetite_v2_validator::wasm_val::check_one_ir_instr]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 535:0-754:1 -/
+def magnetite_v2_validator.wasm_val.check_one_ir_instr
+  (opt : ModuleV2) (f : FunctionV2)
+  (fp : magnetite_v2_validator.wasm_val.WasmV2FuncPlan)
+  (local_holding : alloc.vec.Vec Std.U32)
+  (body : Slice magnetite_v2_validator.wasm_bin.WasmV2Instr) (pos : Std.Usize)
+  (ins : InstrV2) :
+  Result (Option (Std.Usize × (alloc.vec.Vec Std.U32)))
+  := do
+  match ins with
+  | InstrV2.Const dst ty val =>
+    let o ← magnetite_v2_validator.wasm_val.val_loc fp dst
+    match o with
+    | none => ok none
+    | some x =>
+      let masked ← mask_val ty val
+      let b ← IntTy.is_64 ty
+      if b
+      then
+        let o1 ←
+          magnetite_v2_validator.wasm_val.expect_i64_const body pos masked
+        match o1 with
+        | none => ok none
+        | some p =>
+          let o2 ← magnetite_v2_validator.wasm_val.expect_local_set body p x
+          match o2 with
+          | none => ok none
+          | some p1 =>
+            let o3 ←
+              magnetite_v2_validator.wasm_val.set_holding local_holding x dst
+            match o3 with
+            | none => ok none
+            | some h => ok (some (p1, h))
+      else
+        let i ← lift (UScalar.cast .U32 masked)
+        let o1 ← magnetite_v2_validator.wasm_val.expect_i32_const body pos i
+        match o1 with
+        | none => ok none
+        | some p =>
+          let o2 ← magnetite_v2_validator.wasm_val.expect_local_set body p x
+          match o2 with
+          | none => ok none
+          | some p1 =>
+            let o3 ←
+              magnetite_v2_validator.wasm_val.set_holding local_holding x dst
+            match o3 with
+            | none => ok none
+            | some h => ok (some (p1, h))
+  | InstrV2.Copy dst src =>
+    let s := alloc.vec.Vec.deref local_holding
+    let o ← magnetite_v2_validator.wasm_val.check_holding s fp src
+    match o with
+    | none => ok none
+    | some x =>
+      let o1 ← magnetite_v2_validator.wasm_val.val_loc fp dst
+      match o1 with
+      | none => ok none
+      | some x1 =>
+        let o2 ← magnetite_v2_validator.wasm_val.expect_local_get body pos x
+        match o2 with
+        | none => ok none
+        | some p =>
+          let o3 ← magnetite_v2_validator.wasm_val.expect_local_set body p x1
+          match o3 with
+          | none => ok none
+          | some p1 =>
+            let o4 ←
+              magnetite_v2_validator.wasm_val.set_holding local_holding x1 dst
+            match o4 with
+            | none => ok none
+            | some h => ok (some (p1, h))
+  | InstrV2.Binary dst op op_ty lhs rhs =>
+    let s := alloc.vec.Vec.deref local_holding
+    let o ← magnetite_v2_validator.wasm_val.check_holding s fp lhs
+    match o with
+    | none => ok none
+    | some x =>
+      let s1 := alloc.vec.Vec.deref local_holding
+      let o1 ← magnetite_v2_validator.wasm_val.check_holding s1 fp rhs
+      match o1 with
+      | none => ok none
+      | some x1 =>
+        let o2 ← magnetite_v2_validator.wasm_val.val_loc fp dst
+        match o2 with
+        | none => ok none
+        | some x2 =>
+          let o3 ←
+            magnetite_v2_validator.wasm_val.check_binary_ops body pos x x1 op
+              op_ty
+          match o3 with
+          | none => ok none
+          | some p =>
+            let o4 ←
+              magnetite_v2_validator.wasm_val.expect_local_set body p x2
+            match o4 with
+            | none => ok none
+            | some p1 =>
+              let o5 ←
+                magnetite_v2_validator.wasm_val.set_holding local_holding x2
+                  dst
+              match o5 with
+              | none => ok none
+              | some h => ok (some (p1, h))
+  | InstrV2.Cast dst op src_ty dst_ty src =>
+    let s := alloc.vec.Vec.deref local_holding
+    let o ← magnetite_v2_validator.wasm_val.check_holding s fp src
+    match o with
+    | none => ok none
+    | some x =>
+      let o1 ← magnetite_v2_validator.wasm_val.val_loc fp dst
+      match o1 with
+      | none => ok none
+      | some x1 =>
+        let o2 ←
+          magnetite_v2_validator.wasm_val.check_cast_ops body pos x op src_ty
+            dst_ty
+        match o2 with
+        | none => ok none
+        | some p =>
+          let o3 ← magnetite_v2_validator.wasm_val.expect_local_set body p x1
+          match o3 with
+          | none => ok none
+          | some p1 =>
+            let o4 ←
+              magnetite_v2_validator.wasm_val.set_holding local_holding x1 dst
+            match o4 with
+            | none => ok none
+            | some h => ok (some (p1, h))
+  | InstrV2.Load dst width signed dst_ty addr =>
+    if opt.mem_size = 0#u32
+    then ok none
+    else
+      let s := alloc.vec.Vec.deref local_holding
+      let o ← magnetite_v2_validator.wasm_val.check_holding s fp addr
+      match o with
+      | none => ok none
+      | some x =>
+        let o1 ← magnetite_v2_validator.wasm_val.val_loc fp dst
+        match o1 with
+        | none => ok none
+        | some x1 =>
+          let o2 ←
+            magnetite_v2_validator.wasm_val.expect_local_get body pos x
+          match o2 with
+          | none => ok none
+          | some p =>
+            let o3 ← magnetite_v2_validator.wasm_val.expect_instr body p
+            match o3 with
+            | none => ok none
+            | some p1 =>
+              let (w_ins, np) := p1
+              let b ← IntTy.is_64 dst_ty
+              let b1 ←
+                magnetite_v2_validator.wasm_val.matches_load_instr w_ins width
+                  signed b
+              if b1
+              then
+                if signed
+                then
+                  if b
+                  then
+                    let o4 ←
+                      magnetite_v2_validator.wasm_val.expect_local_set body np
+                        x1
+                    match o4 with
+                    | none => ok none
+                    | some p2 =>
+                      let o5 ←
+                        magnetite_v2_validator.wasm_val.set_holding
+                          local_holding x1 dst
+                      match o5 with
+                      | none => ok none
+                      | some h => ok (some (p2, h))
+                  else
+                    let i ← IntTy.bit_width dst_ty
+                    if i < 32#u32
+                    then
+                      let i1 ← IntTy.mask dst_ty
+                      let i2 ← lift (UScalar.cast .U32 i1)
+                      let o4 ←
+                        magnetite_v2_validator.wasm_val.expect_i32_mask body np
+                          i2
+                      match o4 with
+                      | none => ok none
+                      | some p2 =>
+                        let o5 ←
+                          magnetite_v2_validator.wasm_val.expect_local_set body
+                            p2 x1
+                        match o5 with
+                        | none => ok none
+                        | some p3 =>
+                          let o6 ←
+                            magnetite_v2_validator.wasm_val.set_holding
+                              local_holding x1 dst
+                          match o6 with
+                          | none => ok none
+                          | some h => ok (some (p3, h))
+                    else
+                      let o4 ←
+                        magnetite_v2_validator.wasm_val.expect_local_set body
+                          np x1
+                      match o4 with
+                      | none => ok none
+                      | some p2 =>
+                        let o5 ←
+                          magnetite_v2_validator.wasm_val.set_holding
+                            local_holding x1 dst
+                        match o5 with
+                        | none => ok none
+                        | some h => ok (some (p2, h))
+                else
+                  let o4 ←
+                    magnetite_v2_validator.wasm_val.expect_local_set body np x1
+                  match o4 with
+                  | none => ok none
+                  | some p2 =>
+                    let o5 ←
+                      magnetite_v2_validator.wasm_val.set_holding local_holding
+                        x1 dst
+                    match o5 with
+                    | none => ok none
+                    | some h => ok (some (p2, h))
+              else ok none
+  | InstrV2.Store width addr val =>
+    if opt.mem_size = 0#u32
+    then ok none
+    else
+      let s := alloc.vec.Vec.deref local_holding
+      let o ← magnetite_v2_validator.wasm_val.check_holding s fp addr
+      match o with
+      | none => ok none
+      | some x =>
+        let s1 := alloc.vec.Vec.deref local_holding
+        let o1 ← magnetite_v2_validator.wasm_val.check_holding s1 fp val
+        match o1 with
+        | none => ok none
+        | some x1 =>
+          let v_idx ← lift (UScalar.cast .Usize val)
+          let i := alloc.vec.Vec.len f.value_types
+          if v_idx >= i
+          then ok none
+          else
+            let o2 ←
+              magnetite_v2_validator.wasm_val.expect_local_get body pos x
+            match o2 with
+            | none => ok none
+            | some p =>
+              let o3 ←
+                magnetite_v2_validator.wasm_val.expect_local_get body p x1
+              match o3 with
+              | none => ok none
+              | some p1 =>
+                let o4 ← magnetite_v2_validator.wasm_val.expect_instr body p1
+                match o4 with
+                | none => ok none
+                | some p2 =>
+                  let (w_ins, p3) := p2
+                  let it ←
+                    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                      IntTy) f.value_types v_idx
+                  let b ← IntTy.is_64 it
+                  let b1 ←
+                    magnetite_v2_validator.wasm_val.matches_store_instr w_ins
+                      width b
+                  if b1
+                  then ok (some (p3, local_holding))
+                  else ok none
+  | InstrV2.Call dst callee args =>
+    let o ← magnetite_v2_validator.wasm_val.val_loc fp dst
+    match o with
+    | none => ok none
+    | some x =>
+      let s := alloc.vec.Vec.deref local_holding
+      let s1 := alloc.vec.Vec.deref args
+      let o1 ←
+        magnetite_v2_validator.wasm_val.check_call_args_get body pos fp s s1
+          0#usize
+      match o1 with
+      | none => ok none
+      | some p =>
+        let o2 ← magnetite_v2_validator.wasm_val.expect_instr body p
+        match o2 with
+        | none => ok none
+        | some p1 =>
+          let (wvi, np) := p1
+          match wvi with
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call c =>
+            if c = callee
+            then
+              let o3 ←
+                magnetite_v2_validator.wasm_val.expect_local_set body np x
+              match o3 with
+              | none => ok none
+              | some p2 =>
+                let o4 ←
+                  magnetite_v2_validator.wasm_val.set_holding local_holding x
+                    dst
+                match o4 with
+                | none => ok none
+                | some h => ok (some (p2, h))
+            else ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S =>
+            ok none
+          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U =>
+            ok none
+
+/-- [magnetite_v2_validator::wasm_val::check_block_instrs_at]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 756:0-776:1 -/
+def magnetite_v2_validator.wasm_val.check_block_instrs_at
+  (opt : ModuleV2) (f : FunctionV2)
+  (fp : magnetite_v2_validator.wasm_val.WasmV2FuncPlan)
+  (instrs : Slice InstrV2) (ii : Std.Usize)
+  (local_holding : alloc.vec.Vec Std.U32)
+  (body : Slice magnetite_v2_validator.wasm_bin.WasmV2Instr) (pos : Std.Usize)
+  :
+  Result (Option (Std.Usize × (alloc.vec.Vec Std.U32)))
+  := do
+  let i := Slice.len instrs
+  if ii >= i
+  then ok (some (pos, local_holding))
+  else
+    let iv ← Slice.index_usize instrs ii
+    let o ←
+      magnetite_v2_validator.wasm_val.check_one_ir_instr opt f fp local_holding
+        body pos iv
+    match o with
+    | none => ok none
+    | some p =>
+      let (next_pos, next_hold) := p
+      let i1 ← ii + 1#usize
+      magnetite_v2_validator.wasm_val.check_block_instrs_at opt f fp instrs i1
+        next_hold body next_pos
+partial_fixpoint
+
+/-- [magnetite_v2_validator::wasm_val::check_block]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 893:0-1001:1 -/
+def magnetite_v2_validator.wasm_val.check_block
+  (opt : ModuleV2) (f : FunctionV2)
+  (fp : magnetite_v2_validator.wasm_val.WasmV2FuncPlan)
+  (body : Slice magnetite_v2_validator.wasm_bin.WasmV2Instr) (pos : Std.Usize)
+  (blk_idx : Std.Usize) (blk : BlockV2) (num_blocks : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  if blk_idx >= num_blocks
+  then ok none
+  else
+    let s := alloc.vec.Vec.deref blk.params
+    let i ← lift (UScalar.cast .Usize fp.pc_local)
+    let v ←
+      alloc.vec.from_elem_global core.clone.CloneU32
+        magnetite_v2_validator.wasm_val.NO_VAL i
+    let o ←
+      magnetite_v2_validator.wasm_val.init_block_holding_at fp s 0#usize v
+    match o with
+    | none => ok none
+    | some h =>
+      let s1 := alloc.vec.Vec.deref blk.instrs
+      let o1 ←
+        magnetite_v2_validator.wasm_val.check_block_instrs_at opt f fp s1
+          0#usize h body pos
+      match o1 with
+      | none => ok none
+      | some x =>
+        let (p1, holding1) := x
+        match blk.term with
+        | TermV2.Jump target args =>
+          let i1 ← num_blocks - 1#usize
+          let i2 ← i1 - blk_idx
+          let depth ← lift (UScalar.cast .U32 i2)
+          let s2 := alloc.vec.Vec.deref holding1
+          let s3 := alloc.vec.Vec.deref args
+          magnetite_v2_validator.wasm_val.check_edge_transfer f fp s2 body p1
+            target s3 depth
+        | TermV2.BrIf cond then_target then_args else_target else_args =>
+          let c_idx ← lift (UScalar.cast .Usize cond)
+          let i1 := alloc.vec.Vec.len f.value_types
+          if c_idx >= i1
+          then ok none
+          else
+            let s2 := alloc.vec.Vec.deref holding1
+            let o2 ← magnetite_v2_validator.wasm_val.check_holding s2 fp cond
+            match o2 with
+            | none => ok none
+            | some x1 =>
+              let i2 ← num_blocks - blk_idx
+              let depth ← lift (UScalar.cast .U32 i2)
+              let o3 ←
+                magnetite_v2_validator.wasm_val.expect_local_get body p1 x1
+              match o3 with
+              | none => ok none
+              | some p =>
+                let it ←
+                  alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                    IntTy) f.value_types c_idx
+                let b ← IntTy.is_64 it
+                if b
+                then
+                  let o4 ←
+                    magnetite_v2_validator.wasm_val.expect_i64_const body p
+                      0#u64
+                  match o4 with
+                  | none => ok none
+                  | some p2 =>
+                    let o5 ←
+                      magnetite_v2_validator.wasm_val.expect_instr body p2
+                    match o5 with
+                    | none => ok none
+                    | some p3 =>
+                      let (wvi, np) := p3
+                      match wvi with
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable
+                        =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.End =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _
+                        =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _
+                        =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _
+                        =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _
+                        =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _
+                        =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _
+                        =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _
+                        =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S
+                        _ =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U
+                        _ =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _
+                        =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _
+                        =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S
+                        _ =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U
+                        _ =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S
+                        _ =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U
+                        _ =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _
+                        =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _
+                        =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _
+                        =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16
+                        _ =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _
+                        =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16
+                        _ =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32
+                        _ =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _
+                        =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _
+                        =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne =>
+                        let o6 ←
+                          magnetite_v2_validator.wasm_val.expect_instr body np
+                        match o6 with
+                        | none => ok none
+                        | some p4 =>
+                          let (wvi1, np1) := p4
+                          match wvi1 with
+                          |
+                            magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.If wvbt
+                            =>
+                            match wvbt with
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2BlockType.Empty
+                              =>
+                              let s3 := alloc.vec.Vec.deref holding1
+                              let s4 := alloc.vec.Vec.deref then_args
+                              let o7 ←
+                                magnetite_v2_validator.wasm_val.check_edge_transfer
+                                  f fp s3 body np1 then_target s4 depth
+                              match o7 with
+                              | none => ok none
+                              | some p5 =>
+                                let o8 ←
+                                  magnetite_v2_validator.wasm_val.expect_instr
+                                    body p5
+                                match o8 with
+                                | none => ok none
+                                | some p6 =>
+                                  let (wvi2, np2) := p6
+                                  match wvi2 with
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.Block
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.If
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.Else
+                                    =>
+                                    let s5 := alloc.vec.Vec.deref holding1
+                                    let s6 := alloc.vec.Vec.deref else_args
+                                    let o9 ←
+                                      magnetite_v2_validator.wasm_val.check_edge_transfer
+                                        f fp s5 body np2 else_target s6 depth
+                                    match o9 with
+                                    | none => ok none
+                                    | some p7 =>
+                                      let o10 ←
+                                        magnetite_v2_validator.wasm_val.expect_instr
+                                          body p7
+                                      match o10 with
+                                      | none => ok none
+                                      | some p8 =>
+                                        let (wvi3, p71) := p8
+                                        match wvi3 with
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.Block
+                                          _ =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop
+                                          _ =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.If
+                                          _ =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.Else
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.End
+                                          =>
+                                          ok (some p71)
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.Br
+                                          _ =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable
+                                          _ _ =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.Return
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.Call
+                                          _ =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet
+                                          _ =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet
+                                          _ =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load
+                                          _ =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load
+                                          _ =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S
+                                          _ =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U
+                                          _ =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S
+                                          _ =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U
+                                          _ =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S
+                                          _ =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U
+                                          _ =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S
+                                          _ =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U
+                                          _ =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S
+                                          _ =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U
+                                          _ =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store
+                                          _ =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store
+                                          _ =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8
+                                          _ =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16
+                                          _ =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8
+                                          _ =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16
+                                          _ =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32
+                                          _ =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const
+                                          _ =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const
+                                          _ =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S
+                                          =>
+                                          ok none
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U
+                                          =>
+                                          ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.End
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.Br
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable
+                                    _ _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.Return
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.Call
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U
+                                    =>
+                                    ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2BlockType.Val
+                              _ =>
+                              ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.End =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable
+                            _ _ =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _
+                            =>
+                            ok none
+                          |
+                            magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet
+                            _ =>
+                            ok none
+                          |
+                            magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet
+                            _ =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load
+                            _ =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load
+                            _ =>
+                            ok none
+                          |
+                            magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S
+                            _ =>
+                            ok none
+                          |
+                            magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U
+                            _ =>
+                            ok none
+                          |
+                            magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S
+                            _ =>
+                            ok none
+                          |
+                            magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U
+                            _ =>
+                            ok none
+                          |
+                            magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S
+                            _ =>
+                            ok none
+                          |
+                            magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U
+                            _ =>
+                            ok none
+                          |
+                            magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S
+                            _ =>
+                            ok none
+                          |
+                            magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U
+                            _ =>
+                            ok none
+                          |
+                            magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S
+                            _ =>
+                            ok none
+                          |
+                            magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U
+                            _ =>
+                            ok none
+                          |
+                            magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store
+                            _ =>
+                            ok none
+                          |
+                            magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store
+                            _ =>
+                            ok none
+                          |
+                            magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8
+                            _ =>
+                            ok none
+                          |
+                            magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16
+                            _ =>
+                            ok none
+                          |
+                            magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8
+                            _ =>
+                            ok none
+                          |
+                            magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16
+                            _ =>
+                            ok none
+                          |
+                            magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32
+                            _ =>
+                            ok none
+                          |
+                            magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const
+                            _ =>
+                            ok none
+                          |
+                            magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const
+                            _ =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS
+                            =>
+                            ok none
+                          | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU
+                            =>
+                            ok none
+                          |
+                            magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64
+                            =>
+                            ok none
+                          |
+                            magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S
+                            =>
+                            ok none
+                          |
+                            magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U
+                            =>
+                            ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU =>
+                        ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64
+                        =>
+                        ok none
+                      |
+                        magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S
+                        =>
+                        ok none
+                      |
+                        magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U
+                        =>
+                        ok none
+                else
+                  let o4 ←
+                    magnetite_v2_validator.wasm_val.expect_instr body p
+                  match o4 with
+                  | none => ok none
+                  | some p2 =>
+                    let (wvi, np) := p2
+                    match wvi with
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable
+                      =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.If wvbt =>
+                      match wvbt with
+                      | magnetite_v2_validator.wasm_bin.WasmV2BlockType.Empty
+                        =>
+                        let s3 := alloc.vec.Vec.deref holding1
+                        let s4 := alloc.vec.Vec.deref then_args
+                        let o5 ←
+                          magnetite_v2_validator.wasm_val.check_edge_transfer f
+                            fp s3 body np then_target s4 depth
+                        match o5 with
+                        | none => ok none
+                        | some p3 =>
+                          let o6 ←
+                            magnetite_v2_validator.wasm_val.expect_instr body
+                              p3
+                          match o6 with
+                          | none => ok none
+                          | some p4 =>
+                            let (wvi1, np1) := p4
+                            match wvi1 with
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable
+                              =>
+                              ok none
+                            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block
+                              _ =>
+                              ok none
+                            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop
+                              _ =>
+                              ok none
+                            | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _
+                              =>
+                              ok none
+                            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else
+                              =>
+                              let s5 := alloc.vec.Vec.deref holding1
+                              let s6 := alloc.vec.Vec.deref else_args
+                              let o7 ←
+                                magnetite_v2_validator.wasm_val.check_edge_transfer
+                                  f fp s5 body np1 else_target s6 depth
+                              match o7 with
+                              | none => ok none
+                              | some p5 =>
+                                let o8 ←
+                                  magnetite_v2_validator.wasm_val.expect_instr
+                                    body p5
+                                match o8 with
+                                | none => ok none
+                                | some p6 =>
+                                  let (wvi2, p7) := p6
+                                  match wvi2 with
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.Block
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.If
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.Else
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.End
+                                    =>
+                                    ok (some p7)
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.Br
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable
+                                    _ _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.Return
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.Call
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const
+                                    _ =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S
+                                    =>
+                                    ok none
+                                  |
+                                    magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U
+                                    =>
+                                    ok none
+                            | magnetite_v2_validator.wasm_bin.WasmV2Instr.End
+                              =>
+                              ok none
+                            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _
+                              =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable
+                              _ _ =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.Return
+                              =>
+                              ok none
+                            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call
+                              _ =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet
+                              _ =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet
+                              _ =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load
+                              _ =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load
+                              _ =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S
+                              _ =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U
+                              _ =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S
+                              _ =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U
+                              _ =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S
+                              _ =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U
+                              _ =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S
+                              _ =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U
+                              _ =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S
+                              _ =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U
+                              _ =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store
+                              _ =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store
+                              _ =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8
+                              _ =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16
+                              _ =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8
+                              _ =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16
+                              _ =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32
+                              _ =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const
+                              _ =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const
+                              _ =>
+                              ok none
+                            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq
+                              =>
+                              ok none
+                            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne
+                              =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS
+                              =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU
+                              =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS
+                              =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU
+                              =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS
+                              =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU
+                              =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS
+                              =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU
+                              =>
+                              ok none
+                            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq
+                              =>
+                              ok none
+                            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne
+                              =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS
+                              =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU
+                              =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS
+                              =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU
+                              =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS
+                              =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU
+                              =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS
+                              =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU
+                              =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add
+                              =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub
+                              =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And
+                              =>
+                              ok none
+                            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or
+                              =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor
+                              =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl
+                              =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS
+                              =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU
+                              =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add
+                              =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub
+                              =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And
+                              =>
+                              ok none
+                            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or
+                              =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor
+                              =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl
+                              =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS
+                              =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU
+                              =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64
+                              =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S
+                              =>
+                              ok none
+                            |
+                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U
+                              =>
+                              ok none
+                      | magnetite_v2_validator.wasm_bin.WasmV2BlockType.Val _
+                        =>
+                        ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.End =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _
+                      =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _
+                      =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _
+                      =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _
+                      =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _
+                      =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _
+                      =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _
+                      =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _
+                      =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _
+                      =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _
+                      =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _
+                      =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _
+                      =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _
+                      =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _
+                      =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _
+                      =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _
+                      =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S
+                      =>
+                      ok none
+                    | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U
+                      =>
+                      ok none
+        | TermV2.Return val =>
+          let s2 := alloc.vec.Vec.deref holding1
+          let o2 ← magnetite_v2_validator.wasm_val.check_holding s2 fp val
+          match o2 with
+          | none => ok none
+          | some x1 =>
+            let o3 ←
+              magnetite_v2_validator.wasm_val.expect_local_get body p1 x1
+            match o3 with
+            | none => ok none
+            | some p =>
+              let o4 ← magnetite_v2_validator.wasm_val.expect_instr body p
+              match o4 with
+              | none => ok none
+              | some p2 =>
+                let (wvi, p3) := p2
+                match wvi with
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return =>
+                  ok (some p3)
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S =>
+                  ok none
+                | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U =>
+                  ok none
+        | TermV2.Trap =>
+          let o2 ← magnetite_v2_validator.wasm_val.expect_instr body p1
+          match o2 with
+          | none => ok none
+          | some p =>
+            let (wvi, p2) := p
+            match wvi with
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable =>
+              ok (some p2)
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.End => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S =>
+              ok none
+            | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U =>
+              ok none
+
+/-- [magnetite_v2_validator::wasm_val::check_blocks_at]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 1003:0-1025:1 -/
+def magnetite_v2_validator.wasm_val.check_blocks_at
+  (opt : ModuleV2) (f : FunctionV2)
+  (fp : magnetite_v2_validator.wasm_val.WasmV2FuncPlan)
+  (body : Slice magnetite_v2_validator.wasm_bin.WasmV2Instr) (pos : Std.Usize)
+  (bk : Std.Usize) (num_blocks : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  if bk >= num_blocks
+  then ok (some pos)
+  else
+    let o ← magnetite_v2_validator.wasm_val.expect_instr body pos
+    match o with
+    | none => ok none
+    | some p =>
+      let (wvi, np) := p
+      match wvi with
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.End =>
+        let bv ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice BlockV2)
+            f.blocks bk
+        let o1 ←
+          magnetite_v2_validator.wasm_val.check_block opt f fp body np bk bv
+            num_blocks
+        match o1 with
+        | none => ok none
+        | some p1 =>
+          let i ← bk + 1#usize
+          magnetite_v2_validator.wasm_val.check_blocks_at opt f fp body p1 i
+            num_blocks
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S => ok none
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U => ok none
+partial_fixpoint
+
+/-- [magnetite_v2_validator::wasm_bin::push_repeat_ty]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 264:0-275:1 -/
+def magnetite_v2_validator.wasm_bin.push_repeat_ty
+  (ty : magnetite_v2_validator.wasm_bin.WasmV2ValType) (remaining : Std.Usize)
+  (out : alloc.vec.Vec magnetite_v2_validator.wasm_bin.WasmV2ValType) :
+  Result (alloc.vec.Vec magnetite_v2_validator.wasm_bin.WasmV2ValType)
+  := do
+  if remaining = 0#usize
+  then ok out
+  else
+    let out1 ← alloc.vec.Vec.push out ty
+    let i ← remaining - 1#usize
+    magnetite_v2_validator.wasm_bin.push_repeat_ty ty i out1
+partial_fixpoint
+
+/-- [magnetite_v2_validator::wasm_bin::WasmV2LocalGroup]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 242:0-245:1
+    Visibility: public -/
+structure magnetite_v2_validator.wasm_bin.WasmV2LocalGroup where
+  count : Std.U32
+  ty : magnetite_v2_validator.wasm_bin.WasmV2ValType
+
+/-- [magnetite_v2_validator::wasm_bin::MAX_WASM_V2_LOCALS]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 109:0-109:44
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.wasm_bin.MAX_WASM_V2_LOCALS : Std.Usize :=
+  65536#usize
+
+/-- [magnetite_v2_validator::wasm_bin::expand_local_groups_at]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 277:0-294:1 -/
+def magnetite_v2_validator.wasm_bin.expand_local_groups_at
+  (groups : Slice magnetite_v2_validator.wasm_bin.WasmV2LocalGroup)
+  (gi : Std.Usize)
+  (out : alloc.vec.Vec magnetite_v2_validator.wasm_bin.WasmV2ValType) :
+  Result (Option (alloc.vec.Vec magnetite_v2_validator.wasm_bin.WasmV2ValType))
+  := do
+  let i := Slice.len groups
+  if gi >= i
+  then ok (some out)
+  else
+    let g ← Slice.index_usize groups gi
+    let count ← lift (UScalar.cast .Usize g.count)
+    let i1 := alloc.vec.Vec.len out
+    if i1 > magnetite_v2_validator.wasm_bin.MAX_WASM_V2_LOCALS
+    then ok none
+    else
+      let i2 := alloc.vec.Vec.len out
+      let i3 ← magnetite_v2_validator.wasm_bin.MAX_WASM_V2_LOCALS - i2
+      if count > i3
+      then ok none
+      else
+        let next_out ←
+          magnetite_v2_validator.wasm_bin.push_repeat_ty g.ty count out
+        let i4 ← gi + 1#usize
+        magnetite_v2_validator.wasm_bin.expand_local_groups_at groups i4
+          next_out
+partial_fixpoint
+
+/-- [magnetite_v2_validator::wasm_bin::expand_local_groups]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 297:0-299:1
+    Visibility: public -/
+def magnetite_v2_validator.wasm_bin.expand_local_groups
+  (groups : Slice magnetite_v2_validator.wasm_bin.WasmV2LocalGroup) :
+  Result (Option (alloc.vec.Vec magnetite_v2_validator.wasm_bin.WasmV2ValType))
+  := do
+  magnetite_v2_validator.wasm_bin.expand_local_groups_at groups 0#usize
+    (alloc.vec.Vec.new magnetite_v2_validator.wasm_bin.WasmV2ValType)
+
+/-- [magnetite_v2_validator::wasm_bin::WasmV2CodeBody]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 249:0-252:1
+    Visibility: public -/
+structure magnetite_v2_validator.wasm_bin.WasmV2CodeBody where
+  local_groups : alloc.vec.Vec magnetite_v2_validator.wasm_bin.WasmV2LocalGroup
+  body : alloc.vec.Vec magnetite_v2_validator.wasm_bin.WasmV2Instr
+
+/-- [magnetite_v2_validator::wasm_val::check_function_bool]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 1187:0-1285:1 -/
+def magnetite_v2_validator.wasm_val.check_function_bool
+  (opt : ModuleV2) (f : FunctionV2)
+  (fp : magnetite_v2_validator.wasm_val.WasmV2FuncPlan)
+  (cb : magnetite_v2_validator.wasm_bin.WasmV2CodeBody) :
+  Result Bool
+  := do
+  let num_blocks := alloc.vec.Vec.len f.blocks
+  if num_blocks = 0#usize
+  then ok false
+  else
+    let i ← lift (UScalar.cast .Usize magnetite_v2_validator.wasm_val.NO_VAL)
+    if num_blocks >= i
+    then ok false
+    else
+      let i1 := alloc.vec.Vec.len f.value_types
+      let i2 ←
+        lift (UScalar.cast .Usize magnetite_v2_validator.wasm_val.NO_VAL)
+      if i1 >= i2
+      then ok false
+      else
+        let s := alloc.vec.Vec.deref cb.local_groups
+        let o ← magnetite_v2_validator.wasm_bin.expand_local_groups s
+        match o with
+        | none => ok false
+        | some v =>
+          let pc ← lift (UScalar.cast .Usize f.param_count)
+          let b ← alloc.vec.Vec.is_empty v
+          if b
+          then ok false
+          else
+            let i3 := alloc.vec.Vec.len v
+            let o1 ← lift (Usize.checked_add pc i3)
+            match o1 with
+            | none => ok false
+            | some t =>
+              let i4 ← lift (UScalar.cast .Usize core.num.U32.MAX)
+              if t > i4
+              then ok false
+              else
+                let i5 ← t - 1#usize
+                let i6 ← lift (UScalar.cast .U32 i5)
+                if fp.pc_local != i6
+                then ok false
+                else
+                  let s1 := alloc.vec.Vec.deref v
+                  let b1 ←
+                    magnetite_v2_validator.wasm_val.local_has_type f s1
+                      fp.pc_local
+                      magnetite_v2_validator.wasm_bin.WasmV2ValType.I32
+                  if b1
+                  then
+                    let i7 := alloc.vec.Vec.len fp.val_locals
+                    let i8 := alloc.vec.Vec.len f.value_types
+                    if i7 != i8
+                    then ok false
+                    else
+                      let s2 := alloc.vec.Vec.deref v
+                      let b2 ←
+                        magnetite_v2_validator.wasm_val.check_val_locals_at f
+                          fp s2 0#usize
+                      if b2
+                      then
+                        let b3 ←
+                          magnetite_v2_validator.wasm_val.check_entry_param_locs_at
+                            f fp 0#usize pc
+                        if b3
+                        then
+                          let s3 := alloc.vec.Vec.deref cb.body
+                          let o2 ←
+                            magnetite_v2_validator.wasm_val.check_entry_param_masks_at
+                              f s3 0#usize 0#usize pc
+                          match o2 with
+                          | none => ok false
+                          | some p =>
+                            let s4 := alloc.vec.Vec.deref cb.body
+                            let o3 ←
+                              magnetite_v2_validator.wasm_val.expect_instr s4 p
+                            match o3 with
+                            | none => ok false
+                            | some p1 =>
+                              let (wvi, np) := p1
+                              match wvi with
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.Block
+                                _ =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop
+                                wvbt =>
+                                match wvbt with
+                                |
+                                  magnetite_v2_validator.wasm_bin.WasmV2BlockType.Empty
+                                  =>
+                                  let s5 := alloc.vec.Vec.deref cb.body
+                                  let o4 ←
+                                    magnetite_v2_validator.wasm_val.check_open_blocks_at
+                                      s5 np num_blocks
+                                  match o4 with
+                                  | none => ok false
+                                  | some p2 =>
+                                    let s6 := alloc.vec.Vec.deref cb.body
+                                    let o5 ←
+                                      magnetite_v2_validator.wasm_val.expect_local_get
+                                        s6 p2 fp.pc_local
+                                    match o5 with
+                                    | none => ok false
+                                    | some p3 =>
+                                      let s7 := alloc.vec.Vec.deref cb.body
+                                      let o6 ←
+                                        magnetite_v2_validator.wasm_val.expect_instr
+                                          s7 p3
+                                      match o6 with
+                                      | none => ok false
+                                      | some p4 =>
+                                        let (wvi1, np1) := p4
+                                        match wvi1 with
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.Block
+                                          _ =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop
+                                          _ =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.If
+                                          _ =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.Else
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.End
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.Br
+                                          _ =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable
+                                          labels default_label =>
+                                          let i9 := alloc.vec.Vec.len labels
+                                          if i9 = num_blocks
+                                          then
+                                            let i10 ← num_blocks - 1#usize
+                                            let i11 ←
+                                              lift (UScalar.cast .U32 i10)
+                                            if default_label = i11
+                                            then
+                                              let s8 :=
+                                                alloc.vec.Vec.deref labels
+                                              let b4 ←
+                                                magnetite_v2_validator.wasm_val.check_br_table_labels_at
+                                                  s8 0#usize
+                                              if b4
+                                              then
+                                                let s9 :=
+                                                  alloc.vec.Vec.deref cb.body
+                                                let o7 ←
+                                                  magnetite_v2_validator.wasm_val.check_blocks_at
+                                                    opt f fp s9 np1 0#usize
+                                                    num_blocks
+                                                match o7 with
+                                                | none => ok false
+                                                | some p5 =>
+                                                  let s10 :=
+                                                    alloc.vec.Vec.deref cb.body
+                                                  let o8 ←
+                                                    magnetite_v2_validator.wasm_val.expect_instr
+                                                      s10 p5
+                                                  match o8 with
+                                                  | none => ok false
+                                                  | some p6 =>
+                                                    let (wvi2, np2) := p6
+                                                    match wvi2 with
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable
+                                                      =>
+                                                      let s11 :=
+                                                        alloc.vec.Vec.deref
+                                                          cb.body
+                                                      let o9 ←
+                                                        magnetite_v2_validator.wasm_val.expect_instr
+                                                          s11 np2
+                                                      match o9 with
+                                                      | none => ok false
+                                                      | some p7 =>
+                                                        let (wvi3, np3) := p7
+                                                        match wvi3 with
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.Block
+                                                          _ =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop
+                                                          _ =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.If
+                                                          _ =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.Else
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.End
+                                                          =>
+                                                          let s12 :=
+                                                            alloc.vec.Vec.deref
+                                                              cb.body
+                                                          let o10 ←
+                                                            magnetite_v2_validator.wasm_val.expect_instr
+                                                              s12 np3
+                                                          match o10 with
+                                                          | none => ok false
+                                                          | some p8 =>
+                                                            let (wvi4, np4) :=
+                                                              p8
+                                                            match wvi4 with
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable
+                                                              =>
+                                                              let s13 :=
+                                                                alloc.vec.Vec.deref
+                                                                  cb.body
+                                                              let o11 ←
+                                                                magnetite_v2_validator.wasm_val.expect_instr
+                                                                  s13 np4
+                                                              match o11 with
+                                                              | none =>
+                                                                ok false
+                                                              | some p9 =>
+                                                                let (wvi5, np5)
+                                                                  :=
+                                                                  p9
+                                                                match wvi5 with
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.Block
+                                                                  _ =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop
+                                                                  _ =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.If
+                                                                  _ =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.Else
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.End
+                                                                  =>
+                                                                  let i12 :=
+                                                                    alloc.vec.Vec.len
+                                                                    cb.body
+                                                                  ok (np5 =
+                                                                    i12)
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.Br
+                                                                  _ =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable
+                                                                  _ _ =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.Return
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.Call
+                                                                  _ =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet
+                                                                  _ =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet
+                                                                  _ =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load
+                                                                  _ =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load
+                                                                  _ =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S
+                                                                  _ =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U
+                                                                  _ =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S
+                                                                  _ =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U
+                                                                  _ =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S
+                                                                  _ =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U
+                                                                  _ =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S
+                                                                  _ =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U
+                                                                  _ =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S
+                                                                  _ =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U
+                                                                  _ =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store
+                                                                  _ =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store
+                                                                  _ =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8
+                                                                  _ =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16
+                                                                  _ =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8
+                                                                  _ =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16
+                                                                  _ =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32
+                                                                  _ =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const
+                                                                  _ =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const
+                                                                  _ =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S
+                                                                  =>
+                                                                  ok false
+                                                                |
+                                                                  magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U
+                                                                  =>
+                                                                  ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.Block
+                                                              _ =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop
+                                                              _ =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.If
+                                                              _ =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.Else
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.End
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.Br
+                                                              _ =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable
+                                                              _ _ =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.Return
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.Call
+                                                              _ =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet
+                                                              _ =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet
+                                                              _ =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load
+                                                              _ =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load
+                                                              _ =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S
+                                                              _ =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U
+                                                              _ =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S
+                                                              _ =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U
+                                                              _ =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S
+                                                              _ =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U
+                                                              _ =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S
+                                                              _ =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U
+                                                              _ =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S
+                                                              _ =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U
+                                                              _ =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store
+                                                              _ =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store
+                                                              _ =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8
+                                                              _ =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16
+                                                              _ =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8
+                                                              _ =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16
+                                                              _ =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32
+                                                              _ =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const
+                                                              _ =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const
+                                                              _ =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S
+                                                              =>
+                                                              ok false
+                                                            |
+                                                              magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U
+                                                              =>
+                                                              ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.Br
+                                                          _ =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable
+                                                          _ _ =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.Return
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.Call
+                                                          _ =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet
+                                                          _ =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet
+                                                          _ =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load
+                                                          _ =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load
+                                                          _ =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S
+                                                          _ =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U
+                                                          _ =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S
+                                                          _ =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U
+                                                          _ =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S
+                                                          _ =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U
+                                                          _ =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S
+                                                          _ =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U
+                                                          _ =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S
+                                                          _ =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U
+                                                          _ =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store
+                                                          _ =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store
+                                                          _ =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8
+                                                          _ =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16
+                                                          _ =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8
+                                                          _ =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16
+                                                          _ =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32
+                                                          _ =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const
+                                                          _ =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const
+                                                          _ =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S
+                                                          =>
+                                                          ok false
+                                                        |
+                                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U
+                                                          =>
+                                                          ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.Block
+                                                      _ =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop
+                                                      _ =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.If
+                                                      _ =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.Else
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.End
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.Br
+                                                      _ =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable
+                                                      _ _ =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.Return
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.Call
+                                                      _ =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet
+                                                      _ =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet
+                                                      _ =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load
+                                                      _ =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load
+                                                      _ =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S
+                                                      _ =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U
+                                                      _ =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S
+                                                      _ =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U
+                                                      _ =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S
+                                                      _ =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U
+                                                      _ =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S
+                                                      _ =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U
+                                                      _ =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S
+                                                      _ =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U
+                                                      _ =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store
+                                                      _ =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store
+                                                      _ =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8
+                                                      _ =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16
+                                                      _ =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8
+                                                      _ =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16
+                                                      _ =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32
+                                                      _ =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const
+                                                      _ =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const
+                                                      _ =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S
+                                                      =>
+                                                      ok false
+                                                    |
+                                                      magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U
+                                                      =>
+                                                      ok false
+                                              else ok false
+                                            else ok false
+                                          else ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.Return
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.Call
+                                          _ =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet
+                                          _ =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet
+                                          _ =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load
+                                          _ =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load
+                                          _ =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S
+                                          _ =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U
+                                          _ =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S
+                                          _ =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U
+                                          _ =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S
+                                          _ =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U
+                                          _ =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S
+                                          _ =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U
+                                          _ =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S
+                                          _ =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U
+                                          _ =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store
+                                          _ =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store
+                                          _ =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8
+                                          _ =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16
+                                          _ =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8
+                                          _ =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16
+                                          _ =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32
+                                          _ =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const
+                                          _ =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const
+                                          _ =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S
+                                          =>
+                                          ok false
+                                        |
+                                          magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U
+                                          =>
+                                          ok false
+                                |
+                                  magnetite_v2_validator.wasm_bin.WasmV2BlockType.Val
+                                  _ =>
+                                  ok false
+                              | magnetite_v2_validator.wasm_bin.WasmV2Instr.If
+                                _ =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.Else
+                                =>
+                                ok false
+                              | magnetite_v2_validator.wasm_bin.WasmV2Instr.End
+                                =>
+                                ok false
+                              | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br
+                                _ =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable
+                                _ _ =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.Return
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.Call
+                                _ =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet
+                                _ =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet
+                                _ =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load
+                                _ =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load
+                                _ =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S
+                                _ =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U
+                                _ =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S
+                                _ =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U
+                                _ =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S
+                                _ =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U
+                                _ =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S
+                                _ =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U
+                                _ =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S
+                                _ =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U
+                                _ =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store
+                                _ =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store
+                                _ =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8
+                                _ =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16
+                                _ =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8
+                                _ =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16
+                                _ =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32
+                                _ =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const
+                                _ =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const
+                                _ =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S
+                                =>
+                                ok false
+                              |
+                                magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U
+                                =>
+                                ok false
+                        else ok false
+                      else ok false
+                  else ok false
+
+/-- [magnetite_v2_validator::wasm_val::WasmV2Plan]
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 26:0-28:1
+    Visibility: public -/
+structure magnetite_v2_validator.wasm_val.WasmV2Plan where
+  funcs : alloc.vec.Vec magnetite_v2_validator.wasm_val.WasmV2FuncPlan
+
+/-- [magnetite_v2_validator::wasm_bin::WasmV2ExportDesc]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 228:0-231:1
+    Visibility: public -/
+@[discriminant isize]
+inductive magnetite_v2_validator.wasm_bin.WasmV2ExportDesc where
+| Func : Std.U32 → magnetite_v2_validator.wasm_bin.WasmV2ExportDesc
+| Mem : Std.U32 → magnetite_v2_validator.wasm_bin.WasmV2ExportDesc
+
+/-- [magnetite_v2_validator::wasm_bin::WasmV2Export]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 235:0-238:1
+    Visibility: public -/
+structure magnetite_v2_validator.wasm_bin.WasmV2Export where
+  «name» : alloc.vec.Vec Std.U8
+  desc : magnetite_v2_validator.wasm_bin.WasmV2ExportDesc
+
+/-- [magnetite_v2_validator::wasm_bin::WasmV2MemLimits]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 221:0-224:1
+    Visibility: public -/
+structure magnetite_v2_validator.wasm_bin.WasmV2MemLimits where
+  min : Std.U32
+  max : Option Std.U32
+
+/-- [magnetite_v2_validator::wasm_bin::WasmV2FuncType]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 214:0-217:1
+    Visibility: public -/
+structure magnetite_v2_validator.wasm_bin.WasmV2FuncType where
+  params : alloc.vec.Vec magnetite_v2_validator.wasm_bin.WasmV2ValType
+  results : alloc.vec.Vec magnetite_v2_validator.wasm_bin.WasmV2ValType
+
+/-- [magnetite_v2_validator::wasm_bin::WasmV2Module]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 256:0-262:1
+    Visibility: public -/
+structure magnetite_v2_validator.wasm_bin.WasmV2Module where
+  types : alloc.vec.Vec magnetite_v2_validator.wasm_bin.WasmV2FuncType
+  funcs : alloc.vec.Vec Std.U32
+  memories : alloc.vec.Vec magnetite_v2_validator.wasm_bin.WasmV2MemLimits
+  exports : alloc.vec.Vec magnetite_v2_validator.wasm_bin.WasmV2Export
+  codes : alloc.vec.Vec magnetite_v2_validator.wasm_bin.WasmV2CodeBody
+
+/-- [magnetite_v2_validator::wasm_val::check_functions_at]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 1355:0-1369:1 -/
+def magnetite_v2_validator.wasm_val.check_functions_at
+  (opt : ModuleV2) (plan : magnetite_v2_validator.wasm_val.WasmV2Plan)
+  (wm : magnetite_v2_validator.wasm_bin.WasmV2Module) (fi : Std.Usize)
+  (n : Std.Usize) :
+  Result Bool
+  := do
+  if fi >= n
+  then ok true
+  else
+    let fv ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice FunctionV2)
+        opt.functions fi
+    let wvfp ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        magnetite_v2_validator.wasm_val.WasmV2FuncPlan) plan.funcs fi
+    let wvcb ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        magnetite_v2_validator.wasm_bin.WasmV2CodeBody) wm.codes fi
+    let b ←
+      magnetite_v2_validator.wasm_val.check_function_bool opt fv wvfp wvcb
+    if b
+    then
+      let i ← fi + 1#usize
+      magnetite_v2_validator.wasm_val.check_functions_at opt plan wm i n
+    else ok false
+partial_fixpoint
+
+/-- [magnetite_v2_validator::wasm_val::mem_limits_eq]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 1315:0-1321:1 -/
+def magnetite_v2_validator.wasm_val.mem_limits_eq
+  (a : magnetite_v2_validator.wasm_bin.WasmV2MemLimits) (min : Std.U32)
+  (max : Std.U32) :
+  Result Bool
+  := do
+  if a.min = min
+  then match a.max with
+       | none => ok false
+       | some m => ok (m = max)
+  else ok false
+
+/-- [magnetite_v2_validator::wasm_val::is_memory_name]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 1305:0-1313:1 -/
+def magnetite_v2_validator.wasm_val.is_memory_name
+  («name» : Slice Std.U8) : Result Bool := do
+  let i := Slice.len «name»
+  if i = 6#usize
+  then
+    let i1 ← Slice.index_usize «name» 0#usize
+    if i1 = 109#u8
+    then
+      let i2 ← Slice.index_usize «name» 1#usize
+      if i2 = 101#u8
+      then
+        let i3 ← Slice.index_usize «name» 2#usize
+        if i3 = 109#u8
+        then
+          let i4 ← Slice.index_usize «name» 3#usize
+          if i4 = 111#u8
+          then
+            let i5 ← Slice.index_usize «name» 4#usize
+            if i5 = 114#u8
+            then let i6 ← Slice.index_usize «name» 5#usize
+                 ok (i6 = 121#u8)
+            else ok false
+          else ok false
+        else ok false
+      else ok false
+    else ok false
+  else ok false
+
+/-- [magnetite_v2_validator::wasm_val::is_main_name]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 1297:0-1303:1 -/
+def magnetite_v2_validator.wasm_val.is_main_name
+  («name» : Slice Std.U8) : Result Bool := do
+  let i := Slice.len «name»
+  if i = 4#usize
+  then
+    let i1 ← Slice.index_usize «name» 0#usize
+    if i1 = 109#u8
+    then
+      let i2 ← Slice.index_usize «name» 1#usize
+      if i2 = 97#u8
+      then
+        let i3 ← Slice.index_usize «name» 2#usize
+        if i3 = 105#u8
+        then let i4 ← Slice.index_usize «name» 3#usize
+             ok (i4 = 110#u8)
+        else ok false
+      else ok false
+    else ok false
+  else ok false
+
+/-- Trait implementation: [magnetite_v2_validator::wasm_bin::{impl core::cmp::PartialEq<magnetite_v2_validator::wasm_bin::WasmV2ValType> for magnetite_v2_validator::wasm_bin::WasmV2ValType}]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 112:29-112:38 -/
+@[reducible]
+impl_def
+  magnetite_v2_validator.wasm_bin.WasmV2ValType.Insts.CoreCmpPartialEqWasmV2ValType
+  : core.cmp.PartialEq magnetite_v2_validator.wasm_bin.WasmV2ValType
+  magnetite_v2_validator.wasm_bin.WasmV2ValType := {
+  eq :=
+    magnetite_v2_validator.wasm_bin.WasmV2ValType.Insts.CoreCmpPartialEqWasmV2ValType.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    magnetite_v2_validator.wasm_bin.WasmV2ValType.Insts.CoreCmpPartialEqWasmV2ValType
+}
+
+/-- [magnetite_v2_validator::wasm_val::check_func_type_params_at]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 1066:0-1082:1 -/
+def magnetite_v2_validator.wasm_val.check_func_type_params_at
+  (f : FunctionV2) (ft : magnetite_v2_validator.wasm_bin.WasmV2FuncType)
+  (i : Std.Usize) (pc : Std.Usize) :
+  Result Bool
+  := do
+  if i >= pc
+  then ok true
+  else
+    let bv ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice BlockV2)
+        f.blocks 0#usize
+    let i1 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32)
+        bv.params i
+    let pid ← lift (UScalar.cast .Usize i1)
+    let i2 := alloc.vec.Vec.len f.value_types
+    if pid >= i2
+    then ok false
+    else
+      let wvvt ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+          magnetite_v2_validator.wasm_bin.WasmV2ValType) ft.params i
+      let it ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice IntTy)
+          f.value_types pid
+      let wvvt1 ← magnetite_v2_validator.wasm_val.wasm_val_type it
+      let b ←
+        core.cmp.PartialEq.ne.trait_default
+          magnetite_v2_validator.wasm_bin.WasmV2ValType.Insts.CoreCmpPartialEqWasmV2ValType
+          wvvt wvvt1
+      if b
+      then ok false
+      else
+        let i3 ← i + 1#usize
+        magnetite_v2_validator.wasm_val.check_func_type_params_at f ft i3 pc
+partial_fixpoint
+
+/-- [magnetite_v2_validator::wasm_val::check_func_type]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 1084:0-1093:1 -/
+def magnetite_v2_validator.wasm_val.check_func_type
+  (f : FunctionV2) (ft : magnetite_v2_validator.wasm_bin.WasmV2FuncType) :
+  Result Bool
+  := do
+  let pc ← lift (UScalar.cast .Usize f.param_count)
+  let b ← alloc.vec.Vec.is_empty f.blocks
+  if b
+  then ok false
+  else
+    let bv ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice BlockV2)
+        f.blocks 0#usize
+    let i := alloc.vec.Vec.len bv.params
+    if i != pc
+    then ok false
+    else
+      let i1 := alloc.vec.Vec.len ft.params
+      if i1 != pc
+      then ok false
+      else
+        let b1 ←
+          magnetite_v2_validator.wasm_val.check_func_type_params_at f ft
+            0#usize pc
+        if b1
+        then
+          let i2 := alloc.vec.Vec.len ft.results
+          if i2 = 1#usize
+          then
+            let wvvt ←
+              alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                magnetite_v2_validator.wasm_bin.WasmV2ValType) ft.results
+                0#usize
+            let wvvt1 ←
+              magnetite_v2_validator.wasm_val.wasm_val_type f.ret_ty
+            magnetite_v2_validator.wasm_bin.WasmV2ValType.Insts.CoreCmpPartialEqWasmV2ValType.eq
+              wvvt wvvt1
+          else ok false
+        else ok false
+
+/-- [magnetite_v2_validator::wasm_val::check_func_sigs_at]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 1287:0-1295:1 -/
+def magnetite_v2_validator.wasm_val.check_func_sigs_at
+  (opt : ModuleV2) (wm : magnetite_v2_validator.wasm_bin.WasmV2Module)
+  (i : Std.Usize) (n : Std.Usize) :
+  Result Bool
+  := do
+  if i >= n
+  then ok true
+  else
+    let i1 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32)
+        wm.funcs i
+    let i2 ← lift (UScalar.cast .U32 i)
+    if i1 != i2
+    then ok false
+    else
+      let fv ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice FunctionV2)
+          opt.functions i
+      let wvft ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+          magnetite_v2_validator.wasm_bin.WasmV2FuncType) wm.types i
+      let b ← magnetite_v2_validator.wasm_val.check_func_type fv wvft
+      if b
+      then
+        let i3 ← i + 1#usize
+        magnetite_v2_validator.wasm_val.check_func_sigs_at opt wm i3 n
+      else ok false
+partial_fixpoint
+
+/-- [magnetite_v2_validator::wasm_val::wasm_mem_pages]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 40:0-46:1
+    Visibility: public -/
+def magnetite_v2_validator.wasm_val.wasm_mem_pages
+  (mem_size : Std.U32) : Result Std.U32 := do
+  if mem_size = 0#u32
+  then ok 0#u32
+  else let i ← mem_size - 1#u32
+       let i1 ← i / 65536#u32
+       i1 + 1#u32
+
+/-- [magnetite_v2_validator::wasm_bin::{impl core::cmp::PartialEq<magnetite_v2_validator::wasm_bin::WasmV2ExportDesc> for magnetite_v2_validator::wasm_bin::WasmV2ExportDesc}::eq]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 227:29-227:38
+    Visibility: public -/
+def
+  magnetite_v2_validator.wasm_bin.WasmV2ExportDesc.Insts.CoreCmpPartialEqWasmV2ExportDesc.eq
+  (self : magnetite_v2_validator.wasm_bin.WasmV2ExportDesc)
+  (other : magnetite_v2_validator.wasm_bin.WasmV2ExportDesc) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | magnetite_v2_validator.wasm_bin.WasmV2ExportDesc.Func __self_0 =>
+      match other with
+      | magnetite_v2_validator.wasm_bin.WasmV2ExportDesc.Func __arg1_0 =>
+        lift (core.cmp.impls.PartialEqU32.eq __self_0 __arg1_0)
+      | magnetite_v2_validator.wasm_bin.WasmV2ExportDesc.Mem _ => fail panic
+    | magnetite_v2_validator.wasm_bin.WasmV2ExportDesc.Mem __self_0 =>
+      match other with
+      | magnetite_v2_validator.wasm_bin.WasmV2ExportDesc.Func _ => fail panic
+      | magnetite_v2_validator.wasm_bin.WasmV2ExportDesc.Mem __arg1_0 =>
+        lift (core.cmp.impls.PartialEqU32.eq __self_0 __arg1_0)
+  else ok false
+
+/-- [magnetite_v2_validator::wasm_val::check_module_structure]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 1323:0-1353:1 -/
+def magnetite_v2_validator.wasm_val.check_module_structure
+  (opt : ModuleV2) (wm : magnetite_v2_validator.wasm_bin.WasmV2Module) :
+  Result Bool
+  := do
+  let n := alloc.vec.Vec.len opt.functions
+  if n = 0#usize
+  then ok false
+  else
+    let i ← lift (UScalar.cast .Usize opt.entry_func)
+    if i >= n
+    then ok false
+    else
+      let i1 := alloc.vec.Vec.len wm.types
+      if i1 != n
+      then ok false
+      else
+        let i2 := alloc.vec.Vec.len wm.funcs
+        if i2 != n
+        then ok false
+        else
+          let i3 := alloc.vec.Vec.len wm.codes
+          if i3 != n
+          then ok false
+          else
+            let b ←
+              magnetite_v2_validator.wasm_val.check_func_sigs_at opt wm 0#usize
+                n
+            if b
+            then
+              if opt.mem_size = 0#u32
+              then
+                let b1 ← alloc.vec.Vec.is_empty wm.memories
+                if b1
+                then
+                  let i4 := alloc.vec.Vec.len wm.exports
+                  if i4 != 1#usize
+                  then ok false
+                  else
+                    let wve ←
+                      alloc.vec.Vec.index
+                        (core.slice.index.SliceIndexUsizeSlice
+                        magnetite_v2_validator.wasm_bin.WasmV2Export)
+                        wm.exports 0#usize
+                    let s := alloc.vec.Vec.deref wve.name
+                    let b2 ← magnetite_v2_validator.wasm_val.is_main_name s
+                    if b2
+                    then
+                      magnetite_v2_validator.wasm_bin.WasmV2ExportDesc.Insts.CoreCmpPartialEqWasmV2ExportDesc.eq
+                        wve.desc
+                        (magnetite_v2_validator.wasm_bin.WasmV2ExportDesc.Func
+                        opt.entry_func)
+                    else ok false
+                else ok false
+              else
+                let pages ←
+                  magnetite_v2_validator.wasm_val.wasm_mem_pages opt.mem_size
+                let i4 := alloc.vec.Vec.len wm.memories
+                if i4 != 1#usize
+                then ok false
+                else
+                  let wvml ←
+                    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                      magnetite_v2_validator.wasm_bin.WasmV2MemLimits)
+                      wm.memories 0#usize
+                  let b1 ←
+                    magnetite_v2_validator.wasm_val.mem_limits_eq wvml pages
+                      pages
+                  if b1
+                  then
+                    let i5 := alloc.vec.Vec.len wm.exports
+                    if i5 != 2#usize
+                    then ok false
+                    else
+                      let wve ←
+                        alloc.vec.Vec.index
+                          (core.slice.index.SliceIndexUsizeSlice
+                          magnetite_v2_validator.wasm_bin.WasmV2Export)
+                          wm.exports 0#usize
+                      let s := alloc.vec.Vec.deref wve.name
+                      let b2 ← magnetite_v2_validator.wasm_val.is_main_name s
+                      if b2
+                      then
+                        let b3 ←
+                          magnetite_v2_validator.wasm_bin.WasmV2ExportDesc.Insts.CoreCmpPartialEqWasmV2ExportDesc.eq
+                            wve.desc
+                            (magnetite_v2_validator.wasm_bin.WasmV2ExportDesc.Func
+                            opt.entry_func)
+                        if b3
+                        then
+                          let wve1 ←
+                            alloc.vec.Vec.index
+                              (core.slice.index.SliceIndexUsizeSlice
+                              magnetite_v2_validator.wasm_bin.WasmV2Export)
+                              wm.exports 1#usize
+                          let s1 := alloc.vec.Vec.deref wve1.name
+                          let b4 ←
+                            magnetite_v2_validator.wasm_val.is_memory_name s1
+                          if b4
+                          then
+                            magnetite_v2_validator.wasm_bin.WasmV2ExportDesc.Insts.CoreCmpPartialEqWasmV2ExportDesc.eq
+                              wve1.desc
+                              (magnetite_v2_validator.wasm_bin.WasmV2ExportDesc.Mem
+                              0#u32)
+                          else ok false
+                        else ok false
+                      else ok false
+                  else ok false
+            else ok false
+
+/-- [magnetite_v2_validator::wasm_bin::SectionAcc]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 1032:0-1044:1 -/
+structure magnetite_v2_validator.wasm_bin.SectionAcc where
+  prev_sec : Std.U8
+  seen_type : Bool
+  seen_func : Bool
+  seen_mem : Bool
+  seen_export : Bool
+  seen_code : Bool
+  types : alloc.vec.Vec magnetite_v2_validator.wasm_bin.WasmV2FuncType
+  funcs : alloc.vec.Vec Std.U32
+  memories : alloc.vec.Vec magnetite_v2_validator.wasm_bin.WasmV2MemLimits
+  exports : alloc.vec.Vec magnetite_v2_validator.wasm_bin.WasmV2Export
+  codes : alloc.vec.Vec magnetite_v2_validator.wasm_bin.WasmV2CodeBody
+
+/-- [magnetite_v2_validator::wasm_bin::read_u8]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 301:0-307:1 -/
+def magnetite_v2_validator.wasm_bin.read_u8
+  (bytes : Slice Std.U8) (pos : Std.Usize) («end» : Std.Usize) :
+  Result (Option (Std.U8 × Std.Usize))
+  := do
+  if pos >= «end»
+  then ok none
+  else
+    let i := Slice.len bytes
+    if pos >= i
+    then ok none
+    else
+      let i1 ← Slice.index_usize bytes pos
+      let i2 ← pos + 1#usize
+      ok (some (i1, i2))
+
+/-- [magnetite_v2_validator::wasm_bin::decode_leb_u32_at]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 309:0-341:1 -/
+def magnetite_v2_validator.wasm_bin.decode_leb_u32_at
+  (bytes : Slice Std.U8) (pos : Std.Usize) («end» : Std.Usize)
+  (acc : Std.U32) (shift : Std.U32) (step : Std.U32) :
+  Result (Option (Std.U32 × Std.Usize))
+  := do
+  if step >= 5#u32
+  then ok none
+  else
+    let o ← magnetite_v2_validator.wasm_bin.read_u8 bytes pos «end»
+    match o with
+    | none => ok none
+    | some x =>
+      let (b, next_pos) := x
+      let i ← lift (b &&& 127#u8)
+      let low ← lift (UScalar.cast .U32 i)
+      if step = 4#u32
+      then
+        let i1 ← lift (b &&& 240#u8)
+        if i1 != 0#u8
+        then ok none
+        else
+          let i2 ← low <<< 28#i32
+          let i3 ← lift (acc ||| i2)
+          ok (some (i3, next_pos))
+      else
+        if shift >= 28#u32
+        then ok none
+        else
+          let i1 ← low <<< shift
+          let next_acc ← lift (acc ||| i1)
+          let i2 ← lift (b &&& 128#u8)
+          if i2 = 0#u8
+          then ok (some (next_acc, next_pos))
+          else
+            let i3 ← shift + 7#u32
+            let i4 ← step + 1#u32
+            magnetite_v2_validator.wasm_bin.decode_leb_u32_at bytes next_pos
+              «end» next_acc i3 i4
+partial_fixpoint
+
+/-- [magnetite_v2_validator::wasm_bin::decode_leb_u32]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 344:0-346:1
+    Visibility: public -/
+def magnetite_v2_validator.wasm_bin.decode_leb_u32
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result (Option (Std.U32 × Std.Usize))
+  := do
+  magnetite_v2_validator.wasm_bin.decode_leb_u32_at bytes start «end» 0#u32
+    0#u32 0#u32
+
+/-- [magnetite_v2_validator::wasm_bin::decode_u32_vec_at]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 543:0-559:1 -/
+def magnetite_v2_validator.wasm_bin.decode_u32_vec_at
+  (bytes : Slice Std.U8) (pos : Std.Usize) («end» : Std.Usize)
+  (rem : Std.U32) (out : alloc.vec.Vec Std.U32) :
+  Result (Option ((alloc.vec.Vec Std.U32) × Std.Usize))
+  := do
+  if rem = 0#u32
+  then ok (some (out, pos))
+  else
+    let o ← magnetite_v2_validator.wasm_bin.decode_leb_u32 bytes pos «end»
+    match o with
+    | none => ok none
+    | some x =>
+      let (v, next_pos) := x
+      let out1 ← alloc.vec.Vec.push out v
+      let i ← rem - 1#u32
+      magnetite_v2_validator.wasm_bin.decode_u32_vec_at bytes next_pos «end»
+        i out1
+partial_fixpoint
+
+/-- [magnetite_v2_validator::wasm_bin::WASM_VALTYPE_I64]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 21:0-21:38
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.wasm_bin.WASM_VALTYPE_I64 : Std.U8 := 126#u8
+
+/-- [magnetite_v2_validator::wasm_bin::WASM_VALTYPE_I32]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 20:0-20:38
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.wasm_bin.WASM_VALTYPE_I32 : Std.U8 := 127#u8
+
+/-- [magnetite_v2_validator::wasm_bin::decode_valtype]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 443:0-451:1 -/
+def magnetite_v2_validator.wasm_bin.decode_valtype
+  (b : Std.U8) :
+  Result (Option magnetite_v2_validator.wasm_bin.WasmV2ValType)
+  := do
+  if b = magnetite_v2_validator.wasm_bin.WASM_VALTYPE_I32
+  then ok (some magnetite_v2_validator.wasm_bin.WasmV2ValType.I32)
+  else
+    if b = magnetite_v2_validator.wasm_bin.WASM_VALTYPE_I64
+    then ok (some magnetite_v2_validator.wasm_bin.WasmV2ValType.I64)
+    else ok none
+
+/-- [magnetite_v2_validator::wasm_bin::WASM_BLOCKTYPE_EMPTY]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 19:0-19:42
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.wasm_bin.WASM_BLOCKTYPE_EMPTY : Std.U8 := 64#u8
+
+/-- [magnetite_v2_validator::wasm_bin::decode_blocktype]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 453:0-462:1 -/
+def magnetite_v2_validator.wasm_bin.decode_blocktype
+  (b : Std.U8) :
+  Result (Option magnetite_v2_validator.wasm_bin.WasmV2BlockType)
+  := do
+  if b = magnetite_v2_validator.wasm_bin.WASM_BLOCKTYPE_EMPTY
+  then ok (some magnetite_v2_validator.wasm_bin.WasmV2BlockType.Empty)
+  else
+    let o ← magnetite_v2_validator.wasm_bin.decode_valtype b
+    match o with
+    | none => ok none
+    | some vt =>
+      ok (some (magnetite_v2_validator.wasm_bin.WasmV2BlockType.Val vt))
+
+/-- [magnetite_v2_validator::wasm_bin::decode_ctrl_or_var]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 790:0-885:1 -/
+def magnetite_v2_validator.wasm_bin.decode_ctrl_or_var
+  (op : Std.U8) (bytes : Slice Std.U8) (pos1 : Std.Usize) («end» : Std.Usize)
+  :
+  Result (Option (magnetite_v2_validator.wasm_bin.WasmV2Instr × Std.Usize))
+  := do
+  match op with
+  | 0#uscalar =>
+    ok (some (magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable, pos1))
+  | 2#uscalar =>
+    let o ← magnetite_v2_validator.wasm_bin.read_u8 bytes pos1 «end»
+    match o with
+    | none => ok none
+    | some x =>
+      let (bt_byte, pos2) := x
+      let o1 ← magnetite_v2_validator.wasm_bin.decode_blocktype bt_byte
+      match o1 with
+      | none => ok none
+      | some v =>
+        ok (some (magnetite_v2_validator.wasm_bin.WasmV2Instr.Block v, pos2))
+  | 3#uscalar =>
+    let o ← magnetite_v2_validator.wasm_bin.read_u8 bytes pos1 «end»
+    match o with
+    | none => ok none
+    | some x =>
+      let (bt_byte, pos2) := x
+      let o1 ← magnetite_v2_validator.wasm_bin.decode_blocktype bt_byte
+      match o1 with
+      | none => ok none
+      | some v =>
+        ok (some (magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop v, pos2))
+  | 4#uscalar =>
+    let o ← magnetite_v2_validator.wasm_bin.read_u8 bytes pos1 «end»
+    match o with
+    | none => ok none
+    | some x =>
+      let (bt_byte, pos2) := x
+      let o1 ← magnetite_v2_validator.wasm_bin.decode_blocktype bt_byte
+      match o1 with
+      | none => ok none
+      | some v =>
+        ok (some (magnetite_v2_validator.wasm_bin.WasmV2Instr.If v, pos2))
+  | 5#uscalar =>
+    ok (some (magnetite_v2_validator.wasm_bin.WasmV2Instr.Else, pos1))
+  | 11#uscalar =>
+    ok (some (magnetite_v2_validator.wasm_bin.WasmV2Instr.End, pos1))
+  | 12#uscalar =>
+    let o ← magnetite_v2_validator.wasm_bin.decode_leb_u32 bytes pos1 «end»
+    match o with
+    | none => ok none
+    | some x =>
+      let (lbl, pos2) := x
+      ok (some (magnetite_v2_validator.wasm_bin.WasmV2Instr.Br lbl, pos2))
+  | 14#uscalar =>
+    let o ← magnetite_v2_validator.wasm_bin.decode_leb_u32 bytes pos1 «end»
+    match o with
+    | none => ok none
+    | some x =>
+      let (count, pos2) := x
+      let o1 ←
+        magnetite_v2_validator.wasm_bin.decode_u32_vec_at bytes pos2 «end»
+          count (alloc.vec.Vec.new Std.U32)
+      match o1 with
+      | none => ok none
+      | some x1 =>
+        let (labels, pos3) := x1
+        let o2 ←
+          magnetite_v2_validator.wasm_bin.decode_leb_u32 bytes pos3 «end»
+        match o2 with
+        | none => ok none
+        | some x2 =>
+          let (default_label, pos_end) := x2
+          ok (some (magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable labels
+            default_label, pos_end))
+  | 15#uscalar =>
+    ok (some (magnetite_v2_validator.wasm_bin.WasmV2Instr.Return, pos1))
+  | 16#uscalar =>
+    let o ← magnetite_v2_validator.wasm_bin.decode_leb_u32 bytes pos1 «end»
+    match o with
+    | none => ok none
+    | some x =>
+      let (fidx, pos2) := x
+      ok (some (magnetite_v2_validator.wasm_bin.WasmV2Instr.Call fidx, pos2))
+  | 32#uscalar =>
+    let o ← magnetite_v2_validator.wasm_bin.decode_leb_u32 bytes pos1 «end»
+    match o with
+    | none => ok none
+    | some x =>
+      let (lidx, pos2) := x
+      ok (some (magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet lidx,
+        pos2))
+  | 33#uscalar =>
+    let o ← magnetite_v2_validator.wasm_bin.decode_leb_u32 bytes pos1 «end»
+    match o with
+    | none => ok none
+    | some x =>
+      let (lidx, pos2) := x
+      ok (some (magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet lidx,
+        pos2))
+  | _ => ok none
+
+/-- [magnetite_v2_validator::wasm_bin::OP_I32_SHR_U]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 93:0-93:34
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.wasm_bin.OP_I32_SHR_U : Std.U8 := 118#u8
+
+/-- [magnetite_v2_validator::wasm_bin::OP_I64_GE_U]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 84:0-84:33
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.wasm_bin.OP_I64_GE_U : Std.U8 := 90#u8
+
+/-- [magnetite_v2_validator::wasm_bin::OP_I32_GE_U]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 73:0-73:33
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.wasm_bin.OP_I32_GE_U : Std.U8 := 79#u8
+
+/-- [magnetite_v2_validator::wasm_bin::decode_simple_op]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 731:0-788:1 -/
+def magnetite_v2_validator.wasm_bin.decode_simple_op
+  (op : Std.U8) :
+  Result (Option magnetite_v2_validator.wasm_bin.WasmV2Instr)
+  := do
+  if op <= magnetite_v2_validator.wasm_bin.OP_I32_GE_U
+  then
+    match op with
+    | 70#uscalar => ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq)
+    | 71#uscalar => ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne)
+    | 72#uscalar =>
+      ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS)
+    | 73#uscalar =>
+      ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU)
+    | 74#uscalar =>
+      ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS)
+    | 75#uscalar =>
+      ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU)
+    | 76#uscalar =>
+      ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS)
+    | 77#uscalar =>
+      ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU)
+    | 78#uscalar =>
+      ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS)
+    | 79#uscalar =>
+      ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU)
+    | _ => ok none
+  else
+    if op <= magnetite_v2_validator.wasm_bin.OP_I64_GE_U
+    then
+      match op with
+      | 81#uscalar =>
+        ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq)
+      | 82#uscalar =>
+        ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne)
+      | 83#uscalar =>
+        ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS)
+      | 84#uscalar =>
+        ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU)
+      | 85#uscalar =>
+        ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS)
+      | 86#uscalar =>
+        ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU)
+      | 87#uscalar =>
+        ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS)
+      | 88#uscalar =>
+        ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU)
+      | 89#uscalar =>
+        ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS)
+      | 90#uscalar =>
+        ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU)
+      | _ => ok none
+    else
+      if op <= magnetite_v2_validator.wasm_bin.OP_I32_SHR_U
+      then
+        match op with
+        | 106#uscalar =>
+          ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add)
+        | 107#uscalar =>
+          ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub)
+        | 113#uscalar =>
+          ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And)
+        | 114#uscalar =>
+          ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or)
+        | 115#uscalar =>
+          ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor)
+        | 116#uscalar =>
+          ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl)
+        | 117#uscalar =>
+          ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS)
+        | 118#uscalar =>
+          ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU)
+        | _ => ok none
+      else
+        match op with
+        | 124#uscalar =>
+          ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add)
+        | 125#uscalar =>
+          ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub)
+        | 131#uscalar =>
+          ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And)
+        | 132#uscalar =>
+          ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or)
+        | 133#uscalar =>
+          ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor)
+        | 134#uscalar =>
+          ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl)
+        | 135#uscalar =>
+          ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS)
+        | 136#uscalar =>
+          ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU)
+        | 167#uscalar =>
+          ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64)
+        | 172#uscalar =>
+          ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S)
+        | 173#uscalar =>
+          ok (some magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U)
+        | _ => ok none
+
+/-- [magnetite_v2_validator::wasm_bin::decode_memarg]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 464:0-474:1 -/
+def magnetite_v2_validator.wasm_bin.decode_memarg
+  (bytes : Slice Std.U8) (pos : Std.Usize) («end» : Std.Usize) :
+  Result (Option (magnetite_v2_validator.wasm_bin.WasmV2MemArg × Std.Usize))
+  := do
+  let o ← magnetite_v2_validator.wasm_bin.decode_leb_u32 bytes pos «end»
+  match o with
+  | none => ok none
+  | some x =>
+    let (align, pos1) := x
+    let o1 ←
+      magnetite_v2_validator.wasm_bin.decode_leb_u32 bytes pos1 «end»
+    match o1 with
+    | none => ok none
+    | some x1 => let (offset, pos2) := x1
+                 ok (some ({ align, offset }, pos2))
+
+/-- [magnetite_v2_validator::wasm_bin::decode_mem_instr]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 701:0-729:1 -/
+def magnetite_v2_validator.wasm_bin.decode_mem_instr
+  (op : Std.U8) (bytes : Slice Std.U8) (pos1 : Std.Usize) («end» : Std.Usize)
+  :
+  Result (Option (magnetite_v2_validator.wasm_bin.WasmV2Instr × Std.Usize))
+  := do
+  let o ← magnetite_v2_validator.wasm_bin.decode_memarg bytes pos1 «end»
+  match o with
+  | none => ok none
+  | some x =>
+    let (m, p) := x
+    match op with
+    | 40#uscalar =>
+      ok (some (magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load m, p))
+    | 41#uscalar =>
+      ok (some (magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load m, p))
+    | 44#uscalar =>
+      ok (some (magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S m, p))
+    | 45#uscalar =>
+      ok (some (magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U m, p))
+    | 46#uscalar =>
+      ok (some (magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S m, p))
+    | 47#uscalar =>
+      ok (some (magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U m, p))
+    | 48#uscalar =>
+      ok (some (magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S m, p))
+    | 49#uscalar =>
+      ok (some (magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U m, p))
+    | 50#uscalar =>
+      ok (some (magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S m, p))
+    | 51#uscalar =>
+      ok (some (magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U m, p))
+    | 52#uscalar =>
+      ok (some (magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S m, p))
+    | 53#uscalar =>
+      ok (some (magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U m, p))
+    | 54#uscalar =>
+      ok (some (magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store m, p))
+    | 55#uscalar =>
+      ok (some (magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store m, p))
+    | 58#uscalar =>
+      ok (some (magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 m, p))
+    | 59#uscalar =>
+      ok (some (magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 m, p))
+    | 60#uscalar =>
+      ok (some (magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 m, p))
+    | 61#uscalar =>
+      ok (some (magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 m, p))
+    | 62#uscalar =>
+      ok (some (magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 m, p))
+    | _ => ok none
+
+/-- [magnetite_v2_validator::wasm_bin::decode_leb_s64_at]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 398:0-436:1 -/
+def magnetite_v2_validator.wasm_bin.decode_leb_s64_at
+  (bytes : Slice Std.U8) (pos : Std.Usize) («end» : Std.Usize)
+  (acc : Std.U64) (shift : Std.U32) (step : Std.U32) :
+  Result (Option (Std.U64 × Std.Usize))
+  := do
+  if step >= 10#u32
+  then ok none
+  else
+    let o ← magnetite_v2_validator.wasm_bin.read_u8 bytes pos «end»
+    match o with
+    | none => ok none
+    | some x =>
+      let (b, next_pos) := x
+      let i ← lift (b &&& 127#u8)
+      let low ← lift (UScalar.cast .U64 i)
+      if step = 9#u32
+      then
+        if b != 0#u8
+        then
+          if b != 127#u8
+          then ok none
+          else
+            let i1 ← lift (b &&& 1#u8)
+            let i2 ← lift (UScalar.cast .U64 i1)
+            let i3 ← i2 <<< 63#i32
+            let i4 ← lift (acc ||| i3)
+            ok (some (i4, next_pos))
+        else
+          let i1 ← lift (b &&& 1#u8)
+          let i2 ← lift (UScalar.cast .U64 i1)
+          let i3 ← i2 <<< 63#i32
+          let i4 ← lift (acc ||| i3)
+          ok (some (i4, next_pos))
+      else
+        if shift >= 63#u32
+        then ok none
+        else
+          let i1 ← low <<< shift
+          let next_acc ← lift (acc ||| i1)
+          let next_shift ← shift + 7#u32
+          let i2 ← lift (b &&& 128#u8)
+          if i2 = 0#u8
+          then
+            let i3 ← lift (b &&& 64#u8)
+            if i3 != 0#u8
+            then
+              if next_shift < 64#u32
+              then
+                let i4 ← lift (~~~ 0#u64)
+                let i5 ← i4 <<< next_shift
+                let signed_acc ← lift (next_acc ||| i5)
+                ok (some (signed_acc, next_pos))
+              else ok (some (next_acc, next_pos))
+            else ok (some (next_acc, next_pos))
+          else
+            let i3 ← step + 1#u32
+            magnetite_v2_validator.wasm_bin.decode_leb_s64_at bytes next_pos
+              «end» next_acc next_shift i3
+partial_fixpoint
+
+/-- [magnetite_v2_validator::wasm_bin::decode_leb_s64]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 439:0-441:1
+    Visibility: public -/
+def magnetite_v2_validator.wasm_bin.decode_leb_s64
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result (Option (Std.U64 × Std.Usize))
+  := do
+  magnetite_v2_validator.wasm_bin.decode_leb_s64_at bytes start «end» 0#u64
+    0#u32 0#u32
+
+/-- [magnetite_v2_validator::wasm_bin::decode_leb_s32_at]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 348:0-391:1 -/
+def magnetite_v2_validator.wasm_bin.decode_leb_s32_at
+  (bytes : Slice Std.U8) (pos : Std.Usize) («end» : Std.Usize)
+  (acc : Std.U32) (shift : Std.U32) (step : Std.U32) :
+  Result (Option (Std.U32 × Std.Usize))
+  := do
+  if step >= 5#u32
+  then ok none
+  else
+    let o ← magnetite_v2_validator.wasm_bin.read_u8 bytes pos «end»
+    match o with
+    | none => ok none
+    | some x =>
+      let (b, next_pos) := x
+      let i ← lift (b &&& 127#u8)
+      let low ← lift (UScalar.cast .U32 i)
+      if step = 4#u32
+      then
+        let i1 ← lift (b &&& 128#u8)
+        if i1 != 0#u8
+        then ok none
+        else
+          let top ← lift (b &&& 120#u8)
+          if top != 0#u8
+          then
+            if top != 120#u8
+            then ok none
+            else
+              let i2 ← lift (b &&& 15#u8)
+              let i3 ← lift (UScalar.cast .U32 i2)
+              let i4 ← i3 <<< 28#i32
+              let i5 ← lift (acc ||| i4)
+              ok (some (i5, next_pos))
+          else
+            let i2 ← lift (b &&& 15#u8)
+            let i3 ← lift (UScalar.cast .U32 i2)
+            let i4 ← i3 <<< 28#i32
+            let i5 ← lift (acc ||| i4)
+            ok (some (i5, next_pos))
+      else
+        if shift >= 28#u32
+        then ok none
+        else
+          let i1 ← low <<< shift
+          let next_acc ← lift (acc ||| i1)
+          let next_shift ← shift + 7#u32
+          let i2 ← lift (b &&& 128#u8)
+          if i2 = 0#u8
+          then
+            let i3 ← lift (b &&& 64#u8)
+            if i3 != 0#u8
+            then
+              if next_shift < 32#u32
+              then
+                let i4 ← lift (~~~ 0#u32)
+                let i5 ← i4 <<< next_shift
+                let signed_acc ← lift (next_acc ||| i5)
+                ok (some (signed_acc, next_pos))
+              else ok (some (next_acc, next_pos))
+            else ok (some (next_acc, next_pos))
+          else
+            let i3 ← step + 1#u32
+            magnetite_v2_validator.wasm_bin.decode_leb_s32_at bytes next_pos
+              «end» next_acc next_shift i3
+partial_fixpoint
+
+/-- [magnetite_v2_validator::wasm_bin::decode_leb_s32]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 394:0-396:1
+    Visibility: public -/
+def magnetite_v2_validator.wasm_bin.decode_leb_s32
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result (Option (Std.U32 × Std.Usize))
+  := do
+  magnetite_v2_validator.wasm_bin.decode_leb_s32_at bytes start «end» 0#u32
+    0#u32 0#u32
+
+/-- [magnetite_v2_validator::wasm_bin::OP_I64_CONST]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 62:0-62:34
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.wasm_bin.OP_I64_CONST : Std.U8 := 66#u8
+
+/-- [magnetite_v2_validator::wasm_bin::OP_I32_CONST]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 61:0-61:34
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.wasm_bin.OP_I32_CONST : Std.U8 := 65#u8
+
+/-- [magnetite_v2_validator::wasm_bin::OP_I64_STORE32]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 59:0-59:36
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.wasm_bin.OP_I64_STORE32 : Std.U8 := 62#u8
+
+/-- [magnetite_v2_validator::wasm_bin::OP_I32_LOAD]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 40:0-40:33
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.wasm_bin.OP_I32_LOAD : Std.U8 := 40#u8
+
+/-- [magnetite_v2_validator::wasm_bin::OP_LOCAL_SET]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 38:0-38:34
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.wasm_bin.OP_LOCAL_SET : Std.U8 := 33#u8
+
+/-- [magnetite_v2_validator::wasm_bin::decode_one_instr]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 887:0-914:1 -/
+def magnetite_v2_validator.wasm_bin.decode_one_instr
+  (bytes : Slice Std.U8) (pos : Std.Usize) («end» : Std.Usize) :
+  Result (Option (magnetite_v2_validator.wasm_bin.WasmV2Instr × Std.Usize))
+  := do
+  let o ← magnetite_v2_validator.wasm_bin.read_u8 bytes pos «end»
+  match o with
+  | none => ok none
+  | some x =>
+    let (op, pos1) := x
+    if op <= magnetite_v2_validator.wasm_bin.OP_LOCAL_SET
+    then
+      magnetite_v2_validator.wasm_bin.decode_ctrl_or_var op bytes pos1 «end»
+    else
+      if op >= magnetite_v2_validator.wasm_bin.OP_I32_LOAD
+      then
+        if op <= magnetite_v2_validator.wasm_bin.OP_I64_STORE32
+        then
+          magnetite_v2_validator.wasm_bin.decode_mem_instr op bytes pos1
+            «end»
+        else
+          if op = magnetite_v2_validator.wasm_bin.OP_I32_CONST
+          then
+            let o1 ←
+              magnetite_v2_validator.wasm_bin.decode_leb_s32 bytes pos1 «end»
+            match o1 with
+            | none => ok none
+            | some x1 =>
+              let (v, p) := x1
+              ok (some (magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const v,
+                p))
+          else
+            if op = magnetite_v2_validator.wasm_bin.OP_I64_CONST
+            then
+              let o1 ←
+                magnetite_v2_validator.wasm_bin.decode_leb_s64 bytes pos1
+                  «end»
+              match o1 with
+              | none => ok none
+              | some x1 =>
+                let (v, p) := x1
+                ok (some (magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const
+                  v, p))
+            else
+              let o1 ← magnetite_v2_validator.wasm_bin.decode_simple_op op
+              match o1 with
+              | none => ok none
+              | some instr => ok (some (instr, pos1))
+      else
+        if op = magnetite_v2_validator.wasm_bin.OP_I32_CONST
+        then
+          let o1 ←
+            magnetite_v2_validator.wasm_bin.decode_leb_s32 bytes pos1 «end»
+          match o1 with
+          | none => ok none
+          | some x1 =>
+            let (v, p) := x1
+            ok (some (magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const v,
+              p))
+        else
+          if op = magnetite_v2_validator.wasm_bin.OP_I64_CONST
+          then
+            let o1 ←
+              magnetite_v2_validator.wasm_bin.decode_leb_s64 bytes pos1 «end»
+            match o1 with
+            | none => ok none
+            | some x1 =>
+              let (v, p) := x1
+              ok (some (magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const v,
+                p))
+          else
+            let o1 ← magnetite_v2_validator.wasm_bin.decode_simple_op op
+            match o1 with
+            | none => ok none
+            | some instr => ok (some (instr, pos1))
+
+/-- [magnetite_v2_validator::wasm_bin::decode_body_instrs_at]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 942:0-974:1 -/
+def magnetite_v2_validator.wasm_bin.decode_body_instrs_at
+  (bytes : Slice Std.U8) (pos : Std.Usize) («end» : Std.Usize)
+  (depth : Std.U32)
+  (out : alloc.vec.Vec magnetite_v2_validator.wasm_bin.WasmV2Instr) :
+  Result (Option ((alloc.vec.Vec magnetite_v2_validator.wasm_bin.WasmV2Instr)
+    × Std.Usize))
+  := do
+  if depth = 0#u32
+  then ok (some (out, pos))
+  else
+    let o ←
+      magnetite_v2_validator.wasm_bin.decode_one_instr bytes pos «end»
+    match o with
+    | none => ok none
+    | some x =>
+      let (instr, next_pos) := x
+      match instr with
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.Unreachable
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Block _ =>
+        if depth = core.num.U32.MAX
+        then ok none
+        else
+          let next_depth ← depth + 1#u32
+          let out1 ← alloc.vec.Vec.push out instr
+          magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+            «end» next_depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Loop _ =>
+        if depth = core.num.U32.MAX
+        then ok none
+        else
+          let next_depth ← depth + 1#u32
+          let out1 ← alloc.vec.Vec.push out instr
+          magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+            «end» next_depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.If _ =>
+        if depth = core.num.U32.MAX
+        then ok none
+        else
+          let next_depth ← depth + 1#u32
+          let out1 ← alloc.vec.Vec.push out instr
+          magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+            «end» next_depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Else =>
+        if depth < 2#u32
+        then ok none
+        else
+          let out1 ←
+            alloc.vec.Vec.push out
+              magnetite_v2_validator.wasm_bin.WasmV2Instr.Else
+          magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+            «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.End =>
+        let next_depth ← depth - 1#u32
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.End
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» next_depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Br _ =>
+        let out1 ← alloc.vec.Vec.push out instr
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.BrTable _ _ =>
+        let out1 ← alloc.vec.Vec.push out instr
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Return =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.Return
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.Call _ =>
+        let out1 ← alloc.vec.Vec.push out instr
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalGet _ =>
+        let out1 ← alloc.vec.Vec.push out instr
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.LocalSet _ =>
+        let out1 ← alloc.vec.Vec.push out instr
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load _ =>
+        let out1 ← alloc.vec.Vec.push out instr
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load _ =>
+        let out1 ← alloc.vec.Vec.push out instr
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8S _ =>
+        let out1 ← alloc.vec.Vec.push out instr
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load8U _ =>
+        let out1 ← alloc.vec.Vec.push out instr
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16S _ =>
+        let out1 ← alloc.vec.Vec.push out instr
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Load16U _ =>
+        let out1 ← alloc.vec.Vec.push out instr
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8S _ =>
+        let out1 ← alloc.vec.Vec.push out instr
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load8U _ =>
+        let out1 ← alloc.vec.Vec.push out instr
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16S _ =>
+        let out1 ← alloc.vec.Vec.push out instr
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load16U _ =>
+        let out1 ← alloc.vec.Vec.push out instr
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32S _ =>
+        let out1 ← alloc.vec.Vec.push out instr
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Load32U _ =>
+        let out1 ← alloc.vec.Vec.push out instr
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store _ =>
+        let out1 ← alloc.vec.Vec.push out instr
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store _ =>
+        let out1 ← alloc.vec.Vec.push out instr
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store8 _ =>
+        let out1 ← alloc.vec.Vec.push out instr
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Store16 _ =>
+        let out1 ← alloc.vec.Vec.push out instr
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store8 _ =>
+        let out1 ← alloc.vec.Vec.push out instr
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store16 _ =>
+        let out1 ← alloc.vec.Vec.push out instr
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Store32 _ =>
+        let out1 ← alloc.vec.Vec.push out instr
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Const _ =>
+        let out1 ← alloc.vec.Vec.push out instr
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Const _ =>
+        let out1 ← alloc.vec.Vec.push out instr
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Eq
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Ne
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtS
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LtU
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtS
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GtU
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeS
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I32LeU
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeS
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I32GeU
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Eq
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Ne
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtS
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LtU
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtS
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GtU
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeS
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I64LeU
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeS
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I64GeU
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Add
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Sub
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I32And
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Or
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Xor
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I32Shl
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrS
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I32ShrU
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Add
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Sub
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I64And
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Or
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Xor
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I64Shl
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrS
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ShrU
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64 =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I32WrapI64
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32S
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+      | magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U =>
+        let out1 ←
+          alloc.vec.Vec.push out
+            magnetite_v2_validator.wasm_bin.WasmV2Instr.I64ExtendI32U
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes next_pos
+          «end» depth out1
+partial_fixpoint
+
+/-- [magnetite_v2_validator::wasm_bin::decode_local_groups_at]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 916:0-940:1 -/
+def magnetite_v2_validator.wasm_bin.decode_local_groups_at
+  (bytes : Slice Std.U8) (pos : Std.Usize) («end» : Std.Usize)
+  (rem : Std.U32)
+  (out : alloc.vec.Vec magnetite_v2_validator.wasm_bin.WasmV2LocalGroup) :
+  Result (Option ((alloc.vec.Vec
+    magnetite_v2_validator.wasm_bin.WasmV2LocalGroup) × Std.Usize))
+  := do
+  if rem = 0#u32
+  then ok (some (out, pos))
+  else
+    let o ← magnetite_v2_validator.wasm_bin.decode_leb_u32 bytes pos «end»
+    match o with
+    | none => ok none
+    | some x =>
+      let (cnt, p1) := x
+      let o1 ← magnetite_v2_validator.wasm_bin.read_u8 bytes p1 «end»
+      match o1 with
+      | none => ok none
+      | some x1 =>
+        let (ty_byte, p2) := x1
+        let o2 ← magnetite_v2_validator.wasm_bin.decode_valtype ty_byte
+        match o2 with
+        | none => ok none
+        | some v =>
+          let out1 ←
+            alloc.vec.Vec.push out ({ count := cnt, ty := v } :
+              magnetite_v2_validator.wasm_bin.WasmV2LocalGroup)
+          let i ← rem - 1#u32
+          magnetite_v2_validator.wasm_bin.decode_local_groups_at bytes p2
+            «end» i out1
+partial_fixpoint
+
+/-- [magnetite_v2_validator::wasm_bin::decode_code_body]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 976:0-995:1 -/
+def magnetite_v2_validator.wasm_bin.decode_code_body
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result (Option magnetite_v2_validator.wasm_bin.WasmV2CodeBody)
+  := do
+  let o ← magnetite_v2_validator.wasm_bin.decode_leb_u32 bytes start «end»
+  match o with
+  | none => ok none
+  | some x =>
+    let (group_count, pos1) := x
+    let o1 ←
+      magnetite_v2_validator.wasm_bin.decode_local_groups_at bytes pos1 «end»
+        group_count (alloc.vec.Vec.new
+        magnetite_v2_validator.wasm_bin.WasmV2LocalGroup)
+    match o1 with
+    | none => ok none
+    | some x1 =>
+      let (local_groups, pos2) := x1
+      let o2 ←
+        magnetite_v2_validator.wasm_bin.decode_body_instrs_at bytes pos2
+          «end» 1#u32 (alloc.vec.Vec.new
+          magnetite_v2_validator.wasm_bin.WasmV2Instr)
+      match o2 with
+      | none => ok none
+      | some x2 =>
+        let (body, pos3) := x2
+        if pos3 = «end»
+        then ok (some { local_groups, body })
+        else ok none
+
+/-- [magnetite_v2_validator::wasm_bin::decode_code_section_at]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 997:0-1022:1 -/
+def magnetite_v2_validator.wasm_bin.decode_code_section_at
+  (bytes : Slice Std.U8) (pos : Std.Usize) («end» : Std.Usize)
+  (rem : Std.U32)
+  (out : alloc.vec.Vec magnetite_v2_validator.wasm_bin.WasmV2CodeBody) :
+  Result (Option (alloc.vec.Vec
+    magnetite_v2_validator.wasm_bin.WasmV2CodeBody))
+  := do
+  if rem = 0#u32
+  then if pos = «end»
+       then ok (some out)
+       else ok none
+  else
+    let o ← magnetite_v2_validator.wasm_bin.decode_leb_u32 bytes pos «end»
+    match o with
+    | none => ok none
+    | some x =>
+      let (body_size, body_start) := x
+      let bs_us ← lift (UScalar.cast .Usize body_size)
+      if body_start > «end»
+      then ok none
+      else
+        let i ← «end» - body_start
+        if bs_us > i
+        then ok none
+        else
+          let body_end ← body_start + bs_us
+          let o1 ←
+            magnetite_v2_validator.wasm_bin.decode_code_body bytes body_start
+              body_end
+          match o1 with
+          | none => ok none
+          | some v =>
+            let out1 ← alloc.vec.Vec.push out v
+            let i1 ← rem - 1#u32
+            magnetite_v2_validator.wasm_bin.decode_code_section_at bytes
+              body_end «end» i1 out1
+partial_fixpoint
+
+/-- [magnetite_v2_validator::wasm_bin::decode_code_section]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 1024:0-1030:1 -/
+def magnetite_v2_validator.wasm_bin.decode_code_section
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result (Option (alloc.vec.Vec
+    magnetite_v2_validator.wasm_bin.WasmV2CodeBody))
+  := do
+  let o ← magnetite_v2_validator.wasm_bin.decode_leb_u32 bytes start «end»
+  match o with
+  | none => ok none
+  | some x =>
+    let (count, pos) := x
+    magnetite_v2_validator.wasm_bin.decode_code_section_at bytes pos «end»
+      count (alloc.vec.Vec.new magnetite_v2_validator.wasm_bin.WasmV2CodeBody)
+
+/-- [magnetite_v2_validator::wasm_bin::decode_bytes_at]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 629:0-645:1 -/
+def magnetite_v2_validator.wasm_bin.decode_bytes_at
+  (bytes : Slice Std.U8) (pos : Std.Usize) («end» : Std.Usize)
+  (rem : Std.Usize) (out : alloc.vec.Vec Std.U8) :
+  Result (Option ((alloc.vec.Vec Std.U8) × Std.Usize))
+  := do
+  if rem = 0#usize
+  then ok (some (out, pos))
+  else
+    let o ← magnetite_v2_validator.wasm_bin.read_u8 bytes pos «end»
+    match o with
+    | none => ok none
+    | some x =>
+      let (b, next_pos) := x
+      let out1 ← alloc.vec.Vec.push out b
+      let i ← rem - 1#usize
+      magnetite_v2_validator.wasm_bin.decode_bytes_at bytes next_pos «end» i
+        out1
+partial_fixpoint
+
+/-- [magnetite_v2_validator::wasm_bin::decode_name]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 647:0-658:1 -/
+def magnetite_v2_validator.wasm_bin.decode_name
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result (Option ((alloc.vec.Vec Std.U8) × Std.Usize))
+  := do
+  let o ← magnetite_v2_validator.wasm_bin.decode_leb_u32 bytes start «end»
+  match o with
+  | none => ok none
+  | some x =>
+    let (len, pos) := x
+    let len_us ← lift (UScalar.cast .Usize len)
+    if pos > «end»
+    then ok none
+    else
+      let i ← «end» - pos
+      if len_us > i
+      then ok none
+      else
+        magnetite_v2_validator.wasm_bin.decode_bytes_at bytes pos «end»
+          len_us (alloc.vec.Vec.new Std.U8)
+
+/-- [magnetite_v2_validator::wasm_bin::WASM_EXPORT_MEM]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 25:0-25:37
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.wasm_bin.WASM_EXPORT_MEM : Std.U8 := 2#u8
+
+/-- [magnetite_v2_validator::wasm_bin::WASM_EXPORT_FUNC]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 24:0-24:38
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.wasm_bin.WASM_EXPORT_FUNC : Std.U8 := 0#u8
+
+/-- [magnetite_v2_validator::wasm_bin::decode_export_section_at]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 660:0-691:1 -/
+def magnetite_v2_validator.wasm_bin.decode_export_section_at
+  (bytes : Slice Std.U8) (pos : Std.Usize) («end» : Std.Usize)
+  (rem : Std.U32)
+  (out : alloc.vec.Vec magnetite_v2_validator.wasm_bin.WasmV2Export) :
+  Result (Option (alloc.vec.Vec magnetite_v2_validator.wasm_bin.WasmV2Export))
+  := do
+  if rem = 0#u32
+  then if pos = «end»
+       then ok (some out)
+       else ok none
+  else
+    let o ← magnetite_v2_validator.wasm_bin.decode_name bytes pos «end»
+    match o with
+    | none => ok none
+    | some x =>
+      let («name», pos1) := x
+      let o1 ← magnetite_v2_validator.wasm_bin.read_u8 bytes pos1 «end»
+      match o1 with
+      | none => ok none
+      | some x1 =>
+        let (kind, pos2) := x1
+        let o2 ←
+          magnetite_v2_validator.wasm_bin.decode_leb_u32 bytes pos2 «end»
+        match o2 with
+        | none => ok none
+        | some x2 =>
+          let (idx, pos3) := x2
+          if kind = magnetite_v2_validator.wasm_bin.WASM_EXPORT_FUNC
+          then
+            let out1 ←
+              alloc.vec.Vec.push out
+                ({
+                   «name»,
+                   desc :=
+                     (magnetite_v2_validator.wasm_bin.WasmV2ExportDesc.Func
+                       idx)
+                 } : magnetite_v2_validator.wasm_bin.WasmV2Export)
+            let i ← rem - 1#u32
+            magnetite_v2_validator.wasm_bin.decode_export_section_at bytes pos3
+              «end» i out1
+          else
+            if kind = magnetite_v2_validator.wasm_bin.WASM_EXPORT_MEM
+            then
+              let out1 ←
+                alloc.vec.Vec.push out
+                  ({
+                     «name»,
+                     desc :=
+                       (magnetite_v2_validator.wasm_bin.WasmV2ExportDesc.Mem
+                         idx)
+                   } : magnetite_v2_validator.wasm_bin.WasmV2Export)
+              let i ← rem - 1#u32
+              magnetite_v2_validator.wasm_bin.decode_export_section_at bytes
+                pos3 «end» i out1
+            else ok none
+partial_fixpoint
+
+/-- [magnetite_v2_validator::wasm_bin::decode_export_section]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 693:0-699:1 -/
+def magnetite_v2_validator.wasm_bin.decode_export_section
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result (Option (alloc.vec.Vec magnetite_v2_validator.wasm_bin.WasmV2Export))
+  := do
+  let o ← magnetite_v2_validator.wasm_bin.decode_leb_u32 bytes start «end»
+  match o with
+  | none => ok none
+  | some x =>
+    let (count, pos) := x
+    magnetite_v2_validator.wasm_bin.decode_export_section_at bytes pos «end»
+      count (alloc.vec.Vec.new magnetite_v2_validator.wasm_bin.WasmV2Export)
+
+/-- [magnetite_v2_validator::wasm_bin::WASM_LIMITS_MIN_MAX]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 23:0-23:41
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.wasm_bin.WASM_LIMITS_MIN_MAX : Std.U8 := 1#u8
+
+/-- [magnetite_v2_validator::wasm_bin::WASM_LIMITS_MIN]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 22:0-22:37
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.wasm_bin.WASM_LIMITS_MIN : Std.U8 := 0#u8
+
+/-- [magnetite_v2_validator::wasm_bin::decode_memory_section_at]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 577:0-619:1 -/
+def magnetite_v2_validator.wasm_bin.decode_memory_section_at
+  (bytes : Slice Std.U8) (pos : Std.Usize) («end» : Std.Usize)
+  (rem : Std.U32)
+  (out : alloc.vec.Vec magnetite_v2_validator.wasm_bin.WasmV2MemLimits) :
+  Result (Option (alloc.vec.Vec
+    magnetite_v2_validator.wasm_bin.WasmV2MemLimits))
+  := do
+  if rem = 0#u32
+  then if pos = «end»
+       then ok (some out)
+       else ok none
+  else
+    let o ← magnetite_v2_validator.wasm_bin.read_u8 bytes pos «end»
+    match o with
+    | none => ok none
+    | some x =>
+      let (tag, pos1) := x
+      if tag = magnetite_v2_validator.wasm_bin.WASM_LIMITS_MIN
+      then
+        let o1 ←
+          magnetite_v2_validator.wasm_bin.decode_leb_u32 bytes pos1 «end»
+        match o1 with
+        | none => ok none
+        | some x1 =>
+          let (min, pos2) := x1
+          let out1 ←
+            alloc.vec.Vec.push out ({ min, max := none } :
+              magnetite_v2_validator.wasm_bin.WasmV2MemLimits)
+          let i ← rem - 1#u32
+          magnetite_v2_validator.wasm_bin.decode_memory_section_at bytes pos2
+            «end» i out1
+      else
+        if tag = magnetite_v2_validator.wasm_bin.WASM_LIMITS_MIN_MAX
+        then
+          let o1 ←
+            magnetite_v2_validator.wasm_bin.decode_leb_u32 bytes pos1 «end»
+          match o1 with
+          | none => ok none
+          | some x1 =>
+            let (min, pos2) := x1
+            let o2 ←
+              magnetite_v2_validator.wasm_bin.decode_leb_u32 bytes pos2 «end»
+            match o2 with
+            | none => ok none
+            | some x2 =>
+              let (max, pos3) := x2
+              if max < min
+              then ok none
+              else
+                let out1 ←
+                  alloc.vec.Vec.push out ({ min, max := (some max) } :
+                    magnetite_v2_validator.wasm_bin.WasmV2MemLimits)
+                let i ← rem - 1#u32
+                magnetite_v2_validator.wasm_bin.decode_memory_section_at bytes
+                  pos3 «end» i out1
+        else ok none
+partial_fixpoint
+
+/-- [magnetite_v2_validator::wasm_bin::decode_memory_section]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 621:0-627:1 -/
+def magnetite_v2_validator.wasm_bin.decode_memory_section
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result (Option (alloc.vec.Vec
+    magnetite_v2_validator.wasm_bin.WasmV2MemLimits))
+  := do
+  let o ← magnetite_v2_validator.wasm_bin.decode_leb_u32 bytes start «end»
+  match o with
+  | none => ok none
+  | some x =>
+    let (count, pos) := x
+    magnetite_v2_validator.wasm_bin.decode_memory_section_at bytes pos «end»
+      count (alloc.vec.Vec.new magnetite_v2_validator.wasm_bin.WasmV2MemLimits)
+
+/-- [magnetite_v2_validator::wasm_bin::decode_func_section]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 561:0-575:1 -/
+def magnetite_v2_validator.wasm_bin.decode_func_section
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result (Option (alloc.vec.Vec Std.U32))
+  := do
+  let o ← magnetite_v2_validator.wasm_bin.decode_leb_u32 bytes start «end»
+  match o with
+  | none => ok none
+  | some x =>
+    let (count, pos) := x
+    let o1 ←
+      magnetite_v2_validator.wasm_bin.decode_u32_vec_at bytes pos «end» count
+        (alloc.vec.Vec.new Std.U32)
+    match o1 with
+    | none => ok none
+    | some x1 =>
+      let (funcs, end_pos) := x1
+      if end_pos = «end»
+      then ok (some funcs)
+      else ok none
+
+/-- [magnetite_v2_validator::wasm_bin::decode_valtype_vec_at]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 476:0-496:1 -/
+def magnetite_v2_validator.wasm_bin.decode_valtype_vec_at
+  (bytes : Slice Std.U8) (pos : Std.Usize) («end» : Std.Usize)
+  (rem : Std.U32)
+  (out : alloc.vec.Vec magnetite_v2_validator.wasm_bin.WasmV2ValType) :
+  Result (Option ((alloc.vec.Vec magnetite_v2_validator.wasm_bin.WasmV2ValType)
+    × Std.Usize))
+  := do
+  if rem = 0#u32
+  then ok (some (out, pos))
+  else
+    let o ← magnetite_v2_validator.wasm_bin.read_u8 bytes pos «end»
+    match o with
+    | none => ok none
+    | some x =>
+      let (b, next_pos) := x
+      let o1 ← magnetite_v2_validator.wasm_bin.decode_valtype b
+      match o1 with
+      | none => ok none
+      | some v =>
+        let out1 ← alloc.vec.Vec.push out v
+        let i ← rem - 1#u32
+        magnetite_v2_validator.wasm_bin.decode_valtype_vec_at bytes next_pos
+          «end» i out1
+partial_fixpoint
+
+/-- [magnetite_v2_validator::wasm_bin::decode_valtype_vec]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 498:0-504:1 -/
+def magnetite_v2_validator.wasm_bin.decode_valtype_vec
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result (Option ((alloc.vec.Vec magnetite_v2_validator.wasm_bin.WasmV2ValType)
+    × Std.Usize))
+  := do
+  let o ← magnetite_v2_validator.wasm_bin.decode_leb_u32 bytes start «end»
+  match o with
+  | none => ok none
+  | some x =>
+    let (count, pos) := x
+    magnetite_v2_validator.wasm_bin.decode_valtype_vec_at bytes pos «end»
+      count (alloc.vec.Vec.new magnetite_v2_validator.wasm_bin.WasmV2ValType)
+
+/-- [magnetite_v2_validator::wasm_bin::WASM_FUNCTYPE]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 18:0-18:35
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.wasm_bin.WASM_FUNCTYPE : Std.U8 := 96#u8
+
+/-- [magnetite_v2_validator::wasm_bin::decode_type_section_at]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 506:0-533:1 -/
+def magnetite_v2_validator.wasm_bin.decode_type_section_at
+  (bytes : Slice Std.U8) (pos : Std.Usize) («end» : Std.Usize)
+  (rem : Std.U32)
+  (out : alloc.vec.Vec magnetite_v2_validator.wasm_bin.WasmV2FuncType) :
+  Result (Option (alloc.vec.Vec
+    magnetite_v2_validator.wasm_bin.WasmV2FuncType))
+  := do
+  if rem = 0#u32
+  then if pos = «end»
+       then ok (some out)
+       else ok none
+  else
+    let o ← magnetite_v2_validator.wasm_bin.read_u8 bytes pos «end»
+    match o with
+    | none => ok none
+    | some x =>
+      let (tag, pos1) := x
+      if tag != magnetite_v2_validator.wasm_bin.WASM_FUNCTYPE
+      then ok none
+      else
+        let o1 ←
+          magnetite_v2_validator.wasm_bin.decode_valtype_vec bytes pos1 «end»
+        match o1 with
+        | none => ok none
+        | some x1 =>
+          let (params, pos2) := x1
+          let o2 ←
+            magnetite_v2_validator.wasm_bin.decode_valtype_vec bytes pos2
+              «end»
+          match o2 with
+          | none => ok none
+          | some x2 =>
+            let (results, pos3) := x2
+            let out1 ←
+              alloc.vec.Vec.push out ({ params, results } :
+                magnetite_v2_validator.wasm_bin.WasmV2FuncType)
+            let i ← rem - 1#u32
+            magnetite_v2_validator.wasm_bin.decode_type_section_at bytes pos3
+              «end» i out1
+partial_fixpoint
+
+/-- [magnetite_v2_validator::wasm_bin::decode_type_section]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 535:0-541:1 -/
+def magnetite_v2_validator.wasm_bin.decode_type_section
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result (Option (alloc.vec.Vec
+    magnetite_v2_validator.wasm_bin.WasmV2FuncType))
+  := do
+  let o ← magnetite_v2_validator.wasm_bin.decode_leb_u32 bytes start «end»
+  match o with
+  | none => ok none
+  | some x =>
+    let (count, pos) := x
+    magnetite_v2_validator.wasm_bin.decode_type_section_at bytes pos «end»
+      count (alloc.vec.Vec.new magnetite_v2_validator.wasm_bin.WasmV2FuncType)
+
+/-- [magnetite_v2_validator::wasm_bin::WASM_SECTION_CODE]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 16:0-16:39
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.wasm_bin.WASM_SECTION_CODE : Std.U8 := 10#u8
+
+/-- [magnetite_v2_validator::wasm_bin::WASM_SECTION_EXPORT]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 15:0-15:41
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.wasm_bin.WASM_SECTION_EXPORT : Std.U8 := 7#u8
+
+/-- [magnetite_v2_validator::wasm_bin::WASM_SECTION_MEMORY]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 14:0-14:41
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.wasm_bin.WASM_SECTION_MEMORY : Std.U8 := 5#u8
+
+/-- [magnetite_v2_validator::wasm_bin::WASM_SECTION_FUNCTION]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 13:0-13:43
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.wasm_bin.WASM_SECTION_FUNCTION : Std.U8 := 3#u8
+
+/-- [magnetite_v2_validator::wasm_bin::WASM_SECTION_TYPE]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 12:0-12:39
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.wasm_bin.WASM_SECTION_TYPE : Std.U8 := 1#u8
+
+/-- [magnetite_v2_validator::wasm_bin::apply_one_section]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 1046:0-1120:1 -/
+def magnetite_v2_validator.wasm_bin.apply_one_section
+  (bytes : Slice Std.U8) (sec_id : Std.U8) (sec_start : Std.Usize)
+  (sec_end : Std.Usize) (acc : magnetite_v2_validator.wasm_bin.SectionAcc) :
+  Result (Option magnetite_v2_validator.wasm_bin.SectionAcc)
+  := do
+  if sec_id <= acc.prev_sec
+  then ok none
+  else
+    if sec_id = magnetite_v2_validator.wasm_bin.WASM_SECTION_TYPE
+    then
+      if acc.seen_type
+      then ok none
+      else
+        let o ←
+          magnetite_v2_validator.wasm_bin.decode_type_section bytes sec_start
+            sec_end
+        match o with
+        | none => ok none
+        | some v =>
+          ok (some
+            { acc with prev_sec := sec_id, seen_type := true, types := v })
+    else
+      if sec_id = magnetite_v2_validator.wasm_bin.WASM_SECTION_FUNCTION
+      then
+        if acc.seen_func
+        then ok none
+        else
+          let o ←
+            magnetite_v2_validator.wasm_bin.decode_func_section bytes sec_start
+              sec_end
+          match o with
+          | none => ok none
+          | some v =>
+            ok (some
+              { acc with prev_sec := sec_id, seen_func := true, funcs := v })
+      else
+        if sec_id = magnetite_v2_validator.wasm_bin.WASM_SECTION_MEMORY
+        then
+          if acc.seen_mem
+          then ok none
+          else
+            let o ←
+              magnetite_v2_validator.wasm_bin.decode_memory_section bytes
+                sec_start sec_end
+            match o with
+            | none => ok none
+            | some v =>
+              ok (some
+                { acc with prev_sec := sec_id, seen_mem := true, memories := v
+                })
+        else
+          if sec_id = magnetite_v2_validator.wasm_bin.WASM_SECTION_EXPORT
+          then
+            if acc.seen_export
+            then ok none
+            else
+              let o ←
+                magnetite_v2_validator.wasm_bin.decode_export_section bytes
+                  sec_start sec_end
+              match o with
+              | none => ok none
+              | some v =>
+                ok (some
+                  {
+                    acc
+                      with
+                      prev_sec := sec_id, seen_export := true, exports := v
+                  })
+          else
+            if sec_id = magnetite_v2_validator.wasm_bin.WASM_SECTION_CODE
+            then
+              if acc.seen_code
+              then ok none
+              else
+                let o ←
+                  magnetite_v2_validator.wasm_bin.decode_code_section bytes
+                    sec_start sec_end
+                match o with
+                | none => ok none
+                | some v =>
+                  ok (some
+                    {
+                      acc
+                        with
+                        prev_sec := sec_id, seen_code := true, codes := v
+                    })
+            else ok none
+
+/-- [magnetite_v2_validator::wasm_bin::decode_sections_at]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 1122:0-1160:1 -/
+def magnetite_v2_validator.wasm_bin.decode_sections_at
+  (bytes : Slice Std.U8) (pos : Std.Usize) (total : Std.Usize)
+  (acc : magnetite_v2_validator.wasm_bin.SectionAcc) :
+  Result (Option magnetite_v2_validator.wasm_bin.WasmV2Module)
+  := do
+  if pos >= total
+  then
+    if acc.seen_type
+    then
+      if acc.seen_func
+      then
+        if acc.seen_export
+        then
+          if acc.seen_code
+          then
+            ok (some
+              {
+                types := acc.types,
+                funcs := acc.funcs,
+                memories := acc.memories,
+                exports := acc.exports,
+                codes := acc.codes
+              })
+          else ok none
+        else ok none
+      else ok none
+    else ok none
+  else
+    let o ← magnetite_v2_validator.wasm_bin.read_u8 bytes pos total
+    match o with
+    | none => ok none
+    | some x =>
+      let (sec_id, pos1) := x
+      let o1 ←
+        magnetite_v2_validator.wasm_bin.decode_leb_u32 bytes pos1 total
+      match o1 with
+      | none => ok none
+      | some x1 =>
+        let (sec_size, sec_start) := x1
+        let sz ← lift (UScalar.cast .Usize sec_size)
+        if sec_start > total
+        then ok none
+        else
+          let i ← total - sec_start
+          if sz > i
+          then ok none
+          else
+            let sec_end ← sec_start + sz
+            let o2 ←
+              magnetite_v2_validator.wasm_bin.apply_one_section bytes sec_id
+                sec_start sec_end acc
+            match o2 with
+            | none => ok none
+            | some a =>
+              magnetite_v2_validator.wasm_bin.decode_sections_at bytes sec_end
+                total a
+partial_fixpoint
+
+/-- [magnetite_v2_validator::wasm_bin::WASM_VERSION_3]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 10:0-10:36
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.wasm_bin.WASM_VERSION_3 : Std.U8 := 0#u8
+
+/-- [magnetite_v2_validator::wasm_bin::WASM_VERSION_2]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 9:0-9:36
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.wasm_bin.WASM_VERSION_2 : Std.U8 := 0#u8
+
+/-- [magnetite_v2_validator::wasm_bin::WASM_VERSION_1]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 8:0-8:36
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.wasm_bin.WASM_VERSION_1 : Std.U8 := 0#u8
+
+/-- [magnetite_v2_validator::wasm_bin::WASM_VERSION_0]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 7:0-7:36
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.wasm_bin.WASM_VERSION_0 : Std.U8 := 1#u8
+
+/-- [magnetite_v2_validator::wasm_bin::WASM_MAGIC_3]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 6:0-6:34
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.wasm_bin.WASM_MAGIC_3 : Std.U8 := 109#u8
+
+/-- [magnetite_v2_validator::wasm_bin::WASM_MAGIC_2]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 5:0-5:34
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.wasm_bin.WASM_MAGIC_2 : Std.U8 := 115#u8
+
+/-- [magnetite_v2_validator::wasm_bin::WASM_MAGIC_1]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 4:0-4:34
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.wasm_bin.WASM_MAGIC_1 : Std.U8 := 97#u8
+
+/-- [magnetite_v2_validator::wasm_bin::WASM_MAGIC_0]
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 3:0-3:34
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.wasm_bin.WASM_MAGIC_0 : Std.U8 := 0#u8
+
+/-- [magnetite_v2_validator::wasm_bin::decode_wasm_v2_module]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_bin.rs', lines 1168:0-1197:1
+    Visibility: public -/
+def magnetite_v2_validator.wasm_bin.decode_wasm_v2_module
+  (bytes : Slice Std.U8) :
+  Result (Option magnetite_v2_validator.wasm_bin.WasmV2Module)
+  := do
+  let i := Slice.len bytes
+  if i < 8#usize
+  then ok none
+  else
+    let i1 ← Slice.index_usize bytes 0#usize
+    if i1 != magnetite_v2_validator.wasm_bin.WASM_MAGIC_0
+    then ok none
+    else
+      let i2 ← Slice.index_usize bytes 1#usize
+      if i2 != magnetite_v2_validator.wasm_bin.WASM_MAGIC_1
+      then ok none
+      else
+        let i3 ← Slice.index_usize bytes 2#usize
+        if i3 != magnetite_v2_validator.wasm_bin.WASM_MAGIC_2
+        then ok none
+        else
+          let i4 ← Slice.index_usize bytes 3#usize
+          if i4 != magnetite_v2_validator.wasm_bin.WASM_MAGIC_3
+          then ok none
+          else
+            let i5 ← Slice.index_usize bytes 4#usize
+            if i5 != magnetite_v2_validator.wasm_bin.WASM_VERSION_0
+            then ok none
+            else
+              let i6 ← Slice.index_usize bytes 5#usize
+              if i6 != magnetite_v2_validator.wasm_bin.WASM_VERSION_1
+              then ok none
+              else
+                let i7 ← Slice.index_usize bytes 6#usize
+                if i7 != magnetite_v2_validator.wasm_bin.WASM_VERSION_2
+                then ok none
+                else
+                  let i8 ← Slice.index_usize bytes 7#usize
+                  if i8 != magnetite_v2_validator.wasm_bin.WASM_VERSION_3
+                  then ok none
+                  else
+                    let i9 := Slice.len bytes
+                    magnetite_v2_validator.wasm_bin.decode_sections_at bytes
+                      8#usize i9
+                      {
+                        prev_sec := 0#u8,
+                        seen_type := false,
+                        seen_func := false,
+                        seen_mem := false,
+                        seen_export := false,
+                        seen_code := false,
+                        types :=
+                          (alloc.vec.Vec.new
+                            magnetite_v2_validator.wasm_bin.WasmV2FuncType),
+                        funcs := (alloc.vec.Vec.new Std.U32),
+                        memories :=
+                          (alloc.vec.Vec.new
+                            magnetite_v2_validator.wasm_bin.WasmV2MemLimits),
+                        exports :=
+                          (alloc.vec.Vec.new
+                            magnetite_v2_validator.wasm_bin.WasmV2Export),
+                        codes :=
+                          (alloc.vec.Vec.new
+                            magnetite_v2_validator.wasm_bin.WasmV2CodeBody)
+                      }
+
+/-- [magnetite_v2_validator::wasm_val::validate_wasm_v2]:
+    Source: 'crates/magnetite-v2-validator/src/wasm_val.rs', lines 1376:0-1392:1
+    Visibility: public -/
+def magnetite_v2_validator.wasm_val.validate_wasm_v2
+  (opt : ModuleV2) (plan : magnetite_v2_validator.wasm_val.WasmV2Plan)
+  (wasm_bytes : Slice Std.U8) :
+  Result Bool
+  := do
+  let b ← validate_v2_module opt
+  if b
+  then
+    let o ← magnetite_v2_validator.wasm_bin.decode_wasm_v2_module wasm_bytes
+    match o with
+    | none => ok false
+    | some m =>
+      let b1 ← magnetite_v2_validator.wasm_val.check_module_structure opt m
+      if b1
+      then
+        let n := alloc.vec.Vec.len opt.functions
+        let i := alloc.vec.Vec.len plan.funcs
+        if i != n
+        then ok false
+        else
+          magnetite_v2_validator.wasm_val.check_functions_at opt plan m 0#usize
+            n
+      else ok false
+  else ok false
+
+/-- [magnetite_v2_validator::validate_v2_wasm_pipeline]:
+    Source: 'crates/magnetite-v2-validator/src/lib.rs', lines 72:0-80:1
+    Visibility: public -/
+def magnetite_v2_validator.validate_v2_wasm_pipeline
+  (orig : ModuleV2) (opt : ModuleV2)
+  (cert : magnetite_v2_validator.ir_opt.OptCert)
+  (plan : magnetite_v2_validator.wasm_val.WasmV2Plan)
+  (wasm_bytes : Slice Std.U8) :
+  Result Bool
+  := do
+  let b ← magnetite_v2_validator.ir_opt.validate_ir_opt orig opt cert
+  if b
+  then magnetite_v2_validator.wasm_val.validate_wasm_v2 opt plan wasm_bytes
   else ok false
 
 /-- [magnetite_v2_validator::rv32i_image::BootImageConfig]

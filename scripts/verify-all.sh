@@ -65,6 +65,23 @@ trap 'rm -rf "$TMP_DIR"' EXIT
     --out-manifest "$TMP_DIR/fib_rec.rv32i.v2.manifest.json" \
     --emit-cert "$TMP_DIR/SampleRv32iV2RecCert.lean" \
     --cert-ns Magnetite.Certificates.SampleRv32iV2RecCert
+  cargo run --quiet -p magnetite-cli -- compile-wasm-v2 gcd_plus_one \
+    --dump-ir "$TMP_DIR/wasm_ir/gcd_plus_one.mni2" \
+    --out-wasm "$TMP_DIR/gcd_plus_one.v2.wasm" \
+    --out-manifest "$TMP_DIR/gcd_plus_one.v2.wasm.manifest.json" \
+    --emit-cert "$TMP_DIR/SampleWasmV2Cert.lean" \
+    --cert-ns Magnetite.Certificates.SampleWasmV2Cert
+  cargo run --quiet -p magnetite-cli -- compile-wasm-v2 \
+    --in-ir "$TMP_DIR/wasm_ir/gcd_plus_one.mni2" \
+    --out-wasm "$TMP_DIR/from_ir/gcd_plus_one.v2.wasm" \
+    --out-manifest "$TMP_DIR/from_ir/gcd_plus_one.v2.wasm.manifest.json" \
+    --emit-cert "$TMP_DIR/from_ir/SampleWasmV2Cert.lean" \
+    --cert-ns Magnetite.Certificates.SampleWasmV2Cert
+  cargo run --quiet -p magnetite-cli -- compile-wasm-v2 u64_mem_mix \
+    --out-wasm "$TMP_DIR/u64_mem_mix.v2.wasm" \
+    --out-manifest "$TMP_DIR/u64_mem_mix.v2.wasm.manifest.json" \
+    --emit-cert "$TMP_DIR/SampleWasmV2MemCert.lean" \
+    --cert-ns Magnetite.Certificates.SampleWasmV2MemCert
 )
 
 check_committed() {
@@ -111,6 +128,15 @@ check_committed "$TMP_DIR/fib_rec.rv32i.v2.bin" "artifacts/fib_rec.rv32i.v2.bin"
 check_committed "$TMP_DIR/fib_rec.rv32i.v2.elf" "artifacts/fib_rec.rv32i.v2.elf"
 check_committed "$TMP_DIR/fib_rec.rv32i.v2.manifest.json" "artifacts/fib_rec.rv32i.v2.manifest.json"
 check_committed "$TMP_DIR/SampleRv32iV2RecCert.lean" "lean/Magnetite/Certificates/SampleRv32iV2RecCert.lean"
+check_committed "$TMP_DIR/gcd_plus_one.v2.wasm" "artifacts/gcd_plus_one.v2.wasm"
+check_committed "$TMP_DIR/gcd_plus_one.v2.wasm.manifest.json" "artifacts/gcd_plus_one.v2.wasm.manifest.json"
+check_committed "$TMP_DIR/SampleWasmV2Cert.lean" "lean/Magnetite/Certificates/SampleWasmV2Cert.lean"
+check_committed "$TMP_DIR/from_ir/gcd_plus_one.v2.wasm" "artifacts/gcd_plus_one.v2.wasm"
+check_committed "$TMP_DIR/from_ir/gcd_plus_one.v2.wasm.manifest.json" "artifacts/gcd_plus_one.v2.wasm.manifest.json"
+check_committed "$TMP_DIR/from_ir/SampleWasmV2Cert.lean" "lean/Magnetite/Certificates/SampleWasmV2Cert.lean"
+check_committed "$TMP_DIR/u64_mem_mix.v2.wasm" "artifacts/u64_mem_mix.v2.wasm"
+check_committed "$TMP_DIR/u64_mem_mix.v2.wasm.manifest.json" "artifacts/u64_mem_mix.v2.wasm.manifest.json"
+check_committed "$TMP_DIR/SampleWasmV2MemCert.lean" "lean/Magnetite/Certificates/SampleWasmV2MemCert.lean"
 
 echo ""
 echo "==> Step 3/3: Running extraction drift check, Lean proofs, axiom audit, and lean4lean recheck..."

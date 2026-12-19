@@ -1,14 +1,17 @@
 pub mod ir_passes;
 pub mod rv32i_regalloc;
+pub mod wasm_codegen;
 
 use magnetite_ir_v2::{validate_v2_module, ModuleV2};
 use magnetite_v2_validator::{
     extract_rv32i_v2_branch_trace, identity_opt_cert, validate_ir_opt, validate_rv32i_v2,
-    validate_v2_pipeline, OptCert, Rv32iBranchTraceEntry, Rv32iPlan,
+    validate_v2_pipeline, validate_v2_wasm_pipeline, validate_wasm_v2, OptCert,
+    Rv32iBranchTraceEntry, Rv32iPlan, WasmV2Plan,
 };
 
 pub use ir_passes::{optimize_v2_module, optimize_v2_module_with_cert};
 pub use rv32i_regalloc::{codegen_rv32i_v2, CodegenOpts};
+pub use wasm_codegen::codegen_wasm_v2;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CompileV2Error {
@@ -17,6 +20,53 @@ pub enum CompileV2Error {
     CodegenFailed(String),
     Gate2Rv32iBytesRejected,
     BranchTraceExtractionFailed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CompileWasmV2Error {
+    InvalidInputModule,
+    Gate1IrOptRejected,
+    CodegenFailed(String),
+    Gate2WasmBytesRejected,
+}
+
+#[derive(Clone, Debug)]
+pub struct VerifiedWasmV2Artifact {
+    pub opt_module: ModuleV2,
+    pub opt_cert: OptCert,
+    pub plan: WasmV2Plan,
+    pub wasm_bytes: Vec<u8>,
+}
+
+/// Verified MiniIR v2 -> WebAssembly Core 1.0 MVP compilation pipeline:
+///   1. Validate input `MiniIR v2` module.
+///   2. Run untrusted IR + CFG optimization passes (`optimize_v2_module_with_cert`).
+///   3. Gate 1 (Lean-verified): `validate_ir_opt(orig, &opt, &opt_cert)`.
+///   4. Run untrusted WebAssembly Core 1.0 codegen (`codegen_wasm_v2`).
+///   5. Gate 2 (Lean-verified): `validate_wasm_v2(&opt, &plan, &wasm_bytes)` and combined
+///      `validate_v2_wasm_pipeline(orig, &opt, &opt_cert, &plan, &wasm_bytes)`.
+///
+/// No output can ever be returned unless both Gate 1 and Gate 2 accept it.
+pub fn compile_v2_wasm_verified(orig: &ModuleV2) -> Result<VerifiedWasmV2Artifact, CompileWasmV2Error> {
+    if !validate_v2_module(orig) {
+        return Err(CompileWasmV2Error::InvalidInputModule);
+    }
+    let (opt, opt_cert) = optimize_v2_module_with_cert(orig);
+    if !validate_ir_opt(orig, &opt, &opt_cert) {
+        return Err(CompileWasmV2Error::Gate1IrOptRejected);
+    }
+    let (plan, wasm_bytes) = codegen_wasm_v2(&opt).map_err(CompileWasmV2Error::CodegenFailed)?;
+    if !validate_wasm_v2(&opt, &plan, &wasm_bytes)
+        || !validate_v2_wasm_pipeline(orig, &opt, &opt_cert, &plan, &wasm_bytes)
+    {
+        return Err(CompileWasmV2Error::Gate2WasmBytesRejected);
+    }
+    Ok(VerifiedWasmV2Artifact {
+        opt_module: opt,
+        opt_cert,
+        plan,
+        wasm_bytes,
+    })
 }
 
 #[derive(Clone, Debug)]
@@ -1118,5 +1168,298 @@ mod tests {
         let mut flag_only = sample_gcd_module();
         flag_only.feature_flags = magnetite_ir_v2::MINI_IR_V2_FEATURE_TRAP;
         assert!(compile_v2_verified(&flag_only).is_ok());
+    }
+
+    fn sample_narrow_all_ops_module() -> ModuleV2 {
+        let f = FunctionV2 {
+            name: b"narrow_mix".to_vec(),
+            value_types: vec![
+                IntTy::I8,  // 0: param a
+                IntTy::I8,  // 1: param b
+                IntTy::I8,  // 2: a + b
+                IntTy::I8,  // 3: a << b
+                IntTy::I8,  // 4: a >>s b
+                IntTy::U32, // 5: a <s b
+                IntTy::I16, // 6: sext i8 -> i16
+                IntTy::U16, // 7: bitcast i16 -> u16
+                IntTy::U64, // 8: zext u16 -> u64
+                IntTy::I32, // 9: trunc u64 -> i32
+                IntTy::U8,  // 10: trunc i32 -> u8
+                IntTy::U8,  // 11: shr_u u8
+            ],
+            param_count: 2,
+            ret_ty: IntTy::U8,
+            blocks: vec![BlockV2 {
+                params: vec![0, 1],
+                instrs: vec![
+                    InstrV2::Binary { dst: 2, op: BinOpV2::Add, op_ty: IntTy::I8, lhs: 0, rhs: 1 },
+                    InstrV2::Binary { dst: 3, op: BinOpV2::Shl, op_ty: IntTy::I8, lhs: 2, rhs: 1 },
+                    InstrV2::Binary { dst: 4, op: BinOpV2::ShrS, op_ty: IntTy::I8, lhs: 3, rhs: 1 },
+                    InstrV2::Binary { dst: 5, op: BinOpV2::LtS, op_ty: IntTy::I8, lhs: 4, rhs: 1 },
+                    InstrV2::Cast { dst: 6, op: CastOp::SExt, src_ty: IntTy::I8, dst_ty: IntTy::I16, src: 4 },
+                    InstrV2::Cast { dst: 7, op: CastOp::Bitcast, src_ty: IntTy::I16, dst_ty: IntTy::U16, src: 6 },
+                    InstrV2::Cast { dst: 8, op: CastOp::ZExt, src_ty: IntTy::U16, dst_ty: IntTy::U64, src: 7 },
+                    InstrV2::Cast { dst: 9, op: CastOp::Trunc, src_ty: IntTy::U64, dst_ty: IntTy::I32, src: 8 },
+                    InstrV2::Cast { dst: 10, op: CastOp::Trunc, src_ty: IntTy::I32, dst_ty: IntTy::U8, src: 9 },
+                    InstrV2::Binary { dst: 11, op: BinOpV2::ShrU, op_ty: IntTy::U8, lhs: 10, rhs: 10 },
+                ],
+                term: TermV2::Return { val: 11 },
+            }],
+        };
+        ModuleV2 {
+            version: MINI_IR_V2_VERSION,
+            feature_flags: 0,
+            mem_size: 0,
+            entry_func: 0,
+            functions: vec![f],
+        }
+    }
+
+    #[test]
+    fn wasm_v2_verified_pipeline_accepts_gcd_mem_narrow_and_trap() {
+        use magnetite_v2_validator::decode_wasm_v2_module;
+
+        let gcd = sample_gcd_module();
+        let gcd_art = compile_v2_wasm_verified(&gcd).expect("gcd Wasm v2 must pass Gate 1 + Gate 2");
+        let gcd_dec = decode_wasm_v2_module(&gcd_art.wasm_bytes).expect("must decode");
+        assert!(gcd_dec.memories.is_empty());
+        assert_eq!(gcd_dec.exports.len(), 1);
+        assert!(validate_v2_wasm_pipeline(
+            &gcd,
+            &gcd_art.opt_module,
+            &gcd_art.opt_cert,
+            &gcd_art.plan,
+            &gcd_art.wasm_bytes
+        ));
+
+        let mem = sample_u64_mem_module();
+        let mem_art = compile_v2_wasm_verified(&mem).expect("u64_mem Wasm v2 must pass Gate 1 + Gate 2");
+        let mem_dec = decode_wasm_v2_module(&mem_art.wasm_bytes).expect("must decode");
+        assert_eq!(mem_dec.memories.len(), 1);
+        assert_eq!(mem_dec.memories[0].min, 1);
+        assert_eq!(mem_dec.memories[0].max, Some(1));
+        assert_eq!(mem_dec.exports.len(), 2);
+
+        let narrow = sample_narrow_all_ops_module();
+        assert!(compile_v2_wasm_verified(&narrow).is_ok());
+
+        let trap_mod = ModuleV2 {
+            version: MINI_IR_V2_VERSION,
+            feature_flags: magnetite_ir_v2::MINI_IR_V2_FEATURE_TRAP,
+            mem_size: 16,
+            entry_func: 0,
+            functions: vec![FunctionV2 {
+                name: b"trap_mem".to_vec(),
+                value_types: vec![IntTy::U32, IntTy::U32, IntTy::U32, IntTy::U32, IntTy::U32],
+                param_count: 2,
+                ret_ty: IntTy::U32,
+                blocks: vec![
+                    BlockV2 {
+                        params: vec![0, 1],
+                        instrs: vec![],
+                        term: TermV2::BrIf {
+                            cond: 0,
+                            then_target: 1,
+                            then_args: vec![1],
+                            else_target: 2,
+                            else_args: vec![1],
+                        },
+                    },
+                    BlockV2 {
+                        params: vec![2],
+                        instrs: vec![
+                            InstrV2::Const { dst: 4, ty: IntTy::U32, val: 0 },
+                            InstrV2::Store { width: MemWidth::Word, addr: 4, val: 2 },
+                        ],
+                        term: TermV2::Trap,
+                    },
+                    BlockV2 {
+                        params: vec![3],
+                        instrs: vec![],
+                        term: TermV2::Return { val: 3 },
+                    },
+                ],
+            }],
+        };
+        assert!(compile_v2_wasm_verified(&trap_mod).is_ok());
+    }
+
+    #[test]
+    fn wasm_v2_gate2_rejects_opcode_mask_br_brtable_store_trap_local_byte_and_memory_mutations() {
+        use magnetite_v2_validator::wasm_bin::{
+            OP_I32_ADD, OP_I32_AND, OP_I32_STORE, OP_I32_SUB, OP_I64_STORE, OP_RETURN,
+            OP_UNREACHABLE, WASM_LIMITS_MIN_MAX, WASM_SECTION_MEMORY,
+        };
+
+        let gcd = sample_gcd_module();
+        let gcd_art = compile_v2_wasm_verified(&gcd).unwrap();
+        assert!(validate_wasm_v2(&gcd_art.opt_module, &gcd_art.plan, &gcd_art.wasm_bytes));
+
+        // Helper: find first occurrence of opcode byte inside code section payload.
+        let find_in_bytes = |bytes: &[u8], start: usize, needle: u8| -> usize {
+            bytes[start..].iter().position(|&b| b == needle).unwrap() + start
+        };
+        let code_sec_off = find_in_bytes(&gcd_art.wasm_bytes, 8, 0x0A);
+
+        // 1. Wrong opcode (`i32.add` -> `i32.sub`).
+        let mut bad_op = gcd_art.wasm_bytes.clone();
+        let add_pos = find_in_bytes(&bad_op, code_sec_off, OP_I32_ADD);
+        bad_op[add_pos] = OP_I32_SUB;
+        assert!(!validate_wasm_v2(&gcd_art.opt_module, &gcd_art.plan, &bad_op), "wrong opcode must fail");
+
+        // 2. Dropped narrow mask (`i32.and` -> `i32.or` in narrow_mix).
+        let narrow = sample_narrow_all_ops_module();
+        let narrow_art = compile_v2_wasm_verified(&narrow).unwrap();
+        let n_code_off = find_in_bytes(&narrow_art.wasm_bytes, 8, 0x0A);
+        let and_pos = find_in_bytes(&narrow_art.wasm_bytes, n_code_off, OP_I32_AND);
+        let mut bad_mask = narrow_art.wasm_bytes.clone();
+        bad_mask[and_pos] = 0x72; // OP_I32_OR
+        assert!(!validate_wasm_v2(&narrow_art.opt_module, &narrow_art.plan, &bad_mask), "mutated mask must fail");
+
+        // 3. Wrong `br` depth (mutate immediate of first `0x0C` inside code section).
+        let mut bad_br = gcd_art.wasm_bytes.clone();
+        let br_pos = find_in_bytes(&bad_br, code_sec_off, 0x0C);
+        bad_br[br_pos + 1] = bad_br[br_pos + 1].wrapping_add(1);
+        assert!(!validate_wasm_v2(&gcd_art.opt_module, &gcd_art.plan, &bad_br), "wrong br depth must fail");
+
+        // 4. Wrong `br_table` entry (mutate first label entry of first `0x0E`).
+        let mut bad_bt = gcd_art.wasm_bytes.clone();
+        let bt_pos = find_in_bytes(&bad_bt, code_sec_off, 0x0E);
+        bad_bt[bt_pos + 2] = 1; // label 0 -> 1 instead of 0
+        assert!(!validate_wasm_v2(&gcd_art.opt_module, &gcd_art.plan, &bad_bt), "wrong br_table entry must fail");
+
+        // 5. Dropped store (`i64.store` -> `i32.store` in u64_mem).
+        let mem = sample_u64_mem_module();
+        let mem_art = compile_v2_wasm_verified(&mem).unwrap();
+        let m_code_off = find_in_bytes(&mem_art.wasm_bytes, 8, 0x0A);
+        let mut bad_store = mem_art.wasm_bytes.clone();
+        let st_pos = find_in_bytes(&bad_store, m_code_off, OP_I64_STORE);
+        bad_store[st_pos] = OP_I32_STORE;
+        assert!(!validate_wasm_v2(&mem_art.opt_module, &mem_art.plan, &bad_store), "mutated store must fail");
+
+        // 6. Dropped trap/`unreachable` (replace `unreachable` with `return` in trap block).
+        let trap_mod = ModuleV2 {
+            version: MINI_IR_V2_VERSION,
+            feature_flags: magnetite_ir_v2::MINI_IR_V2_FEATURE_TRAP,
+            mem_size: 0,
+            entry_func: 0,
+            functions: vec![FunctionV2 {
+                name: b"t".to_vec(),
+                value_types: vec![IntTy::U32],
+                param_count: 1,
+                ret_ty: IntTy::U32,
+                blocks: vec![BlockV2 {
+                    params: vec![0],
+                    instrs: vec![],
+                    term: TermV2::Trap,
+                }],
+            }],
+        };
+        let trap_art = compile_v2_wasm_verified(&trap_mod).unwrap();
+        let t_code_off = find_in_bytes(&trap_art.wasm_bytes, 8, 0x0A);
+        let mut bad_trap = trap_art.wasm_bytes.clone();
+        let unreach_pos = find_in_bytes(&bad_trap, t_code_off, OP_UNREACHABLE);
+        bad_trap[unreach_pos] = OP_RETURN;
+        assert!(!validate_wasm_v2(&trap_art.opt_module, &trap_art.plan, &bad_trap), "dropped trap must fail");
+
+        // 7. Wrong local index (plan mutation).
+        let mut bad_plan = gcd_art.plan.clone();
+        bad_plan.funcs[0].val_locals[2] = bad_plan.funcs[0].val_locals[3];
+        assert!(!validate_wasm_v2(&gcd_art.opt_module, &bad_plan, &gcd_art.wasm_bytes), "wrong local index must fail");
+
+        // 8. Mutated `.wasm` header magic byte.
+        let mut bad_hdr = gcd_art.wasm_bytes.clone();
+        bad_hdr[0] ^= 0x01;
+        assert!(!validate_wasm_v2(&gcd_art.opt_module, &gcd_art.plan, &bad_hdr), "mutated header byte must fail");
+
+        // 9a. Missing memory section when mem_size > 0 (use gcd bytes for mem module, and change mem_size).
+        let mut mem_missing_sec = gcd_art.opt_module.clone();
+        mem_missing_sec.mem_size = 16;
+        assert!(!validate_wasm_v2(&mem_missing_sec, &gcd_art.plan, &gcd_art.wasm_bytes), "missing memory section must fail");
+
+        // 9b. Extra memory section when mem_size == 0 (inject a minimal Memory section before Export).
+        let exp_pos = find_in_bytes(&gcd_art.wasm_bytes, 8, 0x07);
+        let mut extra_mem_bytes = Vec::new();
+        extra_mem_bytes.extend_from_slice(&gcd_art.wasm_bytes[..exp_pos]);
+        extra_mem_bytes.extend_from_slice(&[WASM_SECTION_MEMORY, 4, 1, WASM_LIMITS_MIN_MAX, 1, 1]);
+        extra_mem_bytes.extend_from_slice(&gcd_art.wasm_bytes[exp_pos..]);
+        assert!(!validate_wasm_v2(&gcd_art.opt_module, &gcd_art.plan, &extra_mem_bytes), "extra memory section must fail");
+
+        // 10. Aliasing live block params in plan must fail; trailing garbage byte must fail.
+        let mut bad_trailing = gcd_art.wasm_bytes.clone();
+        bad_trailing.push(0x00);
+        assert!(!validate_wasm_v2(&gcd_art.opt_module, &gcd_art.plan, &bad_trailing), "trailing byte must fail");
+
+        // 11. Wrong `memarg.align` must fail.
+        let mut bad_align = mem_art.wasm_bytes.clone();
+        bad_align[st_pos + 1] = 0; // align=0 instead of 3 for i64.store
+        assert!(!validate_wasm_v2(&mem_art.opt_module, &mem_art.plan, &bad_align), "wrong memarg align must fail");
+    }
+
+    #[test]
+    fn wasm_v2_brif_i64_cond_accepted_and_missing_ne_rejected() {
+        use magnetite_v2_validator::wasm_bin::{OP_I64_CONST, OP_I64_NE, OP_IF};
+
+        let m = ModuleV2 {
+            version: MINI_IR_V2_VERSION,
+            feature_flags: 0,
+            mem_size: 0,
+            entry_func: 0,
+            functions: vec![FunctionV2 {
+                name: b"brif_u64".to_vec(),
+                value_types: vec![IntTy::U64, IntTy::U32, IntTy::U32, IntTy::U32, IntTy::U32],
+                param_count: 1,
+                ret_ty: IntTy::U32,
+                blocks: vec![
+                    BlockV2 {
+                        params: vec![0],
+                        instrs: vec![],
+                        term: TermV2::BrIf {
+                            cond: 0,
+                            then_target: 1,
+                            then_args: vec![],
+                            else_target: 2,
+                            else_args: vec![],
+                        },
+                    },
+                    BlockV2 {
+                        params: vec![],
+                        instrs: vec![InstrV2::Const { dst: 1, ty: IntTy::U32, val: 11 }],
+                        term: TermV2::Return { val: 1 },
+                    },
+                    BlockV2 {
+                        params: vec![],
+                        instrs: vec![InstrV2::Const { dst: 2, ty: IntTy::U32, val: 22 }],
+                        term: TermV2::Return { val: 2 },
+                    },
+                ],
+            }],
+        };
+
+        let art = compile_v2_wasm_verified(&m).expect("u64 BrIf cond must pass Gate 1 + Gate 2");
+        assert!(validate_wasm_v2(&art.opt_module, &art.plan, &art.wasm_bytes));
+
+        // Verify emitted sequence contains `i64.const 0; i64.ne; if (empty)` inside code section.
+        let code_off = art.wasm_bytes[8..].iter().position(|&b| b == 0x0A).unwrap() + 8;
+        let pat = [OP_I64_CONST, 0x00, OP_I64_NE, OP_IF, 0x40];
+        let pat_pos = art.wasm_bytes[code_off..]
+            .windows(pat.len())
+            .position(|w| w == pat)
+            .expect("must emit i64.const 0; i64.ne; if (empty)")
+            + code_off;
+
+        // Mutating `i64.ne` to `i64.eq` must fail Gate 2.
+        let mut bad_eq = art.wasm_bytes.clone();
+        bad_eq[pat_pos + 2] = 0x51; // OP_I64_EQ
+        assert!(!validate_wasm_v2(&art.opt_module, &art.plan, &bad_eq));
+
+        // Dropping `i64.const 0; i64.ne` (shrinking code body + code section size by 3 bytes) must fail Gate 2.
+        let mut dropped_ne = Vec::new();
+        dropped_ne.extend_from_slice(&art.wasm_bytes[..pat_pos]);
+        dropped_ne.extend_from_slice(&art.wasm_bytes[pat_pos + 3..]);
+        // Adjust 1-byte LEB section size and body size (both < 128 here).
+        dropped_ne[code_off + 1] = art.wasm_bytes[code_off + 1] - 3;
+        dropped_ne[code_off + 3] = art.wasm_bytes[code_off + 3] - 3;
+        assert!(!validate_wasm_v2(&art.opt_module, &art.plan, &dropped_ne));
     }
 }

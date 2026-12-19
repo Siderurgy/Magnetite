@@ -1,0 +1,25 @@
+{
+  "schema": "magnetite-wasm-v2-artifact-manifest-v1",
+  "artifact_name": "gcd_plus_one",
+  "entry_func": 1,
+  "entry_name": "gcd_plus_one",
+  "wasm_export_name": "main",
+  "mini_ir_version": 2,
+  "feature_flags": 0,
+  "mem_size": 0,
+  "mem_pages": 0,
+  "memory_export": null,
+  "wasm_profile": "WebAssembly Core 1.0 MVP (strictly zero imports/tables/globals/start/elem/data/post-1.0 proposals)",
+  "verification_mode": "two-gate-translation-validation (Gate 1 validate_ir_opt + Gate 2 validate_wasm_v2)",
+  "input_ir_sha256": "60d5ce901d9aaf4b9da53eb7501b2953367d2745afc70b0752748e6146afe79b",
+  "opt_ir_sha256": "1bf1c750d1381355045a746e6228d5643e63393a241e6f49d9ec6d1724a1c048",
+  "wasm_sha256": "16cb10a645980cb78a33b16cea9c2f1fc5bbc8e001bf92201a8243eb15f0a748",
+  "wasm_byte_len": 264,
+  "orig_ir_instrs": 13,
+  "opt_ir_instrs": 8,
+  "functions": [
+    { "index": 0, "name": "gcd", "val_local_count": 21, "pc_local": 21 },
+    { "index": 1, "name": "gcd_plus_one", "val_local_count": 5, "pc_local": 5 }
+  ],
+  "post_processing": "none (direct verified WebAssembly Core 1.0 MVP bytes)"
+}

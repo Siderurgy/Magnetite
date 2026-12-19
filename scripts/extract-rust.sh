@@ -124,6 +124,9 @@ V2_ROOTS=(
   magnetite_v2_validator::rv32i_image::build_rv32i_v2_boot_image
   magnetite_v2_validator::rv32i_trace::extract_rv32i_v2_branch_trace
   magnetite_v2_validator::rv32i_trace::extract_rv32i_v2_boot_branch_trace
+  magnetite_v2_validator::wasm_bin::decode_wasm_v2_module
+  magnetite_v2_validator::wasm_val::validate_wasm_v2
+  magnetite_v2_validator::validate_v2_wasm_pipeline
 )
 V2_START_FROM=()
 for root in "${V2_ROOTS[@]}"; do
