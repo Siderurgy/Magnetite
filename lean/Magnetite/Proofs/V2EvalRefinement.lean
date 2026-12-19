@@ -805,6 +805,112 @@ theorem try_branch_err_from_residual {β ε : Type} (e : ε) (out : β) :
   simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
     core.convert.FromSame.from]
 
+theorem try_branch_err_from_residual_err {β ε : Type} (e1 e2 : ε) :
+    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual β
+      (core.convert.FromSame ε) (core.result.Result.Err e1) = ok (core.result.Result.Err e2) →
+    e1 = e2 := by
+  simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+    core.convert.FromSame.from]
+
+private theorem mem_load_le_ne_trapped (mem : Slice Std.U8) (addr : Std.U32)
+    (width : magnetite_ir_v2.MemWidth) :
+    magnetite_ir_v2.mem_load_le mem addr width ≠ ok (.Err .Trapped) := by
+  intro h; unfold magnetite_ir_v2.mem_load_le at h
+  rcases ok_bind_elim h with ⟨n, _, h1⟩
+  rcases ok_bind_elim h1 with ⟨r, _, h2⟩
+  split at h2
+  · simp at h2
+  · simp only [lift, bind_ok] at h2
+    split at h2
+    · simp at h2
+    · rcases ok_bind_elim h2 with ⟨i3, _, h3⟩
+      split at h3
+      · simp at h3
+      · rcases ok_bind_elim h3 with ⟨_, _, h4⟩; simp at h4
+
+private theorem mem_store_le_ne_trapped (mem : Slice Std.U8) (addr : Std.U32)
+    (width : magnetite_ir_v2.MemWidth) (val : Std.U64) (s1 : Slice Std.U8) :
+    magnetite_ir_v2.mem_store_le mem addr width val ≠ ok (.Err .Trapped, s1) := by
+  intro h; unfold magnetite_ir_v2.mem_store_le at h
+  rcases ok_bind_elim h with ⟨n, _, h1⟩
+  rcases ok_bind_elim h1 with ⟨r, _, h2⟩
+  split at h2
+  · simp at h2
+  · simp only [lift, bind_ok] at h2
+    split at h2
+    · simp at h2
+    · rcases ok_bind_elim h2 with ⟨i3, _, h3⟩
+      split at h3
+      · simp at h3
+      · rcases ok_bind_elim h3 with ⟨_, _, h4⟩; simp at h4
+
+private theorem bind_params_at_ne_trapped (vts : Slice magnetite_ir_v2.IntTy)
+    (params : Slice Std.U32) (vals : Slice Std.U64) :
+    ∀ (k : Nat) (i : Std.Usize) (env : alloc.vec.Vec Std.U64),
+      params.val.length - i.val = k →
+      magnetite_ir_v2.bind_params_at vts params vals i env ≠ ok (.Err .Trapped)
+  | 0, i, env, hk, h => by
+      rw [magnetite_ir_v2.bind_params_at] at h
+      have hge : i ≥ Slice.len params := by show (Slice.len params).val ≤ i.val; rw [slice_len_val]; omega
+      simp [hge] at h
+  | k + 1, i, env, hk, h => by
+      rw [magnetite_ir_v2.bind_params_at] at h
+      have hlt : ¬(i ≥ Slice.len params) := by show ¬((Slice.len params).val ≤ i.val); rw [slice_len_val]; omega
+      simp only [hlt, ↓reduceIte] at h
+      split at h
+      · simp at h
+      · rcases ok_bind_elim h with ⟨i3, _, h1⟩
+        simp only [lift, bind_ok] at h1
+        split at h1
+        · simp at h1
+        · split at h1
+          · simp at h1
+          · rcases ok_bind_elim h1 with ⟨it, _, h2⟩
+            rcases ok_bind_elim h2 with ⟨v, _, h3⟩
+            rcases ok_bind_elim h3 with ⟨mv, _, h4⟩
+            rcases ok_bind_elim h4 with ⟨⟨_, back⟩, _, h5⟩
+            rcases ok_bind_elim h5 with ⟨i8, hi8, hrec⟩
+            have hi8v := uscalar_add_ok hi8
+            exact bind_params_at_ne_trapped vts params vals k i8 (back mv)
+              (by rw [hi8v]; change params.val.length - (i.val + 1) = k; omega) hrec
+
+private theorem bind_params_ne_trapped (num_vals : Std.Usize) (vts : Slice magnetite_ir_v2.IntTy)
+    (params : Slice Std.U32) (vals : Slice Std.U64) :
+    magnetite_ir_v2.bind_params num_vals vts params vals ≠ ok (.Err .Trapped) := by
+  intro h; unfold magnetite_ir_v2.bind_params at h; dsimp only at h
+  split at h
+  · simp at h
+  · rcases ok_bind_elim h with ⟨env0, _, h1⟩
+    exact bind_params_at_ne_trapped vts params vals params.val.length 0#usize env0 (by simp) h1
+
+private theorem gather_args_at_ne_trapped (env : Slice Std.U64) (arg_ids : Slice Std.U32) :
+    ∀ (k : Nat) (i : Std.Usize) (out : alloc.vec.Vec Std.U64),
+      arg_ids.val.length - i.val = k →
+      magnetite_ir_v2.gather_args_at env arg_ids i out ≠ ok (.Err .Trapped)
+  | 0, i, out, hk, h => by
+      rw [magnetite_ir_v2.gather_args_at] at h
+      have hge : i ≥ Slice.len arg_ids := by show (Slice.len arg_ids).val ≤ i.val; rw [slice_len_val]; omega
+      simp [hge] at h
+  | k + 1, i, out, hk, h => by
+      rw [magnetite_ir_v2.gather_args_at] at h
+      have hlt : ¬(i ≥ Slice.len arg_ids) := by show ¬((Slice.len arg_ids).val ≤ i.val); rw [slice_len_val]; omega
+      simp only [hlt, ↓reduceIte] at h
+      rcases ok_bind_elim h with ⟨i2, _, h1⟩
+      simp only [lift, bind_ok] at h1
+      split at h1
+      · simp at h1
+      · rcases ok_bind_elim h1 with ⟨i4, _, h2⟩
+        rcases ok_bind_elim h2 with ⟨out1, _, h3⟩
+        rcases ok_bind_elim h3 with ⟨i5, hi5, hrec⟩
+        have hi5v := uscalar_add_ok hi5
+        exact gather_args_at_ne_trapped env arg_ids k i5 out1
+          (by rw [hi5v]; change arg_ids.val.length - (i.val + 1) = k; omega) hrec
+
+private theorem gather_args_ne_trapped (env : Slice Std.U64) (arg_ids : Slice Std.U32) :
+    magnetite_ir_v2.gather_args env arg_ids ≠ ok (.Err .Trapped) := by
+  unfold magnetite_ir_v2.gather_args
+  exact gather_args_at_ne_trapped env arg_ids arg_ids.val.length 0#usize (alloc.vec.Vec.new Std.U64) (by simp)
+
 private theorem is_valid_ascii_name_at_spec («name» : Slice Std.U8) :
     ∀ (n : Nat) (i : Std.Usize) (b : Bool),
       «name».val.length - i.val = n →
@@ -1892,6 +1998,30 @@ private theorem validate_single_block_v2_spec (m : magnetite_ir_v2.ModuleV2)
           cases htm : blk.term with
           | Trap =>
               rw [htm] at h3; dsimp only at h3
+              simp only [ok.injEq, Prod.mk.injEq] at h3
+              rcases h3 with ⟨rfl, rfl⟩
+              have hFlagVal : (m.feature_flags &&& magnetite_ir_v2.codec.MINI_IR_V2_FEATURE_TRAP).val =
+                  (liftModuleV2 m).featureFlags &&& 1 := by
+                simp [UScalar.val_and, liftModuleV2, magnetite_ir_v2.codec.MINI_IR_V2_FEATURE_TRAP]
+              have hFlagEq : ((m.feature_flags &&& magnetite_ir_v2.codec.MINI_IR_V2_FEATURE_TRAP) != 0#u32) =
+                  ((liftModuleV2 m).featureFlags &&& 1 != 0) := by
+                cases hc : ((m.feature_flags &&& magnetite_ir_v2.codec.MINI_IR_V2_FEATURE_TRAP) == 0#u32) with
+                | true =>
+                    have hz : (m.feature_flags &&& magnetite_ir_v2.codec.MINI_IR_V2_FEATURE_TRAP).val = 0 := by
+                      rw [beq_iff_eq.mp hc]; rfl
+                    rw [← hFlagVal, hz]; simp [bne, hc]
+                | false =>
+                    have hnz : (m.feature_flags &&& magnetite_ir_v2.codec.MINI_IR_V2_FEATURE_TRAP).val ≠ 0 := by
+                      intro he
+                      have heq : (m.feature_flags &&& magnetite_ir_v2.codec.MINI_IR_V2_FEATURE_TRAP) = 0#u32 :=
+                        UScalar.eq_of_val_eq he
+                      rw [heq] at hc; cases hc
+                    rw [← hFlagVal]
+                    have hneF : ((m.feature_flags &&& magnetite_ir_v2.codec.MINI_IR_V2_FEATURE_TRAP).val == 0) = false :=
+                      beq_false_of_ne hnz
+                    simp only [bne, hc, hneF, Bool.not_false]
+              rw [hFlagEq]; simp only [liftBlockV2, htm, liftTermV2]
+              cases ((liftModuleV2 m).featureFlags &&& 1 != 0) <;> simp [hdg2v]
           | Jump target args =>
               rw [htm] at h3; simp only [liftBlockV2, htm, liftTermV2]
               rcases ok_bind_elim h3 with ⟨b2', hb2', h4⟩
@@ -2113,14 +2243,66 @@ theorem validate_v2_module_spec (m : magnetite_ir_v2.ModuleV2) (b : Bool)
       have := uscalar_bne_false heqV
       simpa [magnetite_ir_v2.MINI_IR_V2_VERSION] using this
     simp only [heqV', beq_self_eq_true, Bool.true_and]
+    simp only [lift, bind_ok] at h
+    have hUnknownFlags : ∀ x : Std.U32,
+        ((x &&& ~~~magnetite_ir_v2.codec.MINI_IR_V2_KNOWN_FEATURE_FLAGS) != 0#u32) =
+        !decide (x.val ≤ 1) := by
+      intro x
+      have hv : (x &&& ~~~magnetite_ir_v2.codec.MINI_IR_V2_KNOWN_FEATURE_FLAGS).val =
+          x.val &&& (4294967294 : Nat) := by
+        rw [UScalar.val_and]
+        have hnot : (~~~magnetite_ir_v2.codec.MINI_IR_V2_KNOWN_FEATURE_FLAGS).val = 4294967294 := by
+          unfold magnetite_ir_v2.codec.MINI_IR_V2_KNOWN_FEATURE_FLAGS magnetite_ir_v2.codec.MINI_IR_V2_FEATURE_TRAP
+          show (~~~(1#u32)).val = 4294967294
+          rfl
+        rw [hnot]
+      have hxlt : x.val < 4294967296 := x.hBounds
+      have hiff : (x.val &&& 4294967294) = 0 ↔ x.val ≤ 1 := by
+        constructor
+        · intro h0
+          have hbit : ∀ k, 1 ≤ k → x.val.testBit k = false := by
+            intro k hk
+            by_cases hk32 : k < 32
+            · have ht := congrArg (fun n => n.testBit k) h0
+              rw [Nat.testBit_and] at ht
+              have hmask : (4294967294 : Nat).testBit k = true := by
+                have hmem : ∀ j ∈ List.range 32, 1 ≤ j → (4294967294 : Nat).testBit j = true := by decide
+                exact hmem k (List.mem_range.mpr hk32) hk
+              simpa [hmask] using ht
+            · have hge : 32 ≤ k := Nat.le_of_not_lt hk32
+              exact Nat.testBit_lt_two_pow (lt_of_lt_of_le hxlt (by
+                simpa using Nat.pow_le_pow_right (n := 2) (by omega) hge))
+          have heq : x.val = x.val % 2 := by
+            apply Nat.eq_of_testBit_eq; intro k
+            cases k with
+            | zero => simp [Nat.testBit_zero]
+            | succ k' =>
+                rw [hbit (k' + 1) (Nat.succ_le_succ (Nat.zero_le _))]
+                symm
+                exact Nat.testBit_lt_two_pow (lt_of_lt_of_le (Nat.mod_lt _ (by omega))
+                  (by have := Nat.pow_le_pow_right (n := 2) (by omega) (show 1 ≤ k' + 1 by omega); simpa using this))
+          omega
+        · intro hle
+          rcases Nat.le_one_iff_eq_zero_or_eq_one.mp hle with hx0 | hx1
+          · simp [hx0]
+          · simp [hx1]
+      by_cases hle : x.val ≤ 1
+      · have hz : (x &&& ~~~magnetite_ir_v2.codec.MINI_IR_V2_KNOWN_FEATURE_FLAGS) = 0#u32 :=
+          UScalar.eq_of_val_eq (by rw [hv]; exact hiff.mpr hle)
+        simp [hz, hle]
+      · have hnz : (x &&& ~~~magnetite_ir_v2.codec.MINI_IR_V2_KNOWN_FEATURE_FLAGS) ≠ 0#u32 :=
+          fun he => hle (hiff.mp (by rw [← hv, he]; rfl))
+        simp [bne, beq_false_of_ne hnz, hle]
     split at h
     · rename_i hneF
       simp only [ok.injEq] at h; subst h
-      have hneF' : m.feature_flags.val ≠ 0 := uscalar_bne_true hneF
-      simp [beq_false_of_ne hneF']
+      rw [hUnknownFlags] at hneF
+      have hgt : ¬(m.feature_flags.val ≤ 1) := by simpa using hneF
+      simp [hgt]
     · rename_i heqF
-      have heqF' : m.feature_flags.val = 0 := uscalar_bne_false heqF
-      simp only [heqF', beq_self_eq_true, Bool.true_and]
+      rw [hUnknownFlags] at heqF
+      have hle : m.feature_flags.val ≤ 1 := by simpa using heqF
+      simp only [hle, decide_true, Bool.true_and]
       simp only [alloc.vec.Vec.is_empty, bind_ok] at h
       split at h
       · rename_i hemp
@@ -2133,7 +2315,6 @@ theorem validate_v2_module_spec (m : magnetite_ir_v2.ModuleV2) (b : Bool)
           | nil => simp [hfs] at hneM
           | cons _ _ => rfl
         rw [hneM']; simp only [Bool.not_false, Bool.true_and]
-        simp only [lift, bind_ok] at h
         have hev : (UScalar.cast .Usize m.entry_func).val = m.entry_func.val := u32_cast_usize_val m.entry_func
         have hfl : (alloc.vec.Vec.len m.functions).val = m.functions.val.length := by simp
         split at h
@@ -2513,7 +2694,7 @@ private theorem eval_v2_module_loop_spec (init_mem : Slice Std.U8) :
       rw [hih, hmem1v, hi3v, list_drop_cons hgb]; simp
 
 private def BlockEvalRefines (m : magnetite_ir_v2.ModuleV2) (F : Nat) : Prop :=
-  ∀ (f : magnetite_ir_v2.FunctionV2) (fi : Nat) (block_idx : Std.U32)
+  (∀ (f : magnetite_ir_v2.FunctionV2) (fi : Nat) (block_idx : Std.U32)
     (env : alloc.vec.Vec Std.U64) (mem : alloc.vec.Vec Std.U8) (fuel : Std.U32)
     (retVal : Std.U64) (memOut : alloc.vec.Vec Std.U8) (remFuel : Std.U32),
     fuel.val ≤ F →
@@ -2521,7 +2702,14 @@ private def BlockEvalRefines (m : magnetite_ir_v2.ModuleV2) (F : Nat) : Prop :=
     magnetite_ir_v2.eval_block_v2 m f block_idx env mem fuel = ok (.Ok (retVal, memOut, remFuel)) →
     evalV2Core (liftModuleV2 m) fuel.val (bytesToList mem.val)
       (.block fi block_idx.val (u64sToList env.val)) =
-      .ok (u64ToUInt64 retVal, bytesToList memOut.val, remFuel.val)
+      .ok (u64ToUInt64 retVal, bytesToList memOut.val, remFuel.val)) ∧
+  (∀ (f : magnetite_ir_v2.FunctionV2) (fi : Nat) (block_idx : Std.U32)
+    (env : alloc.vec.Vec Std.U64) (mem : alloc.vec.Vec Std.U8) (fuel : Std.U32),
+    fuel.val ≤ F →
+    m.functions.val[fi]? = some f →
+    magnetite_ir_v2.eval_block_v2 m f block_idx env mem fuel = ok (.Err .Trapped) →
+    evalV2Core (liftModuleV2 m) fuel.val (bytesToList mem.val)
+      (.block fi block_idx.val (u64sToList env.val)) = .error .trapped)
 
 private theorem block_eval_refines_step (m : magnetite_ir_v2.ModuleV2) (F : Nat)
     (ih : ∀ F' < F, BlockEvalRefines m F') : BlockEvalRefines m F := by
@@ -2562,7 +2750,7 @@ private theorem block_eval_refines_step (m : magnetite_ir_v2.ModuleV2) (F : Nat)
             have ⟨_, hfuel'v⟩ := uscalar_sub_ok hfuel'
             have hbp := bind_params_spec (alloc.vec.Vec.len cf.value_types) cf.value_types.slice
               b0.params.slice args cenv hr
-            have hEvBlk := ih fuel'.val (by rw [hfuel'v]; change fuel.val - 1 < F; omega)
+            have hEvBlk := (ih fuel'.val (by rw [hfuel'v]; change fuel.val - 1 < F; omega)).1
               cf callee.val 0#u32 cenv mem fuel' rv memOut remFuel (Nat.le_refl _) hgcf hblk
             have hF' : fuel.val = fuel'.val + 1 := by rw [hfuel'v]; change fuel.val = fuel.val - 1 + 1; omega
             rw [hF']; unfold evalFuncV2; dsimp only
@@ -2620,7 +2808,7 @@ private theorem block_eval_refines_step (m : magnetite_ir_v2.ModuleV2) (F : Nat)
             have hga := gather_args_spec env2 args gargs hr
             have hbp := bind_params_spec (alloc.vec.Vec.len f.value_types) f.value_types.slice
               tb.params.slice gargs.slice nenv hr1
-            have hEvBlk := ih i2.val (by rw [hi2v]; change rem_fuel.val - 1 < F; omega)
+            have hEvBlk := (ih i2.val (by rw [hi2v]; change rem_fuel.val - 1 < F; omega)).1
               f fi target nenv mem2 i2 rv memOut rfOut (Nat.le_refl _) hfi hblk
             refine ⟨i2.val, liftBlockV2 tb, u64sToList gargs.val, u64sToList nenv.val,
               by rw [hi2v]; change rem_fuel.val = rem_fuel.val - 1 + 1; omega,
@@ -2924,89 +3112,584 @@ private theorem block_eval_refines_step (m : magnetite_ir_v2.ModuleV2) (F : Nat)
                     rw [hback rv, hdv, u64sToList, List.map_set]; rfl
                   rw [← hEnv1, ← show i2.val = idx.val + 1 from hi2v]
                   exact hCont out hout
-  -- Step D: Combine `eval_instrs_v2` + terminator for `eval_block_v2`
-  intro f fi block_idx env mem fuel retVal memOut remFuel hF hfi h
-  rw [magnetite_ir_v2.eval_block_v2] at h
-  simp only [lift, bind_ok] at h
-  have hbv : (UScalar.cast .Usize block_idx).val = block_idx.val := u32_cast_usize_val block_idx
-  split at h
-  · simp only [ok.injEq] at h; cases h
-  · rcases ok_bind_elim h with ⟨blk, hblk, h1⟩
-    have ⟨_, hgblk⟩ := vec_index_ok hblk; rw [hbv] at hgblk
-    simp only [vec_deref_eq] at h1
-    rcases ok_bind_elim h1 with ⟨r, hr, h2⟩
-    cases r with
-    | Err e => exact absurd (by simpa [core.result.Result.Insts.CoreOpsTry.branch, bind_ok] using h2) (try_branch_err_from_residual e _)
-    | Ok p2 =>
-      rcases p2 with ⟨env2, mem2, rf2⟩
-      simp only [uncurry_apply_pair, core.result.Result.Insts.CoreOpsTry.branch, bind_ok] at h2
-      have ⟨hRfLe, hCont⟩ := hInstrs f fi block_idx.val blk.instrs.slice blk.instrs.val.length 0#usize
-        env env2 mem mem2 fuel rf2 (by simp) hF hr
+  -- Step A': `eval_func_v2` trapped at `fuel.val ≤ F`
+  have hFuncTrap : ∀ (callee : Std.U32) (args : Slice Std.U64) (mem : alloc.vec.Vec Std.U8)
+      (fuel : Std.U32),
+      fuel.val ≤ F →
+      magnetite_ir_v2.eval_func_v2 m callee args mem fuel = ok (.Err .Trapped) →
+      evalFuncV2 (liftModuleV2 m) callee.val (u64sToList args.val) (bytesToList mem.val) fuel.val =
+        .error .trapped := by
+    intro callee args mem fuel hF h
+    rw [magnetite_ir_v2.eval_func_v2] at h
+    split at h
+    · simp only [ok.injEq] at h; cases h
+    · rename_i hfnz
+      have hfPos : 0 < fuel.val := by
+        cases hc : fuel.val with
+        | zero => exfalso; exact hfnz (UScalar.eq_of_val_eq hc)
+        | succ _ => omega
+      simp only [lift, bind_ok] at h
+      have hcv : (UScalar.cast .Usize callee).val = callee.val := u32_cast_usize_val callee
+      split at h
+      · simp only [ok.injEq] at h; cases h
+      · rcases ok_bind_elim h with ⟨cf, hcf, h1⟩
+        have ⟨_, hgcf⟩ := vec_index_ok hcf; rw [hcv] at hgcf
+        simp only [alloc.vec.Vec.is_empty, bind_ok] at h1
+        split at h1
+        · simp only [ok.injEq] at h1; cases h1
+        · rcases ok_bind_elim h1 with ⟨b0, hb0, h2⟩
+          have ⟨_, hgb0⟩ := vec_index_ok hb0
+          simp only [vec_deref_eq] at h2
+          rcases ok_bind_elim h2 with ⟨r, hr, h3⟩
+          cases r with
+          | Err e =>
+              have he : e = .Trapped := try_branch_err_from_residual_err e .Trapped
+                (by simpa [core.result.Result.Insts.CoreOpsTry.branch, bind_ok] using h3)
+              subst he; exact absurd hr (bind_params_ne_trapped _ _ _ _)
+          | Ok cenv =>
+            simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok] at h3
+            rcases ok_bind_elim h3 with ⟨fuel', hfuel', hblk⟩
+            have ⟨_, hfuel'v⟩ := uscalar_sub_ok hfuel'
+            have hbp := bind_params_spec (alloc.vec.Vec.len cf.value_types) cf.value_types.slice
+              b0.params.slice args cenv hr
+            have hEvBlk := (ih fuel'.val (by rw [hfuel'v]; change fuel.val - 1 < F; omega)).2
+              cf callee.val 0#u32 cenv mem fuel' (Nat.le_refl _) hgcf hblk
+            have hF' : fuel.val = fuel'.val + 1 := by rw [hfuel'v]; change fuel.val = fuel.val - 1 + 1; omega
+            rw [hF']; unfold evalFuncV2; dsimp only
+            have hgcfL : (liftModuleV2 m).functions[callee.val]? = some (liftFunctionV2 cf) := by
+              simp [liftModuleV2, List.getElem?_map, hgcf]
+            have hgb0L : (liftFunctionV2 cf).blocks[0]? = some (liftBlockV2 b0) := by
+              simp only [liftFunctionV2, List.getElem?_map]; exact congrArg (Option.map liftBlockV2) (by simpa using hgb0)
+            rw [hgcfL]; dsimp only; rw [hgb0L]
+            have hbp' : bindParams (liftFunctionV2 cf).valueTypes.length (liftFunctionV2 cf).valueTypes
+                (liftBlockV2 b0).params (u64sToList args.val) = .ok (u64sToList cenv.val) := by
+              simpa [liftFunctionV2, liftBlockV2] using hbp
+            dsimp only; rw [hbp']; exact hEvBlk
+  -- Step B': `eval_jump_v2` trapped at `rem_fuel.val ≤ F`
+  have hJumpTrap : ∀ (f : magnetite_ir_v2.FunctionV2) (fi : Nat) (target : Std.U32)
+      (args : Slice Std.U32) (env2 : Slice Std.U64) (mem2 : alloc.vec.Vec Std.U8)
+      (rem_fuel : Std.U32),
+      rem_fuel.val ≤ F →
+      m.functions.val[fi]? = some f →
+      magnetite_ir_v2.eval_jump_v2 m f target args env2 mem2 rem_fuel = ok (.Err .Trapped) →
+      ∃ fuel' tb nextArgs nextEnv,
+        rem_fuel.val = fuel' + 1 ∧
+        (liftFunctionV2 f).blocks[target.val]? = some tb ∧
+        gatherArgs (u64sToList env2.val) (u32sToNatList args.val) = .ok nextArgs ∧
+        bindParams (liftFunctionV2 f).valueTypes.length (liftFunctionV2 f).valueTypes tb.params nextArgs = .ok nextEnv ∧
+        evalV2Core (liftModuleV2 m) fuel' (bytesToList mem2.val) (.block fi target.val nextEnv) =
+          .error .trapped := by
+    intro f fi target args env2 mem2 rem_fuel hF hfi h
+    rw [magnetite_ir_v2.eval_jump_v2] at h
+    split at h
+    · simp only [ok.injEq] at h; cases h
+    · rename_i hfnz
+      have hfPos : 0 < rem_fuel.val := by
+        cases hc : rem_fuel.val with
+        | zero => exfalso; exact hfnz (UScalar.eq_of_val_eq hc)
+        | succ _ => omega
+      simp only [lift, bind_ok] at h
+      have htv : (UScalar.cast .Usize target).val = target.val := u32_cast_usize_val target
+      split at h
+      · simp only [ok.injEq] at h; cases h
+      · rcases ok_bind_elim h with ⟨r, hr, h1⟩
+        cases r with
+        | Err e =>
+            have he : e = .Trapped := try_branch_err_from_residual_err e .Trapped
+              (by simpa [core.result.Result.Insts.CoreOpsTry.branch, bind_ok] using h1)
+            subst he; exact absurd hr (gather_args_ne_trapped _ _)
+        | Ok gargs =>
+          simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok] at h1
+          rcases ok_bind_elim h1 with ⟨tb, htb, h2⟩
+          have ⟨_, hgtb⟩ := vec_index_ok htb; rw [htv] at hgtb
+          simp only [vec_deref_eq] at h2
+          rcases ok_bind_elim h2 with ⟨r1, hr1, h3⟩
+          cases r1 with
+          | Err e =>
+              have he : e = .Trapped := try_branch_err_from_residual_err e .Trapped
+                (by simpa [core.result.Result.Insts.CoreOpsTry.branch, bind_ok] using h3)
+              subst he; exact absurd hr1 (bind_params_ne_trapped _ _ _ _)
+          | Ok nenv =>
+            simp only [bind_ok] at h3
+            rcases ok_bind_elim h3 with ⟨i2, hi2, hblk⟩
+            have ⟨_, hi2v⟩ := uscalar_sub_ok hi2
+            have hga := gather_args_spec env2 args gargs hr
+            have hbp := bind_params_spec (alloc.vec.Vec.len f.value_types) f.value_types.slice
+              tb.params.slice gargs.slice nenv hr1
+            have hEvBlk := (ih i2.val (by rw [hi2v]; change rem_fuel.val - 1 < F; omega)).2
+              f fi target nenv mem2 i2 (Nat.le_refl _) hfi hblk
+            refine ⟨i2.val, liftBlockV2 tb, u64sToList gargs.val, u64sToList nenv.val,
+              by rw [hi2v]; change rem_fuel.val = rem_fuel.val - 1 + 1; omega,
+              by simp [liftFunctionV2, List.getElem?_map, hgtb], hga,
+              by simpa [liftFunctionV2, liftBlockV2] using hbp, hEvBlk⟩
+  -- Step C': `eval_instrs_v2` trapped at `fuel.val ≤ F`
+  have hInstrsTrap : ∀ (f : magnetite_ir_v2.FunctionV2) (fi blockIdx : Nat)
+      (instrs : Slice magnetite_ir_v2.InstrV2) (n : Nat) (idx : Std.Usize)
+      (env : alloc.vec.Vec Std.U64) (mem : alloc.vec.Vec Std.U8) (fuel : Std.U32),
+      instrs.val.length - idx.val = n →
+      fuel.val ≤ F →
+      magnetite_ir_v2.eval_instrs_v2 m f instrs idx env mem fuel = ok (.Err .Trapped) →
+      evalV2Core (liftModuleV2 m) fuel.val (bytesToList mem.val)
+        (.instrs fi blockIdx ((instrs.val.drop idx.val).map liftInstrV2) (u64sToList env.val)) =
+        .error .trapped := by
+    intro f fi blockIdx instrs n
+    induction n with
+    | zero =>
+        intro idx env mem fuel hn _ h
+        rw [magnetite_ir_v2.eval_instrs_v2] at h
+        have hge : idx ≥ Slice.len instrs := by show (Slice.len instrs).val ≤ idx.val; rw [slice_len_val]; omega
+        simp [hge] at h
+    | succ k ihI =>
+        intro idx env mem fuel hn hF h
+        rw [magnetite_ir_v2.eval_instrs_v2] at h
+        have hlt : ¬(idx ≥ Slice.len instrs) := by show ¬((Slice.len instrs).val ≤ idx.val); rw [slice_len_val]; omega
+        simp only [hlt, ↓reduceIte] at h
+        rcases ok_bind_elim h with ⟨iv, hiv, h1⟩
+        have ⟨_, hgiv⟩ := slice_index_ok hiv
+        rw [list_drop_cons hgiv]; simp only [List.map_cons]
+        cases iv with
+        | Const dst ty val =>
+            simp only [lift, bind_ok] at h1; dsimp only [liftInstrV2]
+            have hdv : (UScalar.cast .Usize dst).val = dst.val := u32_cast_usize_val dst
+            split at h1
+            · simp at h1
+            · rcases ok_bind_elim h1 with ⟨mv, hmv, h2⟩
+              rcases ok_bind_elim h2 with ⟨⟨_, back⟩, hmut, h3⟩
+              rcases ok_bind_elim h3 with ⟨i3, hi3, hrec⟩
+              rcases mask_val_spec ty val with ⟨mv', hmv', hmveq⟩
+              rw [hmv'] at hmv; simp only [ok.injEq] at hmv; subst mv'
+              have ⟨hdlt, _, hback⟩ := vec_index_mut_ok hmut; rw [hdv] at hdlt
+              have hi3v := uscalar_add_ok hi3
+              unfold evalV2Core; dsimp only
+              have hdltL : dst.val < (u64sToList env.val).length := by simpa [u64sToList] using hdlt
+              simp only [hdltL, ↓reduceIte]
+              have hEnv1 : u64sToList (back mv).val = (u64sToList env.val).set dst.val (maskVal (liftIntTy ty) (u64ToUInt64 val)) := by
+                rw [hback mv, hdv, u64sToList, List.map_set, hmveq]; rfl
+              rw [← hEnv1, ← show i3.val = idx.val + 1 from hi3v]
+              exact ihI i3 (back mv) mem fuel (by rw [hi3v]; change instrs.val.length - (idx.val + 1) = k; omega) hF hrec
+        | Copy dst src =>
+            simp only [lift, bind_ok] at h1; dsimp only [liftInstrV2]
+            have hdv : (UScalar.cast .Usize dst).val = dst.val := u32_cast_usize_val dst
+            have hsv : (UScalar.cast .Usize src).val = src.val := u32_cast_usize_val src
+            split at h1
+            · simp at h1
+            · split at h1
+              · simp at h1
+              · rcases ok_bind_elim h1 with ⟨sv, hsv', h2⟩
+                rcases ok_bind_elim h2 with ⟨⟨_, back⟩, hmut, h3⟩
+                rcases ok_bind_elim h3 with ⟨i4, hi4, hrec⟩
+                have ⟨_, hgsv⟩ := vec_index_ok hsv'; rw [hsv] at hgsv
+                have ⟨hdlt, _, hback⟩ := vec_index_mut_ok hmut; rw [hdv] at hdlt
+                have hi4v := uscalar_add_ok hi4
+                unfold evalV2Core; dsimp only
+                have hgsL : (u64sToList env.val)[src.val]? = some (u64ToUInt64 sv) := by
+                  simp [u64sToList, List.getElem?_map, hgsv]
+                have hdltL : dst.val < (u64sToList env.val).length := by simpa [u64sToList] using hdlt
+                rw [hgsL]; simp only [hdltL, ↓reduceIte]
+                have hEnv1 : u64sToList (back sv).val = (u64sToList env.val).set dst.val (u64ToUInt64 sv) := by
+                  rw [hback sv, hdv, u64sToList, List.map_set]; rfl
+                rw [← hEnv1, ← show i4.val = idx.val + 1 from hi4v]
+                exact ihI i4 (back sv) mem fuel (by rw [hi4v]; change instrs.val.length - (idx.val + 1) = k; omega) hF hrec
+        | Binary dst op opTy lhs rhs =>
+            simp only [lift, bind_ok] at h1; dsimp only [liftInstrV2]
+            have hdv : (UScalar.cast .Usize dst).val = dst.val := u32_cast_usize_val dst
+            have hlv : (UScalar.cast .Usize lhs).val = lhs.val := u32_cast_usize_val lhs
+            have hrv : (UScalar.cast .Usize rhs).val = rhs.val := u32_cast_usize_val rhs
+            split at h1
+            · simp at h1
+            · split at h1
+              · simp at h1
+              · split at h1
+                · simp at h1
+                · rcases ok_bind_elim h1 with ⟨lv, hlv', h2⟩
+                  rcases ok_bind_elim h2 with ⟨rv, hrv', h3⟩
+                  rcases ok_bind_elim h3 with ⟨bv, hbv, h4⟩
+                  rcases ok_bind_elim h4 with ⟨⟨_, back⟩, hmut, h5⟩
+                  rcases ok_bind_elim h5 with ⟨i7, hi7, hrec⟩
+                  have ⟨_, hglv⟩ := vec_index_ok hlv'; rw [hlv] at hglv
+                  have ⟨_, hgrv⟩ := vec_index_ok hrv'; rw [hrv] at hgrv
+                  have hbvEq := eval_binop_v2_spec op opTy lv rv bv hbv
+                  have ⟨hdlt, _, hback⟩ := vec_index_mut_ok hmut; rw [hdv] at hdlt
+                  have hi7v := uscalar_add_ok hi7
+                  unfold evalV2Core; dsimp only
+                  have hglL : (u64sToList env.val)[lhs.val]? = some (u64ToUInt64 lv) := by
+                    simp [u64sToList, List.getElem?_map, hglv]
+                  have hgrL : (u64sToList env.val)[rhs.val]? = some (u64ToUInt64 rv) := by
+                    simp [u64sToList, List.getElem?_map, hgrv]
+                  have hdltL : dst.val < (u64sToList env.val).length := by simpa [u64sToList] using hdlt
+                  rw [hglL, hgrL]; simp only [hdltL, ↓reduceIte]
+                  have hEnv1 : u64sToList (back bv).val =
+                      (u64sToList env.val).set dst.val (evalBinOpV2 (liftBinOpV2 op) (liftIntTy opTy) (u64ToUInt64 lv) (u64ToUInt64 rv)) := by
+                    rw [hback bv, hdv, u64sToList, List.map_set, hbvEq]; rfl
+                  rw [← hEnv1, ← show i7.val = idx.val + 1 from hi7v]
+                  exact ihI i7 (back bv) mem fuel (by rw [hi7v]; change instrs.val.length - (idx.val + 1) = k; omega) hF hrec
+        | Cast dst op srcTy dstTy src =>
+            simp only [lift, bind_ok] at h1; dsimp only [liftInstrV2]
+            have hdv : (UScalar.cast .Usize dst).val = dst.val := u32_cast_usize_val dst
+            have hsv : (UScalar.cast .Usize src).val = src.val := u32_cast_usize_val src
+            split at h1
+            · simp at h1
+            · split at h1
+              · simp at h1
+              · rcases ok_bind_elim h1 with ⟨sv, hsv', h2⟩
+                rcases ok_bind_elim h2 with ⟨cv, hcv, h3⟩
+                rcases ok_bind_elim h3 with ⟨⟨_, back⟩, hmut, h4⟩
+                rcases ok_bind_elim h4 with ⟨i5, hi5, hrec⟩
+                have ⟨_, hgsv⟩ := vec_index_ok hsv'; rw [hsv] at hgsv
+                have hcvEq := eval_cast_v2_spec op srcTy dstTy sv cv hcv
+                have ⟨hdlt, _, hback⟩ := vec_index_mut_ok hmut; rw [hdv] at hdlt
+                have hi5v := uscalar_add_ok hi5
+                unfold evalV2Core; dsimp only
+                have hgsL : (u64sToList env.val)[src.val]? = some (u64ToUInt64 sv) := by
+                  simp [u64sToList, List.getElem?_map, hgsv]
+                have hdltL : dst.val < (u64sToList env.val).length := by simpa [u64sToList] using hdlt
+                rw [hgsL]; simp only [hdltL, ↓reduceIte]
+                have hEnv1 : u64sToList (back cv).val =
+                    (u64sToList env.val).set dst.val (evalCastV2 (liftCastOp op) (liftIntTy srcTy) (liftIntTy dstTy) (u64ToUInt64 sv)) := by
+                  rw [hback cv, hdv, u64sToList, List.map_set, hcvEq]; rfl
+                rw [← hEnv1, ← show i5.val = idx.val + 1 from hi5v]
+                exact ihI i5 (back cv) mem fuel (by rw [hi5v]; change instrs.val.length - (idx.val + 1) = k; omega) hF hrec
+        | Load dst width signed dstTy addr =>
+            simp only [lift, bind_ok] at h1; dsimp only [liftInstrV2]
+            have hdv : (UScalar.cast .Usize dst).val = dst.val := u32_cast_usize_val dst
+            have hav : (UScalar.cast .Usize addr).val = addr.val := u32_cast_usize_val addr
+            split at h1
+            · simp at h1
+            · split at h1
+              · simp at h1
+              · rcases ok_bind_elim h1 with ⟨av, hav', h2⟩
+                simp only [vec_deref_eq] at h2
+                rcases ok_bind_elim h2 with ⟨r, hr, h3⟩
+                cases r with
+                | Err e =>
+                    have he : e = .Trapped := try_branch_err_from_residual_err e .Trapped
+                      (by simpa [core.result.Result.Insts.CoreOpsTry.branch, bind_ok] using h3)
+                    subst he; exact absurd hr (mem_load_le_ne_trapped _ _ _)
+                | Ok raw =>
+                  simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok] at h3
+                  rcases ok_bind_elim h3 with ⟨loaded, hld, h5⟩
+                  rcases ok_bind_elim h5 with ⟨⟨_, back⟩, hmut, h6⟩
+                  rcases ok_bind_elim h6 with ⟨i5, hi5, hrec⟩
+                  have ⟨_, hgav⟩ := vec_index_ok hav'; rw [hav] at hgav
+                  have hLoad := mem_load_le_spec mem.slice (UScalar.cast .U32 av) width raw hr
+                  rw [u64_cast_u32_eq, vec_slice_val] at hLoad
+                  have hLoadedEq : u64ToUInt64 loaded =
+                      if signed then maskVal (liftIntTy dstTy) (sextToU64 (liftMemWidth width).asIntTy (u64ToUInt64 raw))
+                      else maskVal (liftIntTy dstTy) (u64ToUInt64 raw) := by
+                    cases signed with
+                    | true =>
+                        simp only [↓reduceIte] at hld ⊢
+                        rcases memWidth_as_int_ty_spec width with ⟨wt, hwt, hwteq⟩
+                        rcases sext_to_u64_spec wt raw with ⟨sx, hsx, hsxeq⟩
+                        rcases mask_val_spec dstTy sx with ⟨mv, hmv, hmveq⟩
+                        rw [hwt] at hld; simp only [bind_ok] at hld
+                        rw [hsx] at hld; simp only [bind_ok] at hld
+                        rw [hmv] at hld; simp only [ok.injEq] at hld; subst hld
+                        rw [hmveq, hsxeq, hwteq]
+                    | false =>
+                        simp only [Bool.false_eq_true, ↓reduceIte] at hld ⊢
+                        rcases mask_val_spec dstTy raw with ⟨mv, hmv, hmveq⟩
+                        rw [hmv] at hld; simp only [ok.injEq] at hld; subst hld; exact hmveq
+                  have ⟨hdlt, _, hback⟩ := vec_index_mut_ok hmut; rw [hdv] at hdlt
+                  have hi5v := uscalar_add_ok hi5
+                  unfold evalV2Core; dsimp only
+                  have hgaL : (u64sToList env.val)[addr.val]? = some (u64ToUInt64 av) := by
+                    simp [u64sToList, List.getElem?_map, hgav]
+                  have hdltL : dst.val < (u64sToList env.val).length := by simpa [u64sToList] using hdlt
+                  rw [hgaL]; simp only [hdltL, ↓reduceIte, hLoad]
+                  have hEnv1 : u64sToList (back loaded).val =
+                      (u64sToList env.val).set dst.val
+                        (if signed then maskVal (liftIntTy dstTy) (sextToU64 (liftMemWidth width).asIntTy (u64ToUInt64 raw))
+                         else maskVal (liftIntTy dstTy) (u64ToUInt64 raw)) := by
+                    rw [hback loaded, hdv, u64sToList, List.map_set, hLoadedEq]; rfl
+                  rw [← hEnv1, ← show i5.val = idx.val + 1 from hi5v]
+                  exact ihI i5 (back loaded) mem fuel (by rw [hi5v]; change instrs.val.length - (idx.val + 1) = k; omega) hF hrec
+        | Store width addr val =>
+            simp only [lift, bind_ok] at h1; dsimp only [liftInstrV2]
+            have hav : (UScalar.cast .Usize addr).val = addr.val := u32_cast_usize_val addr
+            have hvv : (UScalar.cast .Usize val).val = val.val := u32_cast_usize_val val
+            split at h1
+            · simp at h1
+            · split at h1
+              · simp at h1
+              · rcases ok_bind_elim h1 with ⟨av, hav', h2⟩
+                rcases ok_bind_elim h2 with ⟨vv, hvv', h3⟩
+                rcases ok_bind_elim h3 with ⟨⟨r, s1⟩, hst, h4⟩
+                cases r with
+                | Err e =>
+                    have he : e = .Trapped := try_branch_err_from_residual_err e .Trapped
+                      (by simpa [uncurry_apply_pair, core.result.Result.Insts.CoreOpsTry.branch, bind_ok] using h4)
+                    subst he; exact absurd hst (mem_store_le_ne_trapped _ _ _ _ _)
+                | Ok u =>
+                  cases u
+                  simp only [uncurry_apply_pair, core.result.Result.Insts.CoreOpsTry.branch, bind_ok] at h4
+                  rcases ok_bind_elim h4 with ⟨i6, hi6, hrec⟩
+                  have ⟨_, hgav⟩ := vec_index_ok hav'; rw [hav] at hgav
+                  have ⟨_, hgvv⟩ := vec_index_ok hvv'; rw [hvv] at hgvv
+                  have hStore := mem_store_le_spec mem.slice s1 (UScalar.cast .U32 av) width vv hst
+                  rw [u64_cast_u32_eq, vec_slice_val] at hStore
+                  have hi6v := uscalar_add_ok hi6
+                  unfold evalV2Core; dsimp only
+                  have hgaL : (u64sToList env.val)[addr.val]? = some (u64ToUInt64 av) := by
+                    simp [u64sToList, List.getElem?_map, hgav]
+                  have hgvL : (u64sToList env.val)[val.val]? = some (u64ToUInt64 vv) := by
+                    simp [u64sToList, List.getElem?_map, hgvv]
+                  rw [hgaL, hgvL]; simp only [hStore]
+                  rw [← show i6.val = idx.val + 1 from hi6v]
+                  exact ihI i6 env { slice := s1 } fuel (by rw [hi6v]; change instrs.val.length - (idx.val + 1) = k; omega) hF hrec
+        | Call dst callee args =>
+            simp only [lift, bind_ok, vec_deref_eq] at h1; dsimp only [liftInstrV2]
+            have hdv : (UScalar.cast .Usize dst).val = dst.val := u32_cast_usize_val dst
+            split at h1
+            · simp at h1
+            · rename_i hdlt
+              rcases ok_bind_elim h1 with ⟨r, hr, h2⟩
+              cases r with
+              | Err e =>
+                  have he : e = .Trapped := try_branch_err_from_residual_err e .Trapped
+                    (by simpa [core.result.Result.Insts.CoreOpsTry.branch, bind_ok] using h2)
+                  subst he; exact absurd hr (gather_args_ne_trapped _ _)
+              | Ok cargs =>
+                simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok] at h2
+                rcases ok_bind_elim h2 with ⟨r1, hr1, h4⟩
+                have hga := gather_args_spec env.slice args.slice cargs hr
+                have hdltL : dst.val < (u64sToList env.val).length := by
+                  have : (UScalar.cast .Usize dst).val < (alloc.vec.Vec.len env).val := Nat.lt_of_not_ge hdlt
+                  simpa [u64sToList, hdv] using this
+                cases r1 with
+                | Err e =>
+                    have he : e = .Trapped := try_branch_err_from_residual_err e .Trapped
+                      (by simpa [core.result.Result.Insts.CoreOpsTry.branch, bind_ok] using h4)
+                    subst he
+                    have hEf := hFuncTrap callee cargs.slice mem fuel hF hr1
+                    simp only [vec_slice_val] at hEf
+                    cases hfv : fuel.val with
+                    | zero => rw [hfv] at hEf; simp [evalFuncV2] at hEf
+                    | succ fuel' =>
+                        rw [hfv] at hEf; unfold evalFuncV2 at hEf; dsimp only at hEf
+                        unfold evalV2Core; dsimp only
+                        simp only [hdltL, ↓reduceIte]
+                        have hga' : gatherArgs (u64sToList env.val) (u32sToNatList args.val) = .ok (u64sToList cargs.val) := hga
+                        rw [hga']; dsimp only
+                        cases hcf : (liftModuleV2 m).functions[callee.val]? with
+                        | none => rw [hcf] at hEf; simp at hEf
+                        | some cf =>
+                            rw [hcf] at hEf; dsimp only at hEf ⊢
+                            cases hcb : cf.blocks[0]? with
+                            | none => rw [hcb] at hEf; simp at hEf
+                            | some cb0 =>
+                                rw [hcb] at hEf; dsimp only at hEf ⊢
+                                cases hbp : bindParams cf.valueTypes.length cf.valueTypes cb0.params (u64sToList cargs.val) with
+                                | error _ => rw [hbp] at hEf; simp at hEf; subst hEf; rfl
+                                | ok cenv =>
+                                    rw [hbp] at hEf; dsimp only at hEf ⊢
+                                    rw [hEf]
+                | Ok p1 =>
+                  rcases p1 with ⟨rv, mem1, rf1⟩
+                  simp only [bind_ok] at h4
+                  rcases ok_bind_elim h4 with ⟨⟨_, back⟩, hmut, h6⟩
+                  rcases ok_bind_elim h6 with ⟨i2, hi2, hrec⟩
+                  have hEf := hFunc callee cargs.slice mem fuel rv mem1 rf1 hF hr1
+                  simp only [vec_slice_val] at hEf
+                  have hEfProps : ∃ fuel' cf cb0 cenv,
+                      fuel.val = fuel' + 1 ∧
+                      (liftModuleV2 m).functions[callee.val]? = some cf ∧
+                      cf.blocks[0]? = some cb0 ∧
+                      bindParams cf.valueTypes.length cf.valueTypes cb0.params (u64sToList cargs.val) = .ok cenv ∧
+                      evalV2Core (liftModuleV2 m) fuel' (bytesToList mem.val) (.block callee.val 0 cenv) =
+                        .ok (u64ToUInt64 rv, bytesToList mem1.val, rf1.val) ∧
+                      rf1.val ≤ fuel' := by
+                    cases hfv : fuel.val with
+                    | zero => rw [hfv] at hEf; simp [evalFuncV2] at hEf
+                    | succ fuel' =>
+                        rw [hfv] at hEf; unfold evalFuncV2 at hEf; dsimp only at hEf
+                        cases hcf : (liftModuleV2 m).functions[callee.val]? with
+                        | none => rw [hcf] at hEf; simp at hEf
+                        | some cf =>
+                            rw [hcf] at hEf; dsimp only at hEf
+                            cases hcb : cf.blocks[0]? with
+                            | none => rw [hcb] at hEf; simp at hEf
+                            | some cb0 =>
+                                rw [hcb] at hEf; dsimp only at hEf
+                                cases hbp : bindParams cf.valueTypes.length cf.valueTypes cb0.params (u64sToList cargs.val) with
+                                | error _ => rw [hbp] at hEf; simp at hEf
+                                | ok cenv =>
+                                    rw [hbp] at hEf; dsimp only at hEf
+                                    have hrfLe := (Magnetite.Proofs.Rv32iV2Lowering.evalV2Core_props hEf).2.2
+                                    exact ⟨fuel', cf, cb0, cenv, rfl, rfl, hcb, hbp, hEf, hrfLe⟩
+                  rcases hEfProps with ⟨fuel', cf, cb0, cenv, hfv, hcf, hcb, hbp, hEvC, hrfLe⟩
+                  have ⟨hdlt', _, hback⟩ := vec_index_mut_ok hmut; rw [hdv] at hdlt'
+                  have hi2v := uscalar_add_ok hi2
+                  rw [hfv]; unfold evalV2Core; dsimp only
+                  have hga' : gatherArgs (u64sToList env.val) (u32sToNatList args.val) = .ok (u64sToList cargs.val) := hga
+                  simp only [hdltL, ↓reduceIte, hga', hcf, hcb, hbp, hEvC]
+                  rw [Nat.min_eq_left hrfLe]
+                  have hEnv1 : u64sToList (back rv).val = (u64sToList env.val).set dst.val (u64ToUInt64 rv) := by
+                    rw [hback rv, hdv, u64sToList, List.map_set]; rfl
+                  rw [← hEnv1, ← show i2.val = idx.val + 1 from hi2v]
+                  exact ihI i2 (back rv) mem1 rf1 (by rw [hi2v]; change instrs.val.length - (idx.val + 1) = k; omega) (by omega) hrec
+  -- Step D: Combine `eval_instrs_v2` + terminator for `eval_block_v2` (both `.Ok` and `.Err .Trapped`)
+  refine ⟨?_, ?_⟩
+  · intro f fi block_idx env mem fuel retVal memOut remFuel hF hfi h
+    rw [magnetite_ir_v2.eval_block_v2] at h
+    simp only [lift, bind_ok] at h
+    have hbv : (UScalar.cast .Usize block_idx).val = block_idx.val := u32_cast_usize_val block_idx
+    split at h
+    · simp only [ok.injEq] at h; cases h
+    · rcases ok_bind_elim h with ⟨blk, hblk, h1⟩
+      have ⟨_, hgblk⟩ := vec_index_ok hblk; rw [hbv] at hgblk
+      simp only [vec_deref_eq] at h1
+      rcases ok_bind_elim h1 with ⟨r, hr, h2⟩
+      cases r with
+      | Err e => exact absurd (by simpa [core.result.Result.Insts.CoreOpsTry.branch, bind_ok] using h2) (try_branch_err_from_residual e _)
+      | Ok p2 =>
+        rcases p2 with ⟨env2, mem2, rf2⟩
+        simp only [uncurry_apply_pair, core.result.Result.Insts.CoreOpsTry.branch, bind_ok] at h2
+        have ⟨hRfLe, hCont⟩ := hInstrs f fi block_idx.val blk.instrs.slice blk.instrs.val.length 0#usize
+          env env2 mem mem2 fuel rf2 (by simp) hF hr
+        have hgfiL : (liftModuleV2 m).functions[fi]? = some (liftFunctionV2 f) := by
+          simp [liftModuleV2, List.getElem?_map, hfi]
+        have hgblkL : (liftFunctionV2 f).blocks[block_idx.val]? = some (liftBlockV2 blk) := by
+          simp [liftFunctionV2, List.getElem?_map, hgblk]
+        unfold evalV2Core
+        rw [hgfiL]; dsimp only; rw [hgblkL]; dsimp only
+        apply hCont
+        unfold evalV2Core; dsimp only
+        rw [hgfiL]; dsimp only; rw [hgblkL]; dsimp only
+        cases htm : blk.term with
+        | Jump target args =>
+            rw [htm] at h2; simp only [liftBlockV2, htm, liftTermV2]
+            rcases hJump f fi target args.slice env2.slice mem2 rf2 retVal memOut remFuel (by omega) hfi h2 with
+              ⟨fuel', tb, nextArgs, nextEnv, hrf2, htb, hga, hbp, hEvNext⟩
+            simp only [vec_slice_val] at hga
+            rw [hrf2]; simp only [htb, hga, hbp, hEvNext]
+        | BrIf cond tt ta et ea =>
+            rw [htm] at h2; dsimp only at h2; simp only [liftBlockV2, htm, liftTermV2]
+            have hcv : (UScalar.cast .Usize cond).val = cond.val := u32_cast_usize_val cond
+            split at h2
+            · simp only [ok.injEq] at h2; cases h2
+            · rcases ok_bind_elim h2 with ⟨cv, hcv', h4⟩
+              have ⟨_, hgcv⟩ := vec_index_ok hcv'; rw [hcv] at hgcv
+              have hgcL : (u64sToList env2.val)[cond.val]? = some (u64ToUInt64 cv) := by
+                simp [u64sToList, List.getElem?_map, hgcv]
+              have hCondEq : (cv != 0#u64) = (u64ToUInt64 cv != 0) := by
+                cases hc : (cv == 0#u64) with
+                | true => rw [beq_iff_eq.mp hc]; rfl
+                | false =>
+                    have hne : cv ≠ 0#u64 := fun he => by rw [he] at hc; cases hc
+                    have hne' : u64ToUInt64 cv ≠ 0 := fun he =>
+                      hne (u64ToUInt64_inj.mp (he.trans (u64ToUInt64_of_bv 0#u64 0 rfl).symm))
+                    simp [bne, beq_false_of_ne hne, beq_false_of_ne hne']
+              split at h4
+              · rename_i hT
+                have hT' : (u64ToUInt64 cv != 0) = true := hCondEq ▸ hT
+                rcases hJump f fi tt ta.slice env2.slice mem2 rf2 retVal memOut remFuel (by omega) hfi h4 with
+                  ⟨fuel', tb, nextArgs, nextEnv, hrf2, htb, hga, hbp, hEvNext⟩
+                simp only [vec_slice_val] at hga
+                rw [hrf2]; simp only [hgcL, hT', ↓reduceIte, htb, hga, hbp, hEvNext]
+              · rename_i hF'
+                have hF'' : (u64ToUInt64 cv != 0) = false := by
+                  rw [← hCondEq]; exact Bool.eq_false_iff.mpr hF'
+                rcases hJump f fi et ea.slice env2.slice mem2 rf2 retVal memOut remFuel (by omega) hfi h4 with
+                  ⟨fuel', tb, nextArgs, nextEnv, hrf2, htb, hga, hbp, hEvNext⟩
+                simp only [vec_slice_val] at hga
+                rw [hrf2]; simp only [hgcL, hF'', Bool.false_eq_true, ↓reduceIte, htb, hga, hbp, hEvNext]
+        | Trap =>
+            rw [htm] at h2; dsimp only at h2
+            simp at h2
+        | Return val =>
+            rw [htm] at h2; dsimp only at h2; simp only [liftBlockV2, htm, liftTermV2]
+            have hvv : (UScalar.cast .Usize val).val = val.val := u32_cast_usize_val val
+            split at h2
+            · simp only [ok.injEq] at h2; cases h2
+            · rcases ok_bind_elim h2 with ⟨rv0, hrv0, h4⟩
+              rcases ok_bind_elim h4 with ⟨mv, hmv, h5⟩
+              simp only [ok.injEq, core.result.Result.Ok.injEq, Prod.mk.injEq] at h5
+              rcases h5 with ⟨rfl, rfl, rfl⟩
+              have ⟨_, hgrv0⟩ := vec_index_ok hrv0; rw [hvv] at hgrv0
+              rcases mask_val_spec f.ret_ty rv0 with ⟨mv', hmv', hmveq⟩
+              rw [hmv'] at hmv; simp only [ok.injEq] at hmv; subst mv'
+              have hgrL : (u64sToList env2.val)[val.val]? = some (u64ToUInt64 rv0) := by
+                simp [u64sToList, List.getElem?_map, hgrv0]
+              rw [hgrL, hmveq]; rfl
+  · intro f fi block_idx env mem fuel hF hfi h
+    rw [magnetite_ir_v2.eval_block_v2] at h
+    simp only [lift, bind_ok] at h
+    have hbv : (UScalar.cast .Usize block_idx).val = block_idx.val := u32_cast_usize_val block_idx
+    split at h
+    · simp only [ok.injEq] at h; cases h
+    · rcases ok_bind_elim h with ⟨blk, hblk, h1⟩
+      have ⟨_, hgblk⟩ := vec_index_ok hblk; rw [hbv] at hgblk
+      simp only [vec_deref_eq] at h1
+      rcases ok_bind_elim h1 with ⟨r, hr, h2⟩
       have hgfiL : (liftModuleV2 m).functions[fi]? = some (liftFunctionV2 f) := by
         simp [liftModuleV2, List.getElem?_map, hfi]
       have hgblkL : (liftFunctionV2 f).blocks[block_idx.val]? = some (liftBlockV2 blk) := by
         simp [liftFunctionV2, List.getElem?_map, hgblk]
       unfold evalV2Core
       rw [hgfiL]; dsimp only; rw [hgblkL]; dsimp only
-      apply hCont
-      unfold evalV2Core; dsimp only
-      rw [hgfiL]; dsimp only; rw [hgblkL]; dsimp only
-      cases htm : blk.term with
-      | Jump target args =>
-          rw [htm] at h2; simp only [liftBlockV2, htm, liftTermV2]
-          rcases hJump f fi target args.slice env2.slice mem2 rf2 retVal memOut remFuel (by omega) hfi h2 with
-            ⟨fuel', tb, nextArgs, nextEnv, hrf2, htb, hga, hbp, hEvNext⟩
-          simp only [vec_slice_val] at hga
-          rw [hrf2]; simp only [htb, hga, hbp, hEvNext]
-      | BrIf cond tt ta et ea =>
-          rw [htm] at h2; dsimp only at h2; simp only [liftBlockV2, htm, liftTermV2]
-          have hcv : (UScalar.cast .Usize cond).val = cond.val := u32_cast_usize_val cond
-          split at h2
-          · simp only [ok.injEq] at h2; cases h2
-          · rcases ok_bind_elim h2 with ⟨cv, hcv', h4⟩
-            have ⟨_, hgcv⟩ := vec_index_ok hcv'; rw [hcv] at hgcv
-            have hgcL : (u64sToList env2.val)[cond.val]? = some (u64ToUInt64 cv) := by
-              simp [u64sToList, List.getElem?_map, hgcv]
-            have hCondEq : (cv != 0#u64) = (u64ToUInt64 cv != 0) := by
-              cases hc : (cv == 0#u64) with
-              | true => rw [beq_iff_eq.mp hc]; rfl
-              | false =>
-                  have hne : cv ≠ 0#u64 := fun he => by rw [he] at hc; cases hc
-                  have hne' : u64ToUInt64 cv ≠ 0 := fun he =>
-                    hne (u64ToUInt64_inj.mp (he.trans (u64ToUInt64_of_bv 0#u64 0 rfl).symm))
-                  simp [bne, beq_false_of_ne hne, beq_false_of_ne hne']
-            split at h4
-            · rename_i hT
-              have hT' : (u64ToUInt64 cv != 0) = true := hCondEq ▸ hT
-              rcases hJump f fi tt ta.slice env2.slice mem2 rf2 retVal memOut remFuel (by omega) hfi h4 with
-                ⟨fuel', tb, nextArgs, nextEnv, hrf2, htb, hga, hbp, hEvNext⟩
-              simp only [vec_slice_val] at hga
-              rw [hrf2]; simp only [hgcL, hT', ↓reduceIte, htb, hga, hbp, hEvNext]
-            · rename_i hF'
-              have hF'' : (u64ToUInt64 cv != 0) = false := by
-                rw [← hCondEq]; exact Bool.eq_false_iff.mpr hF'
-              rcases hJump f fi et ea.slice env2.slice mem2 rf2 retVal memOut remFuel (by omega) hfi h4 with
-                ⟨fuel', tb, nextArgs, nextEnv, hrf2, htb, hga, hbp, hEvNext⟩
-              simp only [vec_slice_val] at hga
-              rw [hrf2]; simp only [hgcL, hF'', Bool.false_eq_true, ↓reduceIte, htb, hga, hbp, hEvNext]
-      | Trap =>
-          rw [htm] at h2; dsimp only at h2
-          simp at h2
-      | Return val =>
-          rw [htm] at h2; dsimp only at h2; simp only [liftBlockV2, htm, liftTermV2]
-          have hvv : (UScalar.cast .Usize val).val = val.val := u32_cast_usize_val val
-          split at h2
-          · simp only [ok.injEq] at h2; cases h2
-          · rcases ok_bind_elim h2 with ⟨rv0, hrv0, h4⟩
-            rcases ok_bind_elim h4 with ⟨mv, hmv, h5⟩
-            simp only [ok.injEq, core.result.Result.Ok.injEq, Prod.mk.injEq] at h5
-            rcases h5 with ⟨rfl, rfl, rfl⟩
-            have ⟨_, hgrv0⟩ := vec_index_ok hrv0; rw [hvv] at hgrv0
-            rcases mask_val_spec f.ret_ty rv0 with ⟨mv', hmv', hmveq⟩
-            rw [hmv'] at hmv; simp only [ok.injEq] at hmv; subst mv'
-            have hgrL : (u64sToList env2.val)[val.val]? = some (u64ToUInt64 rv0) := by
-              simp [u64sToList, List.getElem?_map, hgrv0]
-            rw [hgrL, hmveq]; rfl
+      cases r with
+      | Err e =>
+          have he : e = .Trapped := try_branch_err_from_residual_err e .Trapped
+            (by simpa [core.result.Result.Insts.CoreOpsTry.branch, bind_ok] using h2)
+          subst he
+          simpa [liftBlockV2] using hInstrsTrap f fi block_idx.val blk.instrs.slice blk.instrs.val.length 0#usize
+            env mem fuel (by simp) hF hr
+      | Ok p2 =>
+        rcases p2 with ⟨env2, mem2, rf2⟩
+        simp only [uncurry_apply_pair, core.result.Result.Insts.CoreOpsTry.branch, bind_ok] at h2
+        have ⟨hRfLe, hCont⟩ := hInstrs f fi block_idx.val blk.instrs.slice blk.instrs.val.length 0#usize
+          env env2 mem mem2 fuel rf2 (by simp) hF hr
+        apply hCont
+        unfold evalV2Core; dsimp only
+        rw [hgfiL]; dsimp only; rw [hgblkL]; dsimp only
+        cases htm : blk.term with
+        | Trap =>
+            rw [htm] at h2; dsimp only at h2
+            simp [liftBlockV2, htm, liftTermV2]
+        | Return _ =>
+            rw [htm] at h2; dsimp only at h2
+            split at h2
+            · simp at h2
+            · rcases ok_bind_elim h2 with ⟨_, _, h4⟩
+              rcases ok_bind_elim h4 with ⟨_, _, h5⟩; simp at h5
+        | Jump target args =>
+            rw [htm] at h2; simp only [liftBlockV2, htm, liftTermV2]
+            rcases hJumpTrap f fi target args.slice env2.slice mem2 rf2 (by omega) hfi h2 with
+              ⟨fuel', tb, nextArgs, nextEnv, hrf2, htb, hga, hbp, hEvNext⟩
+            simp only [vec_slice_val] at hga
+            rw [hrf2]; simp only [htb, hga, hbp, hEvNext]
+        | BrIf cond tt ta et ea =>
+            rw [htm] at h2; dsimp only at h2; simp only [liftBlockV2, htm, liftTermV2]
+            have hcv : (UScalar.cast .Usize cond).val = cond.val := u32_cast_usize_val cond
+            split at h2
+            · simp at h2
+            · rcases ok_bind_elim h2 with ⟨cv, hcv', h4⟩
+              have ⟨_, hgcv⟩ := vec_index_ok hcv'; rw [hcv] at hgcv
+              have hgcL : (u64sToList env2.val)[cond.val]? = some (u64ToUInt64 cv) := by
+                simp [u64sToList, List.getElem?_map, hgcv]
+              have hCondEq : (cv != 0#u64) = (u64ToUInt64 cv != 0) := by
+                cases hc : (cv == 0#u64) with
+                | true => rw [beq_iff_eq.mp hc]; rfl
+                | false =>
+                    have hne : cv ≠ 0#u64 := fun he => by rw [he] at hc; cases hc
+                    have hne' : u64ToUInt64 cv ≠ 0 := fun he =>
+                      hne (u64ToUInt64_inj.mp (he.trans (u64ToUInt64_of_bv 0#u64 0 rfl).symm))
+                    simp [bne, beq_false_of_ne hne, beq_false_of_ne hne']
+              split at h4
+              · rename_i hT
+                have hT' : (u64ToUInt64 cv != 0) = true := hCondEq ▸ hT
+                rcases hJumpTrap f fi tt ta.slice env2.slice mem2 rf2 (by omega) hfi h4 with
+                  ⟨fuel', tb, nextArgs, nextEnv, hrf2, htb, hga, hbp, hEvNext⟩
+                simp only [vec_slice_val] at hga
+                rw [hrf2]; simp only [hgcL, hT', ↓reduceIte, htb, hga, hbp, hEvNext]
+              · rename_i hF'
+                have hF'' : (u64ToUInt64 cv != 0) = false := by
+                  rw [← hCondEq]; exact Bool.eq_false_iff.mpr hF'
+                rcases hJumpTrap f fi et ea.slice env2.slice mem2 rf2 (by omega) hfi h4 with
+                  ⟨fuel', tb, nextArgs, nextEnv, hrf2, htb, hga, hbp, hEvNext⟩
+                simp only [vec_slice_val] at hga
+                rw [hrf2]; simp only [hgcL, hF'', Bool.false_eq_true, ↓reduceIte, htb, hga, hbp, hEvNext]
 
 private theorem block_eval_refines_all (m : magnetite_ir_v2.ModuleV2) :
     ∀ F, BlockEvalRefines m F :=
@@ -3047,7 +3730,7 @@ theorem eval_func_v2_spec (m : magnetite_ir_v2.ModuleV2) (func_idx : Std.U32)
           have ⟨_, hfuel'v⟩ := uscalar_sub_ok hfuel'
           have hbp := bind_params_spec (alloc.vec.Vec.len cf.value_types) cf.value_types.slice
             b0.params.slice args cenv hr
-          have hEvBlk := block_eval_refines_all m fuel'.val cf func_idx.val 0#u32 cenv mem fuel'
+          have hEvBlk := (block_eval_refines_all m fuel'.val).1 cf func_idx.val 0#u32 cenv mem fuel'
             rv memOut remFuel (Nat.le_refl _) hgcf hblk
           have hF' : fuel.val = fuel'.val + 1 := by rw [hfuel'v]; change fuel.val = fuel.val - 1 + 1; omega
           rw [hF']; unfold evalFuncV2; dsimp only
@@ -3124,5 +3807,118 @@ theorem eval_v2_module_spec (m : magnetite_ir_v2.ModuleV2) (func_idx : Std.U32)
                     (init_mem.val.map u8ToUInt8) fuel.val =
                   .ok (u64ToUInt64 val, bytesToList fmem.val, rf.val) from hEf]
               rfl
+
+theorem eval_func_v2_trapped_spec (m : magnetite_ir_v2.ModuleV2) (func_idx : Std.U32)
+    (args : Slice Std.U64) (mem : alloc.vec.Vec Std.U8) (fuel : Std.U32)
+    (h : magnetite_ir_v2.eval_func_v2 m func_idx args mem fuel = ok (.Err .Trapped)) :
+    evalFuncV2 (liftModuleV2 m) func_idx.val (u64sToList args.val) (bytesToList mem.val) fuel.val =
+      .error .trapped := by
+  rw [magnetite_ir_v2.eval_func_v2] at h
+  split at h
+  · simp only [ok.injEq] at h; cases h
+  · rename_i hfnz
+    have hfPos : 0 < fuel.val := by
+      cases hc : fuel.val with
+      | zero => exfalso; exact hfnz (UScalar.eq_of_val_eq hc)
+      | succ _ => omega
+    simp only [lift, bind_ok] at h
+    have hcv : (UScalar.cast .Usize func_idx).val = func_idx.val := u32_cast_usize_val func_idx
+    split at h
+    · simp only [ok.injEq] at h; cases h
+    · rcases ok_bind_elim h with ⟨cf, hcf, h1⟩
+      have ⟨_, hgcf⟩ := vec_index_ok hcf; rw [hcv] at hgcf
+      simp only [alloc.vec.Vec.is_empty, bind_ok] at h1
+      split at h1
+      · simp only [ok.injEq] at h1; cases h1
+      · rcases ok_bind_elim h1 with ⟨b0, hb0, h2⟩
+        have ⟨_, hgb0⟩ := vec_index_ok hb0
+        simp only [vec_deref_eq] at h2
+        rcases ok_bind_elim h2 with ⟨r, hr, h3⟩
+        cases r with
+        | Err e =>
+            have he : e = .Trapped := try_branch_err_from_residual_err e .Trapped
+              (by simpa [core.result.Result.Insts.CoreOpsTry.branch, bind_ok] using h3)
+            subst he; exact absurd hr (bind_params_ne_trapped _ _ _ _)
+        | Ok cenv =>
+          simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok] at h3
+          rcases ok_bind_elim h3 with ⟨fuel', hfuel', hblk⟩
+          have ⟨_, hfuel'v⟩ := uscalar_sub_ok hfuel'
+          have hbp := bind_params_spec (alloc.vec.Vec.len cf.value_types) cf.value_types.slice
+            b0.params.slice args cenv hr
+          have hEvBlk := (block_eval_refines_all m fuel'.val).2 cf func_idx.val 0#u32 cenv mem fuel'
+            (Nat.le_refl _) hgcf hblk
+          have hF' : fuel.val = fuel'.val + 1 := by rw [hfuel'v]; change fuel.val = fuel.val - 1 + 1; omega
+          rw [hF']; unfold evalFuncV2; dsimp only
+          have hgcfL : (liftModuleV2 m).functions[func_idx.val]? = some (liftFunctionV2 cf) := by
+            simp [liftModuleV2, List.getElem?_map, hgcf]
+          have hgb0L : (liftFunctionV2 cf).blocks[0]? = some (liftBlockV2 b0) := by
+            simp only [liftFunctionV2, List.getElem?_map]; exact congrArg (Option.map liftBlockV2) (by simpa using hgb0)
+          rw [hgcfL]; dsimp only; rw [hgb0L]; dsimp only
+          have hbp' : bindParams (liftFunctionV2 cf).valueTypes.length (liftFunctionV2 cf).valueTypes
+              (liftBlockV2 b0).params (u64sToList args.val) = .ok (u64sToList cenv.val) := by
+            simpa [liftFunctionV2, liftBlockV2] using hbp
+          rw [hbp']; exact hEvBlk
+
+/--
+  **Extracted `magnetite_ir_v2::eval_v2_module` Trapped Refinement Theorem.**
+
+  Whenever the Charon+Aeneas-extracted Rust reference evaluator `magnetite_ir_v2.eval_v2_module`
+  terminates with `Err EvalErrorV2.Trapped`, the pure Lean 4 `MiniIR v2` specification
+  `evalModuleV2` produces `.error .trapped`.
+-/
+theorem eval_v2_module_trapped_spec (m : magnetite_ir_v2.ModuleV2) (func_idx : Std.U32)
+    (args : Slice Std.U64) (init_mem : Slice Std.U8) (fuel : Std.U32)
+    (h : magnetite_ir_v2.eval_v2_module m func_idx args init_mem fuel = ok (.Err .Trapped)) :
+    evalModuleV2 (liftModuleV2 m) func_idx.val (u64sToList args.val) (bytesToList init_mem.val) fuel.val =
+      .error .trapped := by
+  unfold magnetite_ir_v2.eval_v2_module at h
+  rcases ok_bind_elim h with ⟨bv, hbv, h1⟩
+  have hval := validate_v2_module_spec m bv hbv
+  cases bv with
+  | false => simp only [Bool.false_eq_true, ↓reduceIte, ok.injEq] at h1; cases h1
+  | true =>
+      simp only [↓reduceIte, lift, bind_ok] at h1
+      have hfv : (UScalar.cast .Usize func_idx).val = func_idx.val := u32_cast_usize_val func_idx
+      split at h1
+      · simp only [ok.injEq] at h1; cases h1
+      · rcases ok_bind_elim h1 with ⟨f, hf, h2⟩
+        have ⟨_, hgf⟩ := vec_index_ok hf; rw [hfv] at hgf
+        split at h2
+        · simp only [ok.injEq] at h2; cases h2
+        · rename_i harEq
+          have harEq' : args.val.length = f.param_count.val := by
+            have := uscalar_bne_false harEq
+            rwa [slice_len_val, u32_cast_usize_val] at this
+          split at h2
+          · simp only [ok.injEq] at h2; cases h2
+          · rename_i hmEq
+            have hmEq' : init_mem.val.length = m.mem_size.val := by
+              have := uscalar_bne_false hmEq
+              rwa [slice_len_val, u32_cast_usize_val] at this
+            rcases ok_bind_elim h2 with ⟨mem, hmem, h3⟩
+            rcases ok_bind_elim h3 with ⟨r, hr, h4⟩
+            cases r with
+            | Ok p =>
+                rcases p with ⟨_, _, _⟩
+                simp [uncurry_apply_pair, core.result.Result.Insts.CoreOpsTry.branch, bind_ok] at h4
+            | Err e =>
+                have he : e = .Trapped := try_branch_err_from_residual_err e .Trapped
+                  (by simpa [core.result.Result.Insts.CoreOpsTry.branch, bind_ok] using h4)
+                subst he
+                have hmemV : mem.val = init_mem.val := by
+                  simpa using eval_v2_module_loop_spec init_mem init_mem.val.length (alloc.vec.Vec.new Std.U8) mem 0#usize (by simp) hmem
+                have hEf := eval_func_v2_trapped_spec m func_idx args mem fuel hr
+                rw [hmemV] at hEf
+                unfold evalModuleV2
+                rw [← hval]; simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+                have hgfL : (liftModuleV2 m).functions[func_idx.val]? = some (liftFunctionV2 f) := by
+                  simp [liftModuleV2, List.getElem?_map, hgf]
+                rw [hgfL]; dsimp only
+                rw [show (liftModuleV2 m).memSize = m.mem_size.val from rfl,
+                  show (liftFunctionV2 f).paramCount = f.param_count.val from rfl]
+                simp only [u64sToList, bytesToList, List.length_map, harEq', hmEq',
+                  bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
+                rw [show evalFuncV2 (liftModuleV2 m) func_idx.val (args.val.map u64ToUInt64)
+                      (init_mem.val.map u8ToUInt8) fuel.val = .error .trapped from hEf]
 
 end Magnetite.Proofs.V2EvalRefinement

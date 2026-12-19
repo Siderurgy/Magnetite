@@ -13,9 +13,6 @@ pub use rv32i_regalloc::{codegen_rv32i_v2, CodegenOpts};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CompileV2Error {
     InvalidInputModule,
-    /// The module contains a MiniIR v2 trap terminator, which neither verified gate nor the
-    /// RV32I code generator model yet (pending trap-semantics extension).
-    TrapUnsupported,
     Gate1IrOptRejected,
     CodegenFailed(String),
     Gate2Rv32iBytesRejected,
@@ -54,16 +51,6 @@ fn count_ir_blocks(m: &ModuleV2) -> usize {
     m.functions.iter().map(|f| f.blocks.len()).sum()
 }
 
-/// True when any block terminator is an explicit trap.
-///
-/// Declaring `MINI_IR_V2_FEATURE_TRAP` alone stays compilable: the flag is a capability of
-/// the module format, and a module that never traps needs no abort convention.
-fn module_contains_trap(m: &ModuleV2) -> bool {
-    m.functions
-        .iter()
-        .any(|f| f.blocks.iter().any(|b| matches!(b.term, magnetite_ir_v2::TermV2::Trap)))
-}
-
 /// Verified MiniIR v2 -> RV32I compilation pipeline:
 ///   1. Validate input `MiniIR v2` module.
 ///   2. Run untrusted IR + CFG optimization passes (`optimize_v2_module_with_cert`).
@@ -77,12 +64,6 @@ fn module_contains_trap(m: &ModuleV2) -> bool {
 pub fn compile_v2_verified(orig: &ModuleV2) -> Result<VerifiedRv32iV2Artifact, CompileV2Error> {
     if !validate_v2_module(orig) {
         return Err(CompileV2Error::InvalidInputModule);
-    }
-    // Trap-bearing IR is valid at the IR layer but not yet modelled by either verified gate
-    // or by the RV32I code generator. Refuse it up front so the failure is a precise,
-    // fail-closed diagnostic instead of a misleading gate rejection.
-    if module_contains_trap(orig) {
-        return Err(CompileV2Error::TrapUnsupported);
     }
     let (opt, opt_cert) = optimize_v2_module_with_cert(orig);
     if !validate_ir_opt(orig, &opt, &opt_cert) {
@@ -120,9 +101,6 @@ pub fn compile_v2_verified(orig: &ModuleV2) -> Result<VerifiedRv32iV2Artifact, C
 pub fn compile_v2_baseline(orig: &ModuleV2) -> Result<VerifiedRv32iV2Artifact, CompileV2Error> {
     if !validate_v2_module(orig) {
         return Err(CompileV2Error::InvalidInputModule);
-    }
-    if module_contains_trap(orig) {
-        return Err(CompileV2Error::TrapUnsupported);
     }
     let opt_cert = identity_opt_cert(orig);
     let (plan, code_bytes) = codegen_rv32i_v2(
@@ -900,11 +878,14 @@ mod tests {
         assert!(!validate_ir_opt(&orig, &art.opt_module, &bad_cert));
     }
 
-    /// A trap terminator is valid MiniIR v2, but neither verified gate nor the RV32I code
-    /// generator models an abort yet: the verified entry points must refuse it up front
-    /// instead of emitting bytes no validator could certify.
+    /// Trap-bearing MiniIR v2 modules compile and validate through Gate 1, Gate 2, and
+    /// branch traceability, and both validators fail closed on tampered trap certificates/bytes.
     #[test]
-    fn verified_pipeline_fails_closed_on_trap_ir() {
+    fn verified_pipeline_supports_and_validates_trap_ir() {
+        use magnetite_v2_validator::{
+            encode_instr, OptBlockRule, Rv32iBranchTraceKind, Rv32iInstr, REG_RA, REG_ZERO,
+        };
+
         let trap_fn = FunctionV2 {
             name: b"trap_probe".to_vec(),
             value_types: vec![IntTy::U32, IntTy::U32, IntTy::U32, IntTy::U32],
@@ -946,17 +927,194 @@ mod tests {
             functions: vec![trap_fn],
         };
         assert!(magnetite_ir_v2::validate_v2_module(&trap_module));
-        assert_eq!(
-            compile_v2_verified(&trap_module).unwrap_err(),
-            CompileV2Error::TrapUnsupported
-        );
-        assert_eq!(
-            compile_v2_baseline(&trap_module).unwrap_err(),
-            CompileV2Error::TrapUnsupported
-        );
 
-        // Declaring trap capability without using a trap is not a poison pill: the module
-        // still compiles, because nothing in it needs an abort convention.
+        let opt_art = compile_v2_verified(&trap_module).expect("verified trap compile");
+        let base_art = compile_v2_baseline(&trap_module).expect("baseline trap compile");
+        assert_eq!(opt_art.branch_trace.len(), 1);
+        assert_eq!(base_art.branch_trace.len(), 1);
+        assert!(matches!(
+            opt_art.branch_trace[0].kind,
+            Rv32iBranchTraceKind::Emitted { .. }
+        ));
+        assert!(matches!(
+            base_art.branch_trace[0].kind,
+            Rv32iBranchTraceKind::Emitted { .. }
+        ));
+
+        // The trap block must end in inline `jal x0, 0` (`0x0000_006F`) with no epilogue.
+        let trap_bplan = &base_art.plan.funcs[0].blocks[1];
+        assert!(trap_bplan.end_idx > trap_bplan.start_idx);
+        let trap_word_idx = (trap_bplan.end_idx - 1) as usize;
+        let jal_self = encode_instr(Rv32iInstr::Jal {
+            rd: REG_ZERO,
+            imm21: 0,
+        });
+        assert_eq!(jal_self, 0x0000_006F);
+        let emitted_word = u32::from_le_bytes([
+            base_art.code_bytes[trap_word_idx * 4],
+            base_art.code_bytes[trap_word_idx * 4 + 1],
+            base_art.code_bytes[trap_word_idx * 4 + 2],
+            base_art.code_bytes[trap_word_idx * 4 + 3],
+        ]);
+        assert_eq!(emitted_word, jal_self);
+
+        // --- Gate 1 negative tests ---
+        let id_cert = identity_opt_cert(&trap_module);
+        assert!(validate_ir_opt(&trap_module, &trap_module, &id_cert));
+
+        // G1-1: Turning a trap block into a return must be rejected.
+        let mut trap_to_ret = trap_module.clone();
+        trap_to_ret.functions[0].blocks[1].term = TermV2::Return { val: 2 };
+        assert!(!validate_ir_opt(&trap_module, &trap_to_ret, &id_cert));
+
+        // G1-2: Turning a return block into a trap must be rejected.
+        let mut ret_to_trap = trap_module.clone();
+        ret_to_trap.functions[0].blocks[2].term = TermV2::Trap;
+        assert!(!validate_ir_opt(&trap_module, &ret_to_trap, &id_cert));
+
+        // G1-3: Turning a trap block into a jump to return must be rejected.
+        let mut trap_to_jump = trap_module.clone();
+        trap_to_jump.functions[0].blocks[1].term = TermV2::Jump {
+            target: 2,
+            args: vec![2],
+        };
+        assert!(!validate_ir_opt(&trap_module, &trap_to_jump, &id_cert));
+
+        // G1-4: Marking a reachable trap block as Dead or FoldedTrampoline must be rejected.
+        let mut dead_trap = id_cert.clone();
+        dead_trap.funcs[0].blocks[1] = OptBlockRule::Dead;
+        assert!(!validate_ir_opt(&trap_module, &trap_module, &dead_trap));
+        let mut folded_trap = id_cert.clone();
+        folded_trap.funcs[0].blocks[1] = OptBlockRule::FoldedTrampoline;
+        assert!(!validate_ir_opt(&trap_module, &trap_module, &folded_trap));
+
+        // G1-5: Non-empty edge1_hops or edge2_hops on a Trap block must be rejected.
+        let mut hops1_trap = id_cert.clone();
+        hops1_trap.funcs[0].blocks[1] = OptBlockRule::Live {
+            opt_block: 1,
+            edge1_hops: vec![2],
+            edge2_hops: vec![],
+        };
+        assert!(!validate_ir_opt(&trap_module, &trap_module, &hops1_trap));
+        let mut hops2_trap = id_cert.clone();
+        hops2_trap.funcs[0].blocks[1] = OptBlockRule::Live {
+            opt_block: 1,
+            edge1_hops: vec![],
+            edge2_hops: vec![2],
+        };
+        assert!(!validate_ir_opt(&trap_module, &trap_module, &hops2_trap));
+
+        // --- Gate 2 negative tests ---
+        assert!(validate_rv32i_v2(
+            &trap_module,
+            &base_art.plan,
+            &base_art.code_bytes
+        ));
+
+        // G2-1: Replacing `jal x0, 0` with `ret` (`jalr x0, ra, 0`) must be rejected.
+        let mut bytes_ret = base_art.code_bytes.clone();
+        let ret_word = encode_instr(Rv32iInstr::Jalr {
+            rd: REG_ZERO,
+            rs1: REG_RA,
+            imm12: 0,
+        })
+        .to_le_bytes();
+        bytes_ret[trap_word_idx * 4..trap_word_idx * 4 + 4].copy_from_slice(&ret_word);
+        assert!(!validate_rv32i_v2(&trap_module, &base_art.plan, &bytes_ret));
+
+        // G2-2: Replacing `jal x0, 0` with non-zero offset `jal x0, 4` must be rejected.
+        let mut bytes_nz = base_art.code_bytes.clone();
+        let nz_word = encode_instr(Rv32iInstr::Jal {
+            rd: REG_ZERO,
+            imm21: 4,
+        })
+        .to_le_bytes();
+        bytes_nz[trap_word_idx * 4..trap_word_idx * 4 + 4].copy_from_slice(&nz_word);
+        assert!(!validate_rv32i_v2(&trap_module, &base_art.plan, &bytes_nz));
+
+        // G2-3: Empty trap block slice (`end_idx == start_idx`) must be rejected.
+        let mut bad_plan = base_art.plan.clone();
+        bad_plan.funcs[0].blocks[1].end_idx = bad_plan.funcs[0].blocks[1].start_idx;
+        assert!(!validate_rv32i_v2(
+            &trap_module,
+            &bad_plan,
+            &base_art.code_bytes
+        ));
+
+        // --- Pre-trap observable effect preservation ---
+        let trap_mem_mod = ModuleV2 {
+            version: MINI_IR_V2_VERSION,
+            feature_flags: magnetite_ir_v2::MINI_IR_V2_FEATURE_TRAP,
+            mem_size: 16,
+            entry_func: 0,
+            functions: vec![FunctionV2 {
+                name: b"trap_store".to_vec(),
+                value_types: vec![IntTy::U32, IntTy::U32, IntTy::U32, IntTy::U32, IntTy::U32],
+                param_count: 2,
+                ret_ty: IntTy::U32,
+                blocks: vec![
+                    BlockV2 {
+                        params: vec![0, 1],
+                        instrs: vec![],
+                        term: TermV2::BrIf {
+                            cond: 0,
+                            then_target: 1,
+                            then_args: vec![1],
+                            else_target: 2,
+                            else_args: vec![1],
+                        },
+                    },
+                    BlockV2 {
+                        params: vec![2],
+                        instrs: vec![
+                            InstrV2::Const {
+                                dst: 4,
+                                ty: IntTy::U32,
+                                val: 0,
+                            },
+                            InstrV2::Store {
+                                width: MemWidth::Word,
+                                addr: 4,
+                                val: 2,
+                            },
+                        ],
+                        term: TermV2::Trap,
+                    },
+                    BlockV2 {
+                        params: vec![3],
+                        instrs: vec![],
+                        term: TermV2::Return { val: 3 },
+                    },
+                ],
+            }],
+        };
+        assert!(magnetite_ir_v2::validate_v2_module(&trap_mem_mod));
+        let mem_opt = compile_v2_verified(&trap_mem_mod).expect("verified trap+store compile");
+        let mem_base = compile_v2_baseline(&trap_mem_mod).expect("baseline trap+store compile");
+        assert!(validate_rv32i_v2(
+            &mem_opt.opt_module,
+            &mem_opt.plan,
+            &mem_opt.code_bytes
+        ));
+        // Gate 1 rejects dropping the Store before Trap.
+        let mut dropped_store = trap_mem_mod.clone();
+        dropped_store.functions[0].blocks[1].instrs.clear();
+        assert!(!validate_ir_opt(
+            &trap_mem_mod,
+            &dropped_store,
+            &identity_opt_cert(&trap_mem_mod)
+        ));
+        // Gate 2 rejects truncating the trap block to skip the Store.
+        let mut skip_store_plan = mem_base.plan.clone();
+        let mem_trap_end = skip_store_plan.funcs[0].blocks[1].end_idx;
+        skip_store_plan.funcs[0].blocks[1].start_idx = mem_trap_end - 1;
+        assert!(!validate_rv32i_v2(
+            &trap_mem_mod,
+            &skip_store_plan,
+            &mem_base.code_bytes
+        ));
+
+        // Declaring trap capability without using a trap remains compilable.
         let mut flag_only = sample_gcd_module();
         flag_only.feature_flags = magnetite_ir_v2::MINI_IR_V2_FEATURE_TRAP;
         assert!(compile_v2_verified(&flag_only).is_ok());

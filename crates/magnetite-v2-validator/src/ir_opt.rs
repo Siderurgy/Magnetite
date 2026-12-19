@@ -52,6 +52,7 @@ pub enum CanonTerm {
     Return {
         val: u32,
     },
+    Trap,
 }
 
 /// Per-block Gate 1 optimization witness for `orig.functions[fi].blocks[bi]`.
@@ -264,6 +265,7 @@ fn canon_term_eq(a: &CanonTerm, b: &CanonTerm) -> bool {
                 && vec_u32_eq(ea1, ea2)
         }
         (CanonTerm::Return { val: v1 }, CanonTerm::Return { val: v2 }) => *v1 == *v2,
+        (CanonTerm::Trap, CanonTerm::Trap) => true,
         _ => false,
     }
 }
@@ -1237,10 +1239,7 @@ fn sym_exec_block_body(
         return None;
     }
     let term = match &block.term {
-        // The verified Gate 1 spec has no trap case yet, so a trapping block cannot be
-        // certified: reject rather than certify a partially modelled abort. Modelling
-        // `Trap` in the spec is the pending half of the MiniIR v2 trap extension.
-        TermV2::Trap => return None,
+        TermV2::Trap => CanonTerm::Trap,
         TermV2::Jump { target, args } => {
             let sargs = match map_sym_ids_at(&st.val_map, &st.val_defined, args, 0, Vec::new()) {
                 Some(v) => v,
@@ -1458,6 +1457,13 @@ fn remap_orig_term(
     edge2_hops: &[u32],
 ) -> Option<CanonTerm> {
     match orig_term {
+        CanonTerm::Trap => {
+            if edge1_hops.is_empty() && edge2_hops.is_empty() {
+                Some(CanonTerm::Trap)
+            } else {
+                None
+            }
+        }
         CanonTerm::Return { val } => {
             if edge1_hops.is_empty() && edge2_hops.is_empty() {
                 Some(CanonTerm::Return { val })

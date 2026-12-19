@@ -695,6 +695,11 @@ private theorem write_term_v2_spec {out out' : alloc.vec.Vec Std.U8} {term : mag
       rw [write_u32_le_nat_spec h2, bytesToList_push h1]
       simp only [liftTermV2, encodeTermV2, List.append_assoc]
       rfl
+  | Trap =>
+      unfold magnetite_ir_v2.codec.write_term_v2 at h
+      rw [bytesToList_push h]
+      simp only [liftTermV2, encodeTermV2]
+      rfl
 
 private theorem write_block_v2_spec {out out' : alloc.vec.Vec Std.U8} {b : magnetite_ir_v2.BlockV2}
     (h : magnetite_ir_v2.codec.write_block_v2 out b = ok out') :
@@ -1006,6 +1011,17 @@ private theorem u8_match7_default {α : Type*} {tag : Std.U8} {b1 b2 b3 b4 b5 b6
   · exact absurd rfl h5
   · exact absurd rfl h6
   · exact absurd rfl h7
+  · exact h
+
+private theorem u8_match4_default {α : Type*} {tag : Std.U8} {b1 b2 b3 b4 d r : α}
+    (h1 : tag ≠ 16#u8) (h2 : tag ≠ 17#u8) (h3 : tag ≠ 18#u8) (h4 : tag ≠ 19#u8)
+    (h : (match tag with
+          | 16#uscalar => b1 | 17#uscalar => b2 | 18#uscalar => b3 | 19#uscalar => b4 | _ => d) = r) : d = r := by
+  split at h
+  · exact absurd rfl h1
+  · exact absurd rfl h2
+  · exact absurd rfl h3
+  · exact absurd rfl h4
   · exact h
 
 private theorem u8_match3_default {α : Type*} {tag : Std.U8} {b1 b2 b3 d r : α}
@@ -1704,17 +1720,24 @@ private theorem read_term_v2_spec {bytes : Slice Std.U8} {pos : Std.Usize}
             | some v1 =>
                 rcases v1 with ⟨val, p1⟩; simp only [Option.map_some] at h ⊢
                 have h := ok_eq_elim h; subst h; rfl
-          · have hres := ok_eq_elim (u8_match3_default h16 h17 h18 h)
-            subst hres
-            have hn16 : u8ToUInt8 tag ≠ 0x10 := u8ToUInt8_ne_of_ne_lit h16
-            have hn17 : u8ToUInt8 tag ≠ 0x11 := u8ToUInt8_ne_of_ne_lit h17
-            have hn18 : u8ToUInt8 tag ≠ 0x12 := u8ToUInt8_ne_of_ne_lit h18
-            unfold readTermV2Body
-            split
-            · rename_i heq; exact absurd heq hn16
-            · rename_i heq; exact absurd heq hn17
-            · rename_i heq; exact absurd heq hn18
-            · rfl
+          · by_cases h19 : tag = 19#u8
+            · subst h19
+              change _ = readTermV2Body (0x13 : UInt8) (bytesToList bytes.val) p0.val
+              unfold readTermV2Body
+              have h := ok_eq_elim h; subst h; rfl
+            · have hres := ok_eq_elim (u8_match4_default h16 h17 h18 h19 h)
+              subst hres
+              have hn16 : u8ToUInt8 tag ≠ 0x10 := u8ToUInt8_ne_of_ne_lit h16
+              have hn17 : u8ToUInt8 tag ≠ 0x11 := u8ToUInt8_ne_of_ne_lit h17
+              have hn18 : u8ToUInt8 tag ≠ 0x12 := u8ToUInt8_ne_of_ne_lit h18
+              have hn19 : u8ToUInt8 tag ≠ 0x13 := u8ToUInt8_ne_of_ne_lit h19
+              unfold readTermV2Body
+              split
+              · rename_i heq; exact absurd heq hn16
+              · rename_i heq; exact absurd heq hn17
+              · rename_i heq; exact absurd heq hn18
+              · rename_i heq; exact absurd heq hn19
+              · rfl
 
 private theorem read_block_v2_spec {bytes : Slice Std.U8} {pos : Std.Usize}
     {res : Option (magnetite_ir_v2.BlockV2 × Std.Usize)}
@@ -2006,7 +2029,9 @@ theorem decode_module_v2_refines (bytes : Slice Std.U8)
                       ((u32ToUInt32 flags &&& ~~~miniIrV2KnownFeatureFlags) != 0) := by
                     have hknown : u32ToUInt32 magnetite_ir_v2.codec.MINI_IR_V2_KNOWN_FEATURE_FLAGS =
                         miniIrV2KnownFeatureFlags := by
-                      unfold magnetite_ir_v2.codec.MINI_IR_V2_KNOWN_FEATURE_FLAGS; rfl
+                      unfold magnetite_ir_v2.codec.MINI_IR_V2_KNOWN_FEATURE_FLAGS
+                        magnetite_ir_v2.codec.MINI_IR_V2_FEATURE_TRAP miniIrV2KnownFeatureFlags
+                      rfl
                     have hmask : u32ToUInt32 (flags &&& ~~~magnetite_ir_v2.codec.MINI_IR_V2_KNOWN_FEATURE_FLAGS) =
                         u32ToUInt32 flags &&& ~~~miniIrV2KnownFeatureFlags := by
                       rw [u32ToUInt32_and, u32ToUInt32_complement, hknown]
@@ -2111,7 +2136,7 @@ theorem rust_codec_rejects_unknown_version (m : magnetite_ir_v2.ModuleV2)
 
 /-- End-to-end fail-closed rejection of unknown `feature_flags` bits in extracted Rust `decode_module_v2`. -/
 theorem rust_codec_rejects_unknown_feature_flags (m : magnetite_ir_v2.ModuleV2)
-    (hFlags : m.feature_flags.val ≠ 0)
+    (hFlags : 1 < m.feature_flags.val)
     {encoded : alloc.vec.Vec Std.U8}
     (hEnc : magnetite_ir_v2.codec.encode_module_v2 m = ok encoded)
     {decoded : Option magnetite_ir_v2.ModuleV2}

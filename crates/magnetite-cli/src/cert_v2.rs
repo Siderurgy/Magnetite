@@ -411,8 +411,7 @@ fn render_lean_term_v2(term: &TermV2) -> String {
             fmt_nat_list_u32(else_args)
         ),
         TermV2::Return { val } => format!(".ret {val}"),
-        // Trap IR is rejected by Gate 1 before certificate emission, so this rendering only
-        // has to stay in step with the `MiniIRv2` spec's `trap` constructor.
+        // Must match the `MiniIRv2` spec's `trap` constructor.
         TermV2::Trap => ".trap".to_string(),
     }
 }

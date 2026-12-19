@@ -82,6 +82,48 @@ def Rv32iV2BootImageCorrect (orig : ModuleV2) (cfg : BootImageConfig)
           cfg.memBase.toNat (cfg.memBase.toNat + orig.memSize) ∧
         stepUnified stFinal = .ok { stFinal with steps := stFinal.steps + 1 })
 
+/--
+Standalone reset-to-trap correctness predicate for a concrete bootable RV32I flat image
+`imageBytes` loaded at `cfg.imageBase` with halt instruction at `cfg.imageBase + haltOffset`.
+
+Whenever `evalModuleV2 orig orig.entryFunc args initMem fuel = .error .trapped`, starting directly
+at `st0.pc = cfg.imageBase` with arbitrary reset registers `st0.regs`, execution reaches a
+4-byte-aligned `trapPc` inside `[cfg.imageBase + stubBytesLen, cfg.imageBase + imageBytes.length)`
+(strictly distinct from `haltPc = cfg.imageBase + haltOffset`), holding `0x0000006F` (`jal x0, 0`),
+preserving the entire flat image byte-for-byte, preserving memory outside stack and linear memory,
+and spinning cleanly forever at `trapPc`.
+-/
+def Rv32iV2BootImageTrapped (orig : ModuleV2) (cfg : BootImageConfig)
+    (imageBytes : List UInt8) (stubBytesLen haltOffset : Nat) : Prop :=
+  ∃ fOrig b0Orig,
+    orig.functions[orig.entryFunc]? = some fOrig ∧
+    fOrig.blocks[0]? = some b0Orig ∧
+    haltOffset + 4 ≤ stubBytesLen ∧
+    stubBytesLen ≤ imageBytes.length ∧
+    (∀ (args : List UInt64) (initMem : List UInt8) (fuel : Nat) (st0 : MachineState),
+      (∀ (j p : Nat) (v : UInt64) (ty : IntTy),
+        b0Orig.params[j]? = some p → args[j]? = some v → fOrig.valueTypes[p]? = some ty → maskVal ty v = v) →
+      evalModuleV2 orig orig.entryFunc args initMem fuel = .error .trapped →
+      CodeLoaded st0.mem cfg.imageBase imageBytes →
+      ArgsLoaded st0.mem cfg.argsBase (flattenU64Args fOrig b0Orig.params args) →
+      LinearMemLoaded st0.mem cfg.memBase initMem →
+      st0.pc = cfg.imageBase →
+      let haltPc := cfg.imageBase + UInt32.ofNat haltOffset
+      ∃ (steps : Nat) (trapPc : UInt32) (stFinal : MachineState),
+        trapPc.toNat % 4 = 0 ∧
+        cfg.imageBase.toNat + stubBytesLen ≤ trapPc.toNat ∧
+        trapPc.toNat + 4 ≤ cfg.imageBase.toNat + imageBytes.length ∧
+        trapPc ≠ haltPc ∧
+        (∀ stepFuel, steps ≤ stepFuel → runUntilPcUnified trapPc stepFuel st0 = .ok stFinal) ∧
+        stFinal.pc = trapPc ∧
+        CodeLoaded stFinal.mem cfg.imageBase imageBytes ∧
+        MemEqOutside2 stFinal.mem st0.mem
+          (cfg.stackTop.toNat - cfg.stackBudget.toNat) cfg.stackTop.toNat
+          cfg.memBase.toNat (cfg.memBase.toNat + orig.memSize) ∧
+        readWordLE stFinal.mem trapPc = some 0x0000006F ∧
+        decodeInstr 0x0000006F = some (.jal Magnetite.Rv32i.regZero 0) ∧
+        stepUnified stFinal = .ok { stFinal with steps := stFinal.steps + 1 })
+
 /-! ## 2. Arithmetic, Memory Region, and `CodeLoaded` Helpers -/
 
 private theorem u32_add_ofNat_toNat {base : UInt32} {k : Nat}
@@ -400,27 +442,53 @@ private theorem pc_ne_of_idx_ne {base : UInt32} {idx1 idx2 n : Nat}
   rw [u32_add_ofNat_toNat (by omega), u32_add_ofNat_toNat (by omega)] at ht
   omega
 
+private inductive RunInStub (base : UInt32) (lim : Nat) : Nat → MachineState → MachineState → Prop where
+  | zero (st : MachineState) : RunInStub base lim 0 st st
+  | step {n : Nat} {st st' stF : MachineState}
+      (hlt : ∃ i, i < lim ∧ st.pc = base + UInt32.ofNat i * 4)
+      (hst : stepUnified st = .ok st')
+      (hRest : RunInStub base lim n st' stF) :
+      RunInStub base lim (n + 1) st stF
+
+private theorem runInStub_trans {base : UInt32} {lim n1 n2 : Nat} {st0 st1 st2 : MachineState}
+    (h1 : RunInStub base lim n1 st0 st1) (h2 : RunInStub base lim n2 st1 st2) :
+    RunInStub base lim (n1 + n2) st0 st2 := by
+  induction h1 with
+  | zero _ => simpa using h2
+  | step hlt hst _ ih =>
+      rw [Nat.add_assoc, Nat.add_comm 1 n2, ← Nat.add_assoc]
+      exact .step hlt hst (ih h2)
+
+private theorem runInStub_to_runAvoiding {base stopPc : UInt32} {lim n : Nat}
+    {st0 st1 : MachineState}
+    (h1 : RunInStub base lim n st0 st1)
+    (hAvoid : ∀ i, i < lim → base + UInt32.ofNat i * 4 ≠ stopPc) :
+    RunAvoiding stopPc n st0 st1 := by
+  induction h1 with
+  | zero st => exact .zero st
+  | step hlt hst _ ih =>
+      rcases hlt with ⟨i, hi, hpc⟩
+      exact .step (by rw [hpc]; exact hAvoid i hi) hst ih
+
 private theorem exec_const32 {base : UInt32} {stubBytes : List UInt8} {prog : List Instr}
     {idx haltIdx : Nat} {rd : Reg} {val : UInt32} {st : MachineState}
     (hCode : CodeLoaded st.mem base stubBytes)
     (hDec : decodeProgram stubBytes = some prog)
     (hAlign : base.toNat % 4 = 0)
     (hBound : base.toNat + stubBytes.length ≤ 4294967296)
-    (hHaltLt : haltIdx < prog.length)
+    (_hHaltLt : haltIdx < prog.length)
     (hIdxLt : idx + 2 ≤ haltIdx)
     (hI0 : prog[idx]? = some (.lui rd ((val + 0x800) &&& (0xFFFFF000 : UInt32))))
     (hI1 : prog[idx + 1]? = some (.addi rd rd (val &&& 0xFFF)))
     (hRdNz : rd ≠ 0)
     (hPc : st.pc = base + UInt32.ofNat idx * 4) :
-    let haltPc := base + UInt32.ofNat haltIdx * 4
     ∃ st',
-      RunAvoiding haltPc 2 st st' ∧
+      RunInStub base haltIdx 2 st st' ∧
       st'.pc = base + UInt32.ofNat (idx + 2) * 4 ∧
       st'.mem = st.mem ∧
       readReg st' rd = val ∧
       (∀ r, r ≠ rd → readReg st' r = readReg st r) := by
   have hLen := (decodeProgram_spec stubBytes prog hDec).1
-  have hBoundP : base.toNat + 4 * prog.length ≤ 4294967296 := by omega
   have hStep0 : stepUnified st =
       .ok { st with
         regs := writeReg st rd ((val + 0x800) &&& (0xFFFFF000 : UInt32)),
@@ -454,15 +522,12 @@ private theorem exec_const32 {base : UInt32} {stubBytes : List UInt8} {prog : Li
     rw [hPc1, u32_ofNat_mul4, u32_ofNat_mul4]
     have h4 : (4 : UInt32) = UInt32.ofNat 4 := rfl
     rw [h4, u32_add_ofNat_add, show 4 * (idx + 1) + 4 = 4 * (idx + 2) by omega]
-  have hNe0 : st.pc ≠ base + UInt32.ofNat haltIdx * 4 := by
-    rw [hPc]; exact pc_ne_of_idx_ne hBoundP (by omega) hHaltLt (by omega)
-  have hNe1 : st1.pc ≠ base + UInt32.ofNat haltIdx * 4 := by
-    rw [hPc1]; exact pc_ne_of_idx_ne hBoundP (by omega) hHaltLt (by omega)
   have hRd1 : readReg st1 rd = ((val + 0x800) &&& (0xFFFFF000 : UInt32)) :=
     readReg_writeReg_self hRdNz
   have hRd2 : readReg st2 rd = val :=
     (readReg_writeReg_self hRdNz).trans (by rw [hRd1, lui_addi_materialize])
-  refine ⟨st2, .step hNe0 hStep0 (.step hNe1 hStep1 (.zero st2)), hPc2, rfl, hRd2, ?_⟩
+  refine ⟨st2, .step ⟨idx, by omega, hPc⟩ hStep0 (.step ⟨idx + 1, by omega, hPc1⟩ hStep1 (.zero st2)),
+    hPc2, rfl, hRd2, ?_⟩
   intro r hne
   have h2r : readReg st2 r = readReg st1 r := readReg_writeReg_other hne
   have h1r : readReg st1 r = readReg st r := readReg_writeReg_other hne
@@ -473,7 +538,7 @@ private theorem exec_load_args {base argsBase : UInt32} {stubBytes : List UInt8}
     (hDec : decodeProgram stubBytes = some prog)
     (hAlign : base.toNat % 4 = 0)
     (hBound : base.toNat + stubBytes.length ≤ 4294967296)
-    (hHaltLt : haltIdx < prog.length)
+    (_hHaltLt : haltIdx < prog.length)
     (hStartGe : 10 ≤ startReg) :
     ∀ (n k idx : Nat) (st : MachineState),
       CodeLoaded st.mem base stubBytes →
@@ -486,9 +551,8 @@ private theorem exec_load_args {base argsBase : UInt32} {stubBytes : List UInt8}
         prog[idx + j]? =
           some (.lw (startReg + (k + j)) Magnetite.Rv32i.regT0 (UInt32.ofNat ((k + j) * 4)))) →
       st.pc = base + UInt32.ofNat idx * 4 →
-      let haltPc := base + UInt32.ofNat haltIdx * 4
       ∃ st',
-        RunAvoiding haltPc n st st' ∧
+        RunInStub base haltIdx n st st' ∧
         st'.pc = base + UInt32.ofNat (idx + n) * 4 ∧
         st'.mem = st.mem ∧
         (∀ r, r < startReg + k ∨ startReg + (k + n) ≤ r → readReg st' r = readReg st r) ∧
@@ -496,8 +560,6 @@ private theorem exec_load_args {base argsBase : UInt32} {stubBytes : List UInt8}
   | 0, k, idx, st, _, _, _, _, _, _, _, hPc =>
       ⟨st, .zero st, by simpa using hPc, rfl, fun _ _ => rfl, fun _ hj => by omega⟩
   | n + 1, k, idx, st, hCode, hArgs, hT0, hLenF, hFlatLe, hIdxLt, hProg, hPc => by
-      have hLen := (decodeProgram_spec stubBytes prog hDec).1
-      have hBoundP : base.toNat + 4 * prog.length ≤ 4294967296 := by omega
       have hI0 : prog[idx]? = some (.lw (startReg + k) Magnetite.Rv32i.regT0 (UInt32.ofNat (k * 4))) := by
         simpa using hProg 0 (by omega)
       have hSext : sext12 (UInt32.ofNat (k * 4)) = UInt32.ofNat (4 * k) := by
@@ -526,8 +588,6 @@ private theorem exec_load_args {base argsBase : UInt32} {stubBytes : List UInt8}
         rw [hPc, u32_ofNat_mul4, u32_ofNat_mul4]
         have h4 : (4 : UInt32) = UInt32.ofNat 4 := rfl
         rw [h4, u32_add_ofNat_add, show 4 * idx + 4 = 4 * (idx + 1) by omega]
-      have hNe0 : st.pc ≠ base + UInt32.ofNat haltIdx * 4 := by
-        rw [hPc]; exact pc_ne_of_idx_ne hBoundP (by omega) hHaltLt (by omega)
       have hT0_1 : readReg st1 regT0 = argsBase := by
         have hne : regT0 ≠ startReg + k := by simp [regT0]; omega
         rw [readReg_writeReg_other hne, hT0]
@@ -538,10 +598,10 @@ private theorem exec_load_args {base argsBase : UInt32} {stubBytes : List UInt8}
         have := hProg (j + 1) (by omega)
         simpa [show idx + (j + 1) = (idx + 1) + j by omega,
           show k + (j + 1) = (k + 1) + j by omega] using this
-      rcases exec_load_args hDec hAlign hBound hHaltLt hStartGe n (k + 1) (idx + 1) st1
+      rcases exec_load_args hDec hAlign hBound _hHaltLt hStartGe n (k + 1) (idx + 1) st1
           hCode hArgs hT0_1 (by omega) hFlatLe (by omega) hProg1 hPc1 with
         ⟨st', hRun', hPc', hMem', hPres', hLoaded'⟩
-      refine ⟨st', .step hNe0 hStep0 hRun', ?_, hMem', ?_, ?_⟩
+      refine ⟨st', .step ⟨idx, by omega, hPc⟩ hStep0 hRun', ?_, hMem', ?_, ?_⟩
       · rw [hPc', show idx + 1 + n = idx + (n + 1) by omega]
       · intro r hr
         have hr1 : readReg st' r = readReg st1 r := hPres' r (by omega)
@@ -577,7 +637,7 @@ private theorem stub_exec_to_entry {cfg : BootImageConfig} {entryIdx : Nat} {has
     let codeBase := cfg.imageBase + UInt32.ofNat ((setupInstrs + 2) * 4)
     let startReg := if hasMem then regA1 else regA0
     ∃ stEntry,
-      RunAvoiding haltPc (setupInstrs + 1) st0 stEntry ∧
+      RunInStub cfg.imageBase (setupInstrs + 1) (setupInstrs + 1) st0 stEntry ∧
       stEntry.pc = codeBase + UInt32.ofNat entryIdx * 4 ∧
       stEntry.mem = st0.mem ∧
       readReg stEntry regSp = cfg.stackTop ∧
@@ -635,7 +695,7 @@ private theorem stub_exec_to_entry {cfg : BootImageConfig} {entryIdx : Nat} {has
     ⟨st1, hRun1, hPc1, hMem1, hSp_1, _⟩
   -- Step 2: optional args loading (argInstrs.length instructions starting at index 2)
   have hStage2 : ∃ st2,
-      RunAvoiding (cfg.imageBase + UInt32.ofNat haltIdx * 4) argInstrs.length st1 st2 ∧
+      RunInStub cfg.imageBase haltIdx argInstrs.length st1 st2 ∧
       st2.pc = cfg.imageBase + UInt32.ofNat (2 + argInstrs.length) * 4 ∧
       st2.mem = st0.mem ∧
       readReg st2 regSp = cfg.stackTop ∧
@@ -687,7 +747,7 @@ private theorem stub_exec_to_entry {cfg : BootImageConfig} {entryIdx : Nat} {has
           (by omega) hLwProg hPc1b with
         ⟨st2, hRun2, hPc2, hMem2, hPres2, hLoaded2⟩
       refine ⟨st2, ?_, ?_, by rw [hMem2, hMem1b, hMem1], ?_, ?_⟩
-      · rw [hArgL]; exact runAvoiding_trans hRun1b hRun2
+      · rw [hArgL]; exact runInStub_trans hRun1b hRun2
       · rw [hArgL, hPc2, show 4 + argWords = 2 + (2 + argWords) by omega]
       · have hSp2 : readReg st2 regSp = readReg st1b regSp :=
           hPres2 regSp (by left; have : regSp = 2 := rfl; omega)
@@ -711,7 +771,7 @@ private theorem stub_exec_to_entry {cfg : BootImageConfig} {entryIdx : Nat} {has
   rcases hStage2 with ⟨st2, hRun2, hPc2, hMem2, hSp_2, hFlat_2⟩
   -- Step 3: optional a0 := cfg.memBase (memInstrs.length instructions)
   have hStage3 : ∃ st3,
-      RunAvoiding (cfg.imageBase + UInt32.ofNat haltIdx * 4) memInstrs.length st2 st3 ∧
+      RunInStub cfg.imageBase haltIdx memInstrs.length st2 st3 ∧
       st3.pc = cfg.imageBase + UInt32.ofNat setupInstrs * 4 ∧
       st3.mem = st0.mem ∧
       readReg st3 regSp = cfg.stackTop ∧
@@ -800,10 +860,10 @@ private theorem stub_exec_to_entry {cfg : BootImageConfig} {entryIdx : Nat} {has
     (readReg_writeReg_self (by decide)).trans hNext3
   have hPresE : ∀ r, r ≠ regRa → readReg stEntry r = readReg st3 r :=
     fun _ hne => readReg_writeReg_other hne
-  have hRunAll : RunAvoiding (cfg.imageBase + UInt32.ofNat haltIdx * 4) (setupInstrs + 1) st0 stEntry := by
-    have h12 := runAvoiding_trans hRun1 hRun2
-    have h123 := runAvoiding_trans h12 hRun3
-    have h1234 := runAvoiding_trans h123 (.step hNe3 hStep4 (.zero stEntry))
+  have hRunAll : RunInStub cfg.imageBase (setupInstrs + 1) (setupInstrs + 1) st0 stEntry := by
+    have h12 := runInStub_trans hRun1 hRun2
+    have h123 := runInStub_trans h12 hRun3
+    have h1234 := runInStub_trans h123 (.step ⟨setupInstrs, by omega, hPc3⟩ hStep4 (.zero stEntry))
     have hTot : 2 + argInstrs.length + memInstrs.length + 1 = setupInstrs + 1 := by
       rw [hSetupSum, hSpLen]
     rwa [hTot] at h1234
@@ -1011,7 +1071,12 @@ theorem buildRv32iV2BootImage_sound
                                     rw [hRaEntry] at hRunBody hPcFinal
                                     rw [hSpEntry] at hSpFinal hOutF
                                     rw [hMemEntry] at hOutF
-                                    have hRunTotal := runAvoiding_compose_runUntil hRunStub hRunBody
+                                    have hRunStubA : RunAvoiding (cfg.imageBase + UInt32.ofNat haltOffset) (setupInstrs + 1) st0 stEntry :=
+                                      runInStub_to_runAvoiding hRunStub fun i hi => by
+                                        rw [show cfg.imageBase + UInt32.ofNat haltOffset = cfg.imageBase + UInt32.ofNat (setupInstrs + 1) * 4 by
+                                          dsimp only [haltOffset]; rw [u32_ofNat_mul4, Nat.mul_comm]]
+                                        exact pc_ne_of_idx_ne (n := setupInstrs + 2) (by omega) (by omega) (by omega) (by omega)
+                                    have hRunTotal := runAvoiding_compose_runUntil hRunStubA hRunBody
                                     have hStubStkDisj : MemDisjoint imgLo (imgLo + stubBytesLen) stkLo stkHi :=
                                       memDisjoint_sub_left hDisjImgStk (Nat.le_refl _) (by omega)
                                     have hStubMemDisj : MemDisjoint imgLo (imgLo + stubBytesLen) memLo memHi :=
@@ -1063,6 +1128,241 @@ theorem buildRv32iV2BootImage_sound
                                         beq_self_eq_true, ↓reduceIte, writeReg, Magnetite.Rv32i.regZero]
                                     exact ⟨(setupInstrs + 1) + stepsBody, stFinal, hRunTotal,
                                       hPcFinal, hSpFinal, hA0F, hA1F, hCodeImgF, hLinF, hOutF, hPark⟩
+  · simp [hVal] at hBuild
+
+/--
+**Trapped Soundness of `buildRv32iV2BootImage`.**
+
+Whenever `buildRv32iV2BootImage orig opt cert plan codeBytes cfg = some bootImg` and
+`evalModuleV2 orig orig.entryFunc args initMem fuel = .error .trapped` on canonically masked
+arguments `args`, booting `bootImg.imageBytes` from `st0.pc = cfg.imageBase` (with arbitrary
+reset registers `st0.regs`) reaches a 4-byte-aligned `trapPc` strictly inside the verified
+`.text` section (`cfg.imageBase + stubBytesLen ≤ trapPc`, `trapPc + 4 ≤ cfg.imageBase + imageBytes.length`,
+hence distinct from `haltPc = cfg.imageBase + haltOffset`), preserves the entire flat image and
+all memory outside stack and linear memory, holds `0x0000006F` (`jal x0, 0`), and spins cleanly
+forever without returning to `haltPc`.
+-/
+theorem buildRv32iV2BootImage_sound_trapped
+    (orig opt : ModuleV2) (cert : OptCert) (plan : Rv32iPlan) (codeBytes : List UInt8)
+    (cfg : BootImageConfig) (bootImg : BootImage)
+    (hBuild : buildRv32iV2BootImage orig opt cert plan codeBytes cfg = some bootImg) :
+    Rv32iV2BootImageTrapped orig cfg bootImg.imageBytes bootImg.stubBytesLen bootImg.haltOffset := by
+  unfold buildRv32iV2BootImage at hBuild
+  by_cases hVal : (validateIrOpt orig opt cert && validateRv32iV2 opt plan codeBytes) = true
+  · simp only [hVal, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hBuild
+    simp only [Bool.and_eq_true] at hVal
+    rcases hVal with ⟨hIr, hRv⟩
+    cases hf : orig.functions[orig.entryFunc]? with
+    | none => simp [hf] at hBuild
+    | some fOrig =>
+        cases hfp : plan.funcs[orig.entryFunc]? with
+        | none => simp [hf, hfp] at hBuild
+        | some fplan =>
+            simp only [hf, hfp] at hBuild
+            by_cases hEntOob : fplan.entryIdx * 4 ≥ codeBytes.length
+            · simp [hEntOob] at hBuild
+            · simp only [hEntOob, ↓reduceIte] at hBuild
+              cases hArgW : funcEntryArgWords orig orig.entryFunc with
+              | none => simp [hArgW] at hBuild
+              | some argWords =>
+                  simp only [hArgW] at hBuild
+                  by_cases hArgGt : argWords > (if orig.memSize > 0 then 7 else 8)
+                  · simp [hArgGt] at hBuild
+                  · simp only [hArgGt, ↓reduceIte] at hBuild
+                    cases hPeak : staticPeakStack (bootPlanFrameWeight plan) orig orig.entryFunc with
+                    | none => simp [hPeak] at hBuild
+                    | some staticPeak =>
+                        simp only [hPeak] at hBuild
+                        by_cases hPkGt : staticPeak > cfg.stackBudget.toNat
+                        · simp [hPkGt] at hBuild
+                        · simp only [hPkGt, ↓reduceIte] at hBuild
+                          by_cases hAl : (cfg.imageBase.toNat % 4 != 0
+                              || cfg.stackTop.toNat % 16 != 0
+                              || cfg.memBase.toNat % 4 != 0
+                              || cfg.argsBase.toNat % 4 != 0) = true
+                          · simp [hAl] at hBuild
+                          · simp only [hAl, Bool.false_eq_true, ↓reduceIte] at hBuild
+                            by_cases hStkGt : cfg.stackBudget.toNat > cfg.stackTop.toNat
+                            · simp [hStkGt] at hBuild
+                            · simp only [hStkGt, ↓reduceIte] at hBuild
+                              set hasMem : Bool := decide (orig.memSize > 0)
+                              set setupInstrs := bootSetupInstrCount hasMem argWords
+                              set haltOffset := (setupInstrs + 1) * 4
+                              set stubBytesLen := (setupInstrs + 2) * 4
+                              set imgLo := cfg.imageBase.toNat
+                              set imgHi := imgLo + stubBytesLen + codeBytes.length
+                              set stkHi := cfg.stackTop.toNat
+                              set stkLo := stkHi - cfg.stackBudget.toNat
+                              set memLo := cfg.memBase.toNat
+                              set memHi := memLo + orig.memSize
+                              set argLo := cfg.argsBase.toNat
+                              set argHi := argLo + argWords * 4
+                              by_cases hBnd : (imgHi > 4294967296 || memHi > 4294967296 || argHi > 4294967296) = true
+                              · simp [hBnd] at hBuild
+                              · simp only [hBnd, Bool.false_eq_true, ↓reduceIte] at hBuild
+                                by_cases hDisj : (!regionsDisjoint imgLo imgHi stkLo stkHi
+                                    || !regionsDisjoint imgLo imgHi memLo memHi
+                                    || !regionsDisjoint memLo memHi stkLo stkHi
+                                    || !regionsDisjoint argLo argHi imgLo imgHi
+                                    || !regionsDisjoint argLo argHi stkLo stkHi
+                                    || !regionsDisjoint argLo argHi memLo memHi) = true
+                                · simp [hDisj] at hBuild
+                                · simp only [hDisj, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hBuild
+                                  subst hBuild
+                                  simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, not_or,
+                                    Decidable.not_not] at hAl
+                                  have hImgAlign : cfg.imageBase.toNat % 4 = 0 := hAl.1.1.1
+                                  have hSpAlign  : cfg.stackTop.toNat % 16 = 0 := hAl.1.1.2
+                                  have hMemAlign : cfg.memBase.toNat % 4 = 0 := hAl.1.2
+                                  simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hBnd
+                                  have hImgHiLe : imgHi ≤ 4294967296 := by omega
+                                  have hMemHiLe : memHi ≤ 4294967296 := by omega
+                                  simp only [Bool.or_eq_true, Bool.not_eq_true', not_or,
+                                    Bool.not_eq_false] at hDisj
+                                  have hDisjImgStk : MemDisjoint imgLo imgHi stkLo stkHi :=
+                                    regionsDisjoint_implies_memDisjoint hDisj.1.1.1.1.1
+                                  have hDisjImgMem : MemDisjoint imgLo imgHi memLo memHi :=
+                                    regionsDisjoint_implies_memDisjoint hDisj.1.1.1.1.2
+                                  have hDisjMemStk : MemDisjoint memLo memHi stkLo stkHi :=
+                                    regionsDisjoint_implies_memDisjoint hDisj.1.1.1.2
+                                  have hCodeLenLe : codeBytes.length ≤ 65536 := by
+                                    unfold validateRv32iV2 at hRv
+                                    cases hvm : validateModuleV2 opt with
+                                    | false => simp [hvm] at hRv
+                                    | true =>
+                                        simp only [hvm, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hRv
+                                        by_cases hfl : (plan.funcs.length != opt.functions.length) = true
+                                        · simp [hfl] at hRv
+                                        · simp only [hfl, Bool.false_eq_true, ↓reduceIte] at hRv
+                                          by_cases hcl : codeBytes.length > 65536
+                                          · simp [hcl] at hRv
+                                          · omega
+                                  have hEntLt : fplan.entryIdx < 16384 := by omega
+                                  have hV2 := v2_concrete_artifact_trapped orig opt cert plan codeBytes
+                                    orig.entryFunc fplan.entryIdx staticPeak hIr hRv
+                                    (by simp [hfp]) hPeak
+                                  rcases hV2 with ⟨fOrig', b0Orig, hfOrig', hb0Orig, hV2Exec⟩
+                                  rw [hf] at hfOrig'; cases hfOrig'
+                                  have hArgLe : argWords ≤ (if hasMem then 7 else 8) := by
+                                    dsimp only [hasMem]
+                                    by_cases hm : orig.memSize > 0
+                                    · simp only [hm, decide_true, ↓reduceIte] at hArgGt ⊢; omega
+                                    · simp only [hm, decide_false, Bool.false_eq_true, ↓reduceIte] at hArgGt ⊢; omega
+                                  have hStubLen : (emitBootStubBytes cfg fplan.entryIdx hasMem argWords).length = stubBytesLen :=
+                                    emitBootStubBytes_length cfg fplan.entryIdx hasMem argWords
+                                  have hCountArgs : countArgWords fOrig.valueTypes b0Orig.params = some argWords := by
+                                    simp only [funcEntryArgWords, hf, hb0Orig] at hArgW
+                                    exact hArgW
+                                  refine ⟨fOrig, b0Orig, hf, hb0Orig, by dsimp only [haltOffset, stubBytesLen]; omega, ?_, ?_⟩
+                                  · simp only [List.length_append, hStubLen]; omega
+                                  · intro args initMem fuel st0 hArgsMask hEval hCodeImg hArgsLd hLinLd hPc0
+                                    dsimp only
+                                    have hArity : args.length = b0Orig.params.length := by
+                                      unfold evalModuleV2 at hEval
+                                      cases hvm : validateModuleV2 orig with
+                                      | false => simp [hvm] at hEval
+                                      | true =>
+                                          simp only [hvm, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hf] at hEval
+                                          cases hAr : (args.length != fOrig.paramCount) with
+                                          | true => simp [hAr] at hEval
+                                          | false =>
+                                              have hB0Len : b0Orig.params.length = fOrig.paramCount := by
+                                                unfold validateModuleV2 at hvm; simp only [Bool.and_eq_true] at hvm
+                                                have hvf := List.all_eq_true.mp hvm.2 fOrig (List.mem_of_getElem? hf)
+                                                unfold validateFunctionV2 at hvf
+                                                cases h1 : (!isValidAsciiName fOrig.name || fOrig.blocks.isEmpty) with
+                                                | true => simp [h1] at hvf
+                                                | false =>
+                                                    simp only [h1, Bool.false_eq_true, ↓reduceIte, hb0Orig] at hvf
+                                                    cases hpc : (b0Orig.params.length != fOrig.paramCount) with
+                                                    | true => simp [hpc] at hvf
+                                                    | false => exact bne_eq_false_iff_eq.mp hpc
+                                              exact (bne_eq_false_iff_eq.mp hAr).trans hB0Len.symm
+                                    have hFlatLen : (flattenU64Args fOrig b0Orig.params args).length = argWords :=
+                                      countArgWords_len_flatten fOrig b0Orig.params args argWords hCountArgs hArity
+                                    have ⟨hCodeStub, hCodeText⟩ := codeLoaded_split hCodeImg
+                                    rw [hStubLen] at hCodeText
+                                    rcases stub_exec_to_entry hArgLe hFlatLen hEntLt hImgAlign
+                                        (by omega) hCodeStub hArgsLd hPc0 with
+                                      ⟨stEntry, hRunStub, hPcEntry, hMemEntry, hSpEntry, hRaEntry, hA0Entry, hFlatEntry⟩
+                                    let codeBase := cfg.imageBase + UInt32.ofNat stubBytesLen
+                                    have hCodeBaseNat : codeBase.toNat = imgLo + stubBytesLen :=
+                                      u32_add_ofNat_toNat (by omega)
+                                    have hCodeBaseAlign : codeBase.toNat % 4 = 0 := by
+                                      rw [hCodeBaseNat]; omega
+                                    have hCodeBaseBound : codeBase.toNat + codeBytes.length ≤ 4294967296 := by
+                                      rw [hCodeBaseNat]; omega
+                                    have hCodeMemDisj : MemDisjoint codeBase.toNat (codeBase.toNat + codeBytes.length)
+                                        memLo memHi := by
+                                      rw [hCodeBaseNat]
+                                      exact memDisjoint_sub_left hDisjImgMem (by omega) (by omega)
+                                    have hCodeStkDisj : MemDisjoint codeBase.toNat (codeBase.toNat + codeBytes.length)
+                                        ((readReg stEntry regSp).toNat - cfg.stackBudget.toNat) (readReg stEntry regSp).toNat := by
+                                      rw [hCodeBaseNat, hSpEntry]
+                                      exact memDisjoint_sub_left hDisjImgStk (by omega) (by omega)
+                                    have hMemStkDisj : MemDisjoint memLo memHi
+                                        ((readReg stEntry regSp).toNat - cfg.stackBudget.toNat) (readReg stEntry regSp).toNat := by
+                                      rw [hSpEntry]; exact hDisjMemStk
+                                    have hHaltNat : (cfg.imageBase + UInt32.ofNat haltOffset).toNat = imgLo + haltOffset :=
+                                      u32_add_ofNat_toNat (by omega)
+                                    have hRaAlign : (readReg stEntry regRa).toNat % 4 = 0 := by
+                                      rw [hRaEntry, hHaltNat]; omega
+                                    have hA0Pre : orig.memSize > 0 → readReg stEntry regA0 = cfg.memBase := by
+                                      intro hm; exact hA0Entry (by dsimp only [hasMem]; exact decide_eq_true hm)
+                                    have hFlatPre :
+                                        let flat := flattenU64Args fOrig b0Orig.params args
+                                        let startReg := if orig.memSize > 0 then regA1 else regA0
+                                        ∀ (k : Nat) (w : UInt32), flat[k]? = some w → readReg stEntry (startReg + k) = w := by
+                                      dsimp only
+                                      intro k w hkw
+                                      have hStEq : (if orig.memSize > 0 then regA1 else regA0) =
+                                          (if hasMem = true then regA1 else regA0) := by
+                                        dsimp only [hasMem]
+                                        by_cases hm : orig.memSize > 0 <;> simp [hm]
+                                      rw [hStEq]
+                                      exact hFlatEntry k w hkw
+                                    have hCodeTextE : CodeLoaded stEntry.mem codeBase codeBytes := by
+                                      rw [hMemEntry]; exact hCodeText
+                                    have hLinE : LinearMemLoaded stEntry.mem cfg.memBase initMem := by
+                                      rw [hMemEntry]; exact hLinLd
+                                    rcases hV2Exec args initMem fuel codeBase cfg.memBase
+                                        stEntry cfg.stackBudget.toNat
+                                        hArgsMask hEval hCodeBaseAlign hCodeBaseBound hMemAlign hMemHiLe
+                                        hCodeMemDisj hCodeTextE hLinE hPcEntry
+                                        (by rw [hSpEntry]; exact hSpAlign) hRaAlign
+                                        (by rw [hSpEntry]; omega) (by omega)
+                                        hCodeStkDisj hMemStkDisj hA0Pre hFlatPre with
+                                      ⟨stepsBody, trapPc, stFinal, hTAl, hTLo, hTHi, hRunBody, hTPc,
+                                        hCodeTextF, hOutF, hTWord, hTDec, hTPark⟩
+                                    rw [hSpEntry] at hOutF
+                                    rw [hMemEntry] at hOutF
+                                    have hRunStubA : RunAvoiding trapPc (setupInstrs + 1) st0 stEntry :=
+                                      runInStub_to_runAvoiding hRunStub fun i hi heq => by
+                                        have ht := congrArg UInt32.toNat heq
+                                        rw [u32_ofNat_mul4, u32_add_ofNat_toNat (by omega)] at ht
+                                        omega
+                                    have hRunTotal := runAvoiding_compose_runUntil hRunStubA hRunBody
+                                    have hStubStkDisj : MemDisjoint imgLo (imgLo + stubBytesLen) stkLo stkHi :=
+                                      memDisjoint_sub_left hDisjImgStk (Nat.le_refl _) (by omega)
+                                    have hStubMemDisj : MemDisjoint imgLo (imgLo + stubBytesLen) memLo memHi :=
+                                      memDisjoint_sub_left hDisjImgMem (Nat.le_refl _) (by omega)
+                                    have hCodeStubF : CodeLoaded stFinal.mem cfg.imageBase
+                                        (emitBootStubBytes cfg fplan.entryIdx hasMem argWords) :=
+                                      codeLoaded_of_memEqOutside2 hCodeStub (by rw [hStubLen]; omega)
+                                        (by rw [hStubLen]; exact hStubStkDisj)
+                                        (by rw [hStubLen]; exact hStubMemDisj) hOutF
+                                    have hCodeImgF : CodeLoaded stFinal.mem cfg.imageBase
+                                        (emitBootStubBytes cfg fplan.entryIdx hasMem argWords ++ codeBytes) :=
+                                      codeLoaded_append hCodeStubF (by rw [hStubLen]; exact hCodeTextF)
+                                    have hTrapNeHalt : trapPc ≠ cfg.imageBase + UInt32.ofNat haltOffset := by
+                                      intro heq
+                                      have ht := congrArg UInt32.toNat heq
+                                      rw [hHaltNat] at ht
+                                      omega
+                                    exact ⟨(setupInstrs + 1) + stepsBody, trapPc, stFinal, hTAl,
+                                      by rw [hCodeBaseNat] at hTLo; exact hTLo,
+                                      by rw [List.length_append, hStubLen]; rw [hCodeBaseNat] at hTHi; omega,
+                                      hTrapNeHalt, hRunTotal, hTPc, hCodeImgF, hOutF, hTWord, hTDec, hTPark⟩
   · simp [hVal] at hBuild
 
 end Magnetite.Proofs.Rv32iV2BootImage

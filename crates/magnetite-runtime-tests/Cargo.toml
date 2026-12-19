@@ -15,9 +15,9 @@ magnetite-v2-validator = { path = "../magnetite-v2-validator" }
 magnetite-v2-opt = { path = "../magnetite-v2-opt" }
 magnetite-wasm-core = { path = "../magnetite-wasm-core" }
 magnetite-rv32i-core = { path = "../magnetite-rv32i-core" }
-magnetite-cli = { path = "../magnetite-cli" }
 
 [dev-dependencies]
+magnetite-cli = { path = "../magnetite-cli" }
 spacewasm = { git = "https://github.com/nasa/spacewasm.git", rev = "3351f27b35c1082e99ce34cf1ddec6c0d460b62a", features = ["strict-assertions"] }
 wasmi = "=2.0.5"
 wasmparser = "=0.264.0"

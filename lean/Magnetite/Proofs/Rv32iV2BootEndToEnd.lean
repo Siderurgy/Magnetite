@@ -75,10 +75,13 @@ exact deployed flat image bytes (`startup_stub ++ verified_text`) starting direc
   are outside the hand-written base RV32I unified-memory model (`Magnetite.Rv32i.*`). Dual-engine
   boot tests on pinned official Sail RISC-V 0.17 and `rrs-lib` provide compatibility evidence,
   not proof.
-* **Error runs of `evalModuleV2`:** As in `Rv32iV2EndToEnd.lean`, execution is only constrained when
-  `evalModuleV2` returns `.ok (retVal, finalMem)`. If `evalModuleV2` returns `.error` (invalid
-  module, arity mismatch, OOB/misaligned memory access, or out-of-fuel), machine behavior is
-  unconstrained.
+* **Error runs of `evalModuleV2`:** If `evalModuleV2` returns `.error .trapped` (explicit
+  `TermV2.trap`, such as lowered Rust `Assert` failures), execution IS proved to spin cleanly at
+  a `.jal x0, 0` (`0x0000006F`) trap PC inside the verified `.text` section (distinct from
+  `haltPc`), preserving the entire flat image and memory outside stack and linear memory
+  (`rust_v2_boot_image_trapped`, `rust_v2_boot_image_trapped_of_rust_eval`,
+  `v2_concrete_boot_image_trapped`). For non-trap `.error` cases (invalid module, arity mismatch,
+  OOB/misaligned memory access, or insufficient fuel), machine behavior remains unconstrained.
 * **Recursive modules:** `build_rv32i_v2_boot_image` is deliberately fail-closed and rejects
   recursive call graphs (`static_peak_stack_v2 = None`) rather than emitting a boot image without
   a statically discharged stack bound.
@@ -201,5 +204,88 @@ theorem v2_concrete_boot_image_correct
     (hBuild : buildRv32iV2BootImage orig opt cert plan codeBytes cfg = some bootImg) :
     Rv32iV2BootImageCorrect orig cfg bootImg.imageBytes bootImg.haltOffset :=
   buildRv32iV2BootImage_sound orig opt cert plan codeBytes cfg bootImg hBuild
+
+/--
+**End-to-End Reset-to-Trap Soundness of the Extracted Rust Boot-Image Builder.**
+
+Whenever the Charon+Aeneas-extracted Rust function
+`magnetite_v2_validator::rv32i_image::build_rv32i_v2_boot_image` accepts
+`(orig, opt, cert, plan, codeBytes, cfg)` and returns `ok (some rustImg)`, the emitted flat image
+`rustImg.image_bytes` satisfies `Rv32iV2BootImageTrapped`: any explicit `.error .trapped` run of
+`orig` at `orig.entryFunc` spins cleanly at an inline `.jal x0, 0` (`0x0000006F`) trap PC inside
+the verified `.text` section (distinct from `haltPc`).
+-/
+theorem rust_v2_boot_image_trapped
+    (orig opt : magnetite_ir_v2.ModuleV2)
+    (cert : magnetite_ir_v2.magnetite_v2_validator.ir_opt.OptCert)
+    (plan : RPlan) (codeBytes : Slice Std.U8)
+    (cfg : RBootConfig) (rustImg : RBootImage)
+    (hBuild : magnetite_ir_v2.magnetite_v2_validator.rv32i_image.build_rv32i_v2_boot_image
+      orig opt cert plan codeBytes cfg = ok (some rustImg)) :
+    Rv32iV2BootImageTrapped (liftModuleV2 orig) (liftBootImageConfig cfg)
+      (bytesToList rustImg.image_bytes.val) rustImg.stub_bytes_len.val rustImg.halt_offset.val :=
+  buildRv32iV2BootImage_sound_trapped
+    (liftModuleV2 orig) (liftModuleV2 opt) (liftOptCert cert) (liftRv32iPlan plan)
+    (bytesToList codeBytes.val) (liftBootImageConfig cfg) (liftBootImage rustImg)
+    (build_rv32i_v2_boot_image_refines orig opt cert plan codeBytes cfg rustImg hBuild)
+
+/--
+**End-to-End Trapped Agreement Between Rust `eval_v2_module` and the Verified Bootable Flat Image.**
+-/
+theorem rust_v2_boot_image_trapped_of_rust_eval
+    (orig opt : magnetite_ir_v2.ModuleV2)
+    (cert : magnetite_ir_v2.magnetite_v2_validator.ir_opt.OptCert)
+    (plan : RPlan) (codeBytes : Slice Std.U8)
+    (cfg : RBootConfig) (rustImg : RBootImage)
+    (args : Slice Std.U64) (initMem : Slice Std.U8) (fuel : Std.U32)
+    (hBuild : magnetite_ir_v2.magnetite_v2_validator.rv32i_image.build_rv32i_v2_boot_image
+      orig opt cert plan codeBytes cfg = ok (some rustImg))
+    (hRustEval : magnetite_ir_v2.eval_v2_module orig orig.entry_func args initMem fuel = ok (.Err .Trapped)) :
+    ∃ fOrig b0Orig,
+      (liftModuleV2 orig).functions[(liftModuleV2 orig).entryFunc]? = some fOrig ∧
+      fOrig.blocks[0]? = some b0Orig ∧
+      rustImg.halt_offset.val + 4 ≤ rustImg.stub_bytes_len.val ∧
+      rustImg.stub_bytes_len.val ≤ (bytesToList rustImg.image_bytes.val).length ∧
+      (∀ (st0 : MachineState),
+        (∀ (j p : Nat) (v : UInt64) (ty : IntTy),
+          b0Orig.params[j]? = some p → (u64sToList args.val)[j]? = some v →
+          fOrig.valueTypes[p]? = some ty → maskVal ty v = v) →
+        CodeLoaded st0.mem (u32ToUInt32 cfg.image_base) (bytesToList rustImg.image_bytes.val) →
+        ArgsLoaded st0.mem (u32ToUInt32 cfg.args_base)
+          (flattenU64Args fOrig b0Orig.params (u64sToList args.val)) →
+        LinearMemLoaded st0.mem (u32ToUInt32 cfg.mem_base) (bytesToList initMem.val) →
+        st0.pc = u32ToUInt32 cfg.image_base →
+        let haltPc := u32ToUInt32 cfg.image_base + UInt32.ofNat rustImg.halt_offset.val
+        ∃ (steps : Nat) (trapPc : UInt32) (stFinal : MachineState),
+          trapPc.toNat % 4 = 0 ∧
+          (u32ToUInt32 cfg.image_base).toNat + rustImg.stub_bytes_len.val ≤ trapPc.toNat ∧
+          trapPc.toNat + 4 ≤ (u32ToUInt32 cfg.image_base).toNat + (bytesToList rustImg.image_bytes.val).length ∧
+          trapPc ≠ haltPc ∧
+          (∀ stepFuel, steps ≤ stepFuel → runUntilPcUnified trapPc stepFuel st0 = .ok stFinal) ∧
+          stFinal.pc = trapPc ∧
+          CodeLoaded stFinal.mem (u32ToUInt32 cfg.image_base) (bytesToList rustImg.image_bytes.val) ∧
+          MemEqOutside2 stFinal.mem st0.mem
+            (cfg.stack_top.val - cfg.stack_budget.val) cfg.stack_top.val
+            cfg.mem_base.val (cfg.mem_base.val + orig.mem_size.val) ∧
+          readWordLE stFinal.mem trapPc = some 0x0000006F ∧
+          Magnetite.Rv32i.Encode.decodeInstr 0x0000006F = some (.jal Magnetite.Rv32i.regZero 0) ∧
+          stepUnified stFinal = .ok { stFinal with steps := stFinal.steps + 1 }) := by
+  rcases rust_v2_boot_image_trapped orig opt cert plan codeBytes cfg rustImg hBuild with
+    ⟨fOrig, b0Orig, hfOrig, hb0Orig, hHaltBnd, hStubBnd, hExec⟩
+  refine ⟨fOrig, b0Orig, hfOrig, hb0Orig, hHaltBnd, hStubBnd, ?_⟩
+  intro st0 hArgsMask hCode hArgsLd hLinLd hPc0
+  have hEval := eval_v2_module_trapped_spec orig orig.entry_func args initMem fuel hRustEval
+  exact hExec (u64sToList args.val) (bytesToList initMem.val) fuel.val st0
+    hArgsMask hEval hCode hArgsLd hLinLd hPc0
+
+/--
+**Per-Output Concrete Boot-Image Trapped Theorem (`v2_concrete_boot_image_trapped`).**
+-/
+theorem v2_concrete_boot_image_trapped
+    (orig opt : ModuleV2) (cert : OptCert) (plan : Rv32iPlan) (codeBytes : List UInt8)
+    (cfg : BootImageConfig) (bootImg : BootImage)
+    (hBuild : buildRv32iV2BootImage orig opt cert plan codeBytes cfg = some bootImg) :
+    Rv32iV2BootImageTrapped orig cfg bootImg.imageBytes bootImg.stubBytesLen bootImg.haltOffset :=
+  buildRv32iV2BootImage_sound_trapped orig opt cert plan codeBytes cfg bootImg hBuild
 
 end Magnetite.Proofs.Rv32iV2BootEndToEnd

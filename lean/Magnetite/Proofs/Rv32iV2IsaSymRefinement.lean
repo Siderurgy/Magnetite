@@ -4556,6 +4556,9 @@ theorem lower_ir_block_sym_mono {a a' : RSymArena} {m : magnetite_ir_v2.ModuleV2
           rcases ok_bind_elim h with ⟨⟨z0, a3⟩, hz0, h⟩; simp only [uncurry_apply_pair] at h
           have hm3 := c32_mono hz0
           cases htm : blk.term with
+          | Trap =>
+              rw [htm] at h; dsimp only at h
+              simp only [ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨_, rfl⟩; omega
           | Jump _ args =>
               rw [htm] at h; dsimp only at h
               rcases ok_bind_elim h with ⟨o1, _, h⟩
@@ -4630,6 +4633,9 @@ theorem lower_ir_block_sym_refines {a a' : RSymArena} {m : magnetite_ir_v2.Modul
           -- Monotonicity of tail + `st.effects = res.effects`
           have hTailBounds : a3.nodes.val.length ≤ a'.nodes.val.length ∧ st.effects = res.effects := by
             cases htm : blk.term with
+            | Trap =>
+                rw [htm] at h; dsimp only at h
+                simp only [ok.injEq, Prod.mk.injEq, Option.some.injEq] at h; rcases h with ⟨rfl, rfl⟩; exact ⟨Nat.le_refl _, rfl⟩
             | Jump _ args =>
                 rw [htm] at h; dsimp only at h
                 rcases ok_bind_elim h with ⟨o1, _, h⟩
@@ -4793,5 +4799,10 @@ theorem lower_ir_block_sym_refines {a a' : RSymArena} {m : magnetite_ir_v2.Modul
                           simp only [u32sToNatList] at hgp1 hgp2
                           rw [hgp1, hgp2]
                           simp [liftIrBlockSym, u32PairsToNat, ← hres1, ← hres2, hCsV]
+          | Trap =>
+              rw [htm] at h; dsimp only at h; simp only [liftBlockV2, htm, liftTermV2] at h ⊢
+              simp only [ok.injEq, Prod.mk.injEq, Option.some.injEq] at h; rcases h with ⟨rfl, rfl⟩
+              refine ⟨?_, w3, hmAll⟩
+              simp [liftIrBlockSym, u32PairsToNat, alloc.vec.Vec.new]
 
 end Magnetite.Proofs.Rv32iV2IsaSymRefinement

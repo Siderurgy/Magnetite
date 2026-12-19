@@ -1950,6 +1950,130 @@ theorem execMachEffects_append {fw : Nat → Nat} {peakBound : Nat} {m : ModuleV
         hargs hcf hcb0 hlen hmask hflat hfq hev hpk hrm heff
         (ih (by simpa [Nat.add_assoc, Nat.add_comm 1] using h2))
 
+/-- Concrete semantics of a sequence of `MachEffect`s that encounters a trapped nested call at
+    some point along the sequence (every preceding effect succeeds). -/
+inductive ExecMachEffectsTrap (fw : Nat → Nat) (peakBound : Nat) (m : ModuleV2) (nodes : List Sym32) (mb : UInt32)
+    (ps : List UInt64) (allEffs : List (UInt32 × UInt32)) :
+    Nat → List MachEffect → List UInt8 → Nat → Prop where
+  | load32 (k : Nat) (w : MemWidth) (signed : Bool) (addrSym : Nat) (rest : List MachEffect)
+      (mem : List UInt8) (fuel : Nat) (raw : UInt64) :
+      addrSym < nodes.length →
+      w ≠ .dword →
+      memLoadLE mem (evalSym32 nodes mb ps allEffs addrSym) w = .ok raw →
+      allEffs[k]? = some (rvLoadResult32 w signed raw, 0) →
+      ExecMachEffectsTrap fw peakBound m nodes mb ps allEffs (k + 1) rest mem fuel →
+      ExecMachEffectsTrap fw peakBound m nodes mb ps allEffs k (.load32 w signed addrSym :: rest) mem fuel
+  | store32 (k : Nat) (w : MemWidth) (addrSym valSym : Nat) (rest : List MachEffect)
+      (mem mem' : List UInt8) (fuel : Nat) :
+      addrSym < nodes.length →
+      valSym < nodes.length →
+      w ≠ .dword →
+      memStoreLE mem (evalSym32 nodes mb ps allEffs addrSym) w (evalSym32 nodes mb ps allEffs valSym).toUInt64 = .ok mem' →
+      ExecMachEffectsTrap fw peakBound m nodes mb ps allEffs (k + 1) rest mem' fuel →
+      ExecMachEffectsTrap fw peakBound m nodes mb ps allEffs k (.store32 w addrSym valSym :: rest) mem fuel
+  | callOk (k : Nat) (callee : Nat) (argSyms : List Nat) (rest : List MachEffect)
+      (cf : FunctionV2) (cb0 : BlockV2) (args64 : List UInt64) (retVal : UInt64)
+      (mem mem' : List UInt8) (fuel fuel' remFuel : Nat) :
+      (∀ a ∈ argSyms, a < nodes.length) →
+      m.functions[callee]? = some cf →
+      cf.blocks[0]? = some cb0 →
+      args64.length = cb0.params.length →
+      (∀ (j : Nat) (p : Nat) (v : UInt64) (ty : IntTy),
+        cb0.params[j]? = some p → args64[j]? = some v → cf.valueTypes[p]? = some ty → maskVal ty v = v) →
+      flattenU64Args cf cb0.params args64 = argSyms.map (evalSym32 nodes mb ps allEffs) →
+      fuel = fuel' + 1 →
+      evalFuncV2 m callee args64 mem (fuel' + 1) = .ok (retVal, mem', remFuel) →
+      evalFuncV2Peak fw m callee args64 mem (fuel' + 1) ≤ peakBound →
+      maskVal cf.retTy retVal = retVal →
+      allEffs[k]? = some (lo32 retVal, hi32 retVal) →
+      ExecMachEffectsTrap fw peakBound m nodes mb ps allEffs (k + 1) rest mem' (min remFuel fuel') →
+      ExecMachEffectsTrap fw peakBound m nodes mb ps allEffs k (.call callee argSyms :: rest) mem fuel
+  | callTrap (k : Nat) (callee : Nat) (argSyms : List Nat) (rest : List MachEffect)
+      (cf : FunctionV2) (cb0 : BlockV2) (args64 : List UInt64)
+      (mem : List UInt8) (fuel fuel' : Nat) :
+      (∀ a ∈ argSyms, a < nodes.length) →
+      m.functions[callee]? = some cf →
+      cf.blocks[0]? = some cb0 →
+      args64.length = cb0.params.length →
+      (∀ (j : Nat) (p : Nat) (v : UInt64) (ty : IntTy),
+        cb0.params[j]? = some p → args64[j]? = some v → cf.valueTypes[p]? = some ty → maskVal ty v = v) →
+      flattenU64Args cf cb0.params args64 = argSyms.map (evalSym32 nodes mb ps allEffs) →
+      fuel = fuel' + 1 →
+      evalFuncV2 m callee args64 mem (fuel' + 1) = .error .trapped →
+      evalFuncV2Peak fw m callee args64 mem (fuel' + 1) ≤ peakBound →
+      ExecMachEffectsTrap fw peakBound m nodes mb ps allEffs k (.call callee argSyms :: rest) mem fuel
+
+theorem execMachEffectsTrap_ext {fw : Nat → Nat} {peakBound : Nat} {m : ModuleV2} {n1 n2 : List Sym32} (hExt : Sym32ArenaExt n1 n2)
+    {mb : UInt32} {ps : List UInt64} {allEffs : List (UInt32 × UInt32)}
+    {k : Nat} {effs : List MachEffect} {mem0 : List UInt8} {f0 : Nat}
+    (h : ExecMachEffectsTrap fw peakBound m n1 mb ps allEffs k effs mem0 f0) :
+    ExecMachEffectsTrap fw peakBound m n2 mb ps allEffs k effs mem0 f0 := by
+  induction h with
+  | load32 k w signed addrSym rest mem fuel raw hlt hnd hld heff _ ih =>
+      exact .load32 k w signed addrSym rest mem fuel raw
+        (Nat.lt_of_lt_of_le hlt hExt.1) hnd
+        (by rw [evalSym32_ext hExt mb ps allEffs _ hlt]; exact hld) heff ih
+  | store32 k w addrSym valSym rest mem mem' fuel ha hv hnd hst _ ih =>
+      exact .store32 k w addrSym valSym rest mem mem' fuel
+        (Nat.lt_of_lt_of_le ha hExt.1) (Nat.lt_of_lt_of_le hv hExt.1) hnd
+        (by rw [evalSym32_ext hExt mb ps allEffs _ ha, evalSym32_ext hExt mb ps allEffs _ hv]; exact hst) ih
+  | callOk k callee argSyms rest cf cb0 args64 retVal mem mem' fuel fuel' remFuel
+      hargs hcf hcb0 hlen hmask hflat hfq hev hpk hrm heff _ ih =>
+      refine .callOk k callee argSyms rest cf cb0 args64 retVal mem mem' fuel fuel' remFuel
+        (fun a ha => Nat.lt_of_lt_of_le (hargs a ha) hExt.1) hcf hcb0 hlen hmask ?_ hfq hev hpk hrm heff ih
+      rw [hflat]
+      apply List.map_congr_left
+      intro a ha; exact (evalSym32_ext hExt mb ps allEffs a (hargs a ha)).symm
+  | callTrap k callee argSyms rest cf cb0 args64 mem fuel fuel'
+      hargs hcf hcb0 hlen hmask hflat hfq hev hpk =>
+      refine .callTrap k callee argSyms rest cf cb0 args64 mem fuel fuel'
+        (fun a ha => Nat.lt_of_lt_of_le (hargs a ha) hExt.1) hcf hcb0 hlen hmask ?_ hfq hev hpk
+      rw [hflat]
+      apply List.map_congr_left
+      intro a ha; exact (evalSym32_ext hExt mb ps allEffs a (hargs a ha)).symm
+
+theorem execMachEffectsTrap_prepend_ok {fw : Nat → Nat} {peakBound : Nat} {m : ModuleV2} {nodes : List Sym32} {mb : UInt32}
+    {ps : List UInt64} {allEffs : List (UInt32 × UInt32)}
+    {k : Nat} {e1 e2 : List MachEffect} {mem0 mem1 : List UInt8} {f0 f1 : Nat}
+    (h1 : ExecMachEffects fw peakBound m nodes mb ps allEffs k e1 mem0 f0 mem1 f1)
+    (h2 : ExecMachEffectsTrap fw peakBound m nodes mb ps allEffs (k + e1.length) e2 mem1 f1) :
+    ExecMachEffectsTrap fw peakBound m nodes mb ps allEffs k (e1 ++ e2) mem0 f0 := by
+  induction h1 with
+  | nil k mem fuel => simpa using h2
+  | load32 k w signed addrSym rest mem memMid fuel fuelMid raw hlt hnd hld heff _ ih =>
+      simp only [List.cons_append]
+      exact .load32 k w signed addrSym (rest ++ e2) mem fuel raw hlt hnd hld heff
+        (ih (by simpa [Nat.add_assoc, Nat.add_comm 1] using h2))
+  | store32 k w addrSym valSym rest mem mem' memMid fuel fuelMid ha hv hnd hst _ ih =>
+      simp only [List.cons_append]
+      exact .store32 k w addrSym valSym (rest ++ e2) mem mem' fuel ha hv hnd hst
+        (ih (by simpa [Nat.add_assoc, Nat.add_comm 1] using h2))
+  | call k callee argSyms rest cf cb0 args64 retVal mem mem' memMid fuel fuel' remFuel fuelMid
+      hargs hcf hcb0 hlen hmask hflat hfq hev hpk hrm heff _ ih =>
+      simp only [List.cons_append]
+      exact .callOk k callee argSyms (rest ++ e2) cf cb0 args64 retVal mem mem' fuel fuel' remFuel
+        hargs hcf hcb0 hlen hmask hflat hfq hev hpk hrm heff
+        (ih (by simpa [Nat.add_assoc, Nat.add_comm 1] using h2))
+
+theorem execMachEffectsTrap_append_tail {fw : Nat → Nat} {peakBound : Nat} {m : ModuleV2} {nodes : List Sym32} {mb : UInt32}
+    {ps : List UInt64} {allEffs : List (UInt32 × UInt32)}
+    {k : Nat} {e1 e2 : List MachEffect} {mem0 : List UInt8} {f0 : Nat}
+    (h1 : ExecMachEffectsTrap fw peakBound m nodes mb ps allEffs k e1 mem0 f0) :
+    ExecMachEffectsTrap fw peakBound m nodes mb ps allEffs k (e1 ++ e2) mem0 f0 := by
+  induction h1 with
+  | load32 k w signed addrSym rest mem fuel raw hlt hnd hld heff _ ih =>
+      exact .load32 k w signed addrSym (rest ++ e2) mem fuel raw hlt hnd hld heff ih
+  | store32 k w addrSym valSym rest mem mem' fuel ha hv hnd hst _ ih =>
+      exact .store32 k w addrSym valSym (rest ++ e2) mem mem' fuel ha hv hnd hst ih
+  | callOk k callee argSyms rest cf cb0 args64 retVal mem mem' fuel fuel' remFuel
+      hargs hcf hcb0 hlen hmask hflat hfq hev hpk hrm heff _ ih =>
+      exact .callOk k callee argSyms (rest ++ e2) cf cb0 args64 retVal mem mem' fuel fuel' remFuel
+        hargs hcf hcb0 hlen hmask hflat hfq hev hpk hrm heff ih
+  | callTrap k callee argSyms rest cf cb0 args64 mem fuel fuel'
+      hargs hcf hcb0 hlen hmask hflat hfq hev hpk =>
+      exact .callTrap k callee argSyms (rest ++ e2) cf cb0 args64 mem fuel fuel'
+        hargs hcf hcb0 hlen hmask hflat hfq hev hpk
+
 theorem execMachEffects_effs_ext {nodes : List Sym32} {mb : UInt32}
     {ps : List UInt64} {effs1 effs2 : List (UInt32 × UInt32)}
     (hExtE : effs1.length ≤ effs2.length ∧ ∀ (j : Nat), j < effs1.length → effs2[j]? = effs1[j]?)
@@ -3523,33 +3647,1029 @@ private theorem gatherEdgePairs_sim {f : FunctionV2} {nodes : List Sym32} {mb : 
                                     rcases hp with ⟨rfl, rfl⟩; subst hv; exact ⟨hslo, hshi⟩
                                 | succ j' => exact hRec.2.2.2 j' v lo' hi' hv hp
 
-/-- Single-instruction lowering simulation (`irLowerOneInstr` vs `evalV2Core`). -/
-private theorem irLowerOneInstr_sim {fw : Nat → Nat} {peakBound : Nat} {m : ModuleV2} {f : FunctionV2} {fi bi : Nat}
+private theorem arenaIntern32_ext_pure (n : List Sym32) (nd : Sym32) :
+    Sym32ArenaExt n (arenaIntern32 n nd).1 := by
+  unfold arenaIntern32
+  cases findSym32At n nd 0 with
+  | some _ => exact sym32ArenaExt_refl n
+  | none => exact ⟨by simp, fun i hi => by simp [List.getElem?_append_left hi]⟩
+
+private theorem c32_ext_pure (n : List Sym32) (v : UInt32) : Sym32ArenaExt n (c32 n v).1 :=
+  arenaIntern32_ext_pure n (.const v)
+
+private theorem mkOp32Fuel_ext_pure : ∀ (fuel : Nat) (n : List Sym32) (op : RvAluOp) (lhs rhs : Nat),
+    Sym32ArenaExt n (mkOp32Fuel fuel n op lhs rhs).1
+  | 0, n, op, lhs, rhs => arenaIntern32_ext_pure n (.op op lhs rhs)
+  | fuel + 1, n, op, lhs, rhs => by
+      unfold mkOp32Fuel
+      cases planOp32 n op lhs rhs with
+      | existing _ => exact sym32ArenaExt_refl n
+      | const c => exact arenaIntern32_ext_pure n (.const c)
+      | reassocMem mb off add =>
+          exact sym32ArenaExt_trans (mkOp32Fuel_ext_pure fuel n .add off add)
+            (mkOp32Fuel_ext_pure fuel _ .add mb _)
+      | reassocConst x sum =>
+          exact sym32ArenaExt_trans (arenaIntern32_ext_pure n (.const sum))
+            (mkOp32Fuel_ext_pure fuel _ .add x _)
+      | node op' nl nr => exact arenaIntern32_ext_pure n (.op op' nl nr)
+
+private theorem mkOp32_ext_pure (n : List Sym32) (op : RvAluOp) (lhs rhs : Nat) :
+    Sym32ArenaExt n (mkOp32 n op lhs rhs).1 :=
+  mkOp32Fuel_ext_pure _ n op lhs rhs
+
+private theorem maskSym32_ext_pure (n : List Sym32) (ty : IntTy) (x : Nat) :
+    Sym32ArenaExt n (maskSym32 n ty x).1 := by
+  unfold maskSym32
+  cases ty <;> try exact sym32ArenaExt_refl n
+  all_goals dsimp only; exact sym32ArenaExt_trans (c32_ext_pure _ _) (mkOp32_ext_pure _ _ _ _)
+
+private theorem sextSym32_ext_pure (n : List Sym32) (ty : IntTy) (x : Nat) :
+    Sym32ArenaExt n (sextSym32 n ty x).1 := by
+  unfold sextSym32
+  cases ty <;> try exact sym32ArenaExt_refl n
+  all_goals
+    dsimp only
+    exact sym32ArenaExt_trans (c32_ext_pure _ _)
+      (sym32ArenaExt_trans (mkOp32_ext_pure _ _ _ _) (mkOp32_ext_pure _ _ _ _))
+
+private theorem shiftMaskSym32_ext_pure (n : List Sym32) (ty : IntTy) (b : Nat) :
+    Sym32ArenaExt n (shiftMaskSym32 n ty b).1 := by
+  unfold shiftMaskSym32
+  cases ty <;> try exact sym32ArenaExt_refl n
+  all_goals dsimp only; exact sym32ArenaExt_trans (c32_ext_pure _ _) (mkOp32_ext_pure _ _ _ _)
+
+private theorem lowerLt64Aux_ext_pure (n : List Sym32) (hiOp : RvAluOp) (one aLo aHi bLo bHi : Nat) :
+    Sym32ArenaExt n (lowerLt64Aux n hiOp one aLo aHi bLo bHi).1 := by
+  unfold lowerLt64Aux; dsimp only
+  exact sym32ArenaExt_trans (mkOp32_ext_pure _ _ _ _)
+    (sym32ArenaExt_trans (mkOp32_ext_pure _ _ _ _)
+      (sym32ArenaExt_trans (mkOp32_ext_pure _ _ _ _)
+        (sym32ArenaExt_trans (mkOp32_ext_pure _ _ _ _)
+          (sym32ArenaExt_trans (mkOp32_ext_pure _ _ _ _)
+            (mkOp32_ext_pure _ _ _ _)))))
+
+private theorem lowerBinOpSym64_ext_pure (n : List Sym32) (op : BinOpV2) (aLo aHi bLo bHi : Nat) :
+    Sym32ArenaExt n (lowerBinOpSym64 n op aLo aHi bLo bHi).1 := by
+  unfold lowerBinOpSym64
+  refine sym32ArenaExt_trans (sym32ArenaExt_trans (c32_ext_pure n 0) (c32_ext_pure (c32 n 0).1 1)) ?_
+  cases op <;> dsimp only
+  case add | sub | eq | ne =>
+    exact sym32ArenaExt_trans (mkOp32_ext_pure _ _ _ _)
+      (sym32ArenaExt_trans (mkOp32_ext_pure _ _ _ _)
+        (sym32ArenaExt_trans (mkOp32_ext_pure _ _ _ _) (mkOp32_ext_pure _ _ _ _)))
+  case and | or | xor =>
+    exact sym32ArenaExt_trans (mkOp32_ext_pure _ _ _ _) (mkOp32_ext_pure _ _ _ _)
+  case ltU | gtU | ltS | gtS =>
+    exact lowerLt64Aux_ext_pure _ _ _ _ _ _ _
+  case leU | geU | leS | geS =>
+    exact sym32ArenaExt_trans (c32_ext_pure _ _)
+      (sym32ArenaExt_trans (c32_ext_pure _ _)
+        (sym32ArenaExt_trans (lowerLt64Aux_ext_pure _ _ _ _ _ _ _) (mkOp32_ext_pure _ _ _ _)))
+  case shl | shrU =>
+    have s2 := c32_ext_pure (c32 (c32 n 0).1 1).1 26
+    have s3 := c32_ext_pure (c32 (c32 (c32 n 0).1 1).1 26).1 31
+    have s4 := c32_ext_pure (c32 (c32 (c32 (c32 n 0).1 1).1 26).1 31).1 0xFFFFFFFF
+    have hChain : ∀ {a b c : List Sym32}, Sym32ArenaExt a b → Sym32ArenaExt b c → Sym32ArenaExt a c :=
+      fun h1 h2 => sym32ArenaExt_trans h1 h2
+    refine hChain s2 (hChain s3 (hChain s4 ?_))
+    have mStep : ∀ (m : List Sym32) (op : RvAluOp) (x y : Nat), Sym32ArenaExt m (mkOp32 m op x y).1 :=
+      mkOp32_ext_pure
+    apply hChain (mStep _ _ _ _); apply hChain (mStep _ _ _ _); apply hChain (mStep _ _ _ _)
+    apply hChain (mStep _ _ _ _); apply hChain (mStep _ _ _ _); apply hChain (mStep _ _ _ _)
+    apply hChain (mStep _ _ _ _); apply hChain (mStep _ _ _ _); apply hChain (mStep _ _ _ _)
+    apply hChain (mStep _ _ _ _); apply hChain (mStep _ _ _ _); apply hChain (mStep _ _ _ _)
+    apply hChain (mStep _ _ _ _); exact mStep _ _ _ _
+  case shrS =>
+    have s2 := c32_ext_pure (c32 (c32 n 0).1 1).1 26
+    have s3 := c32_ext_pure (c32 (c32 (c32 n 0).1 1).1 26).1 31
+    have s4 := c32_ext_pure (c32 (c32 (c32 (c32 n 0).1 1).1 26).1 31).1 0xFFFFFFFF
+    have hChain : ∀ {a b c : List Sym32}, Sym32ArenaExt a b → Sym32ArenaExt b c → Sym32ArenaExt a c :=
+      fun h1 h2 => sym32ArenaExt_trans h1 h2
+    refine hChain s2 (hChain s3 (hChain s4 ?_))
+    have mStep : ∀ (m : List Sym32) (op : RvAluOp) (x y : Nat), Sym32ArenaExt m (mkOp32 m op x y).1 :=
+      mkOp32_ext_pure
+    apply hChain (mStep _ _ _ _); apply hChain (mStep _ _ _ _); apply hChain (mStep _ _ _ _)
+    apply hChain (mStep _ _ _ _); apply hChain (mStep _ _ _ _); apply hChain (mStep _ _ _ _)
+    apply hChain (mStep _ _ _ _); apply hChain (mStep _ _ _ _); apply hChain (mStep _ _ _ _)
+    apply hChain (mStep _ _ _ _); apply hChain (mStep _ _ _ _); apply hChain (mStep _ _ _ _)
+    apply hChain (mStep _ _ _ _); apply hChain (mStep _ _ _ _); apply hChain (mStep _ _ _ _)
+    apply hChain (mStep _ _ _ _); exact mStep _ _ _ _
+
+private theorem lowerBinOpSym_ext_pure (n : List Sym32) (op : BinOpV2) (opTy : IntTy) (aLo aHi bLo bHi : Nat) :
+    Sym32ArenaExt n (lowerBinOpSym n op opTy aLo aHi bLo bHi).1 := by
+  unfold lowerBinOpSym
+  by_cases h64 : opTy.is64 = true
+  · simp only [h64, ↓reduceIte]; exact lowerBinOpSym64_ext_pure n op aLo aHi bLo bHi
+  · simp only [h64, Bool.false_eq_true, ↓reduceIte]
+    refine sym32ArenaExt_trans (sym32ArenaExt_trans (c32_ext_pure n 0) (c32_ext_pure (c32 n 0).1 1)) ?_
+    cases op <;> dsimp only
+    case add | sub =>
+      exact sym32ArenaExt_trans (mkOp32_ext_pure _ _ _ _) (maskSym32_ext_pure _ _ _)
+    case and | or | xor | ltU | gtU =>
+      exact mkOp32_ext_pure _ _ _ _
+    case shl =>
+      exact sym32ArenaExt_trans (shiftMaskSym32_ext_pure _ _ _)
+        (sym32ArenaExt_trans (mkOp32_ext_pure _ _ _ _) (maskSym32_ext_pure _ _ _))
+    case shrU =>
+      exact sym32ArenaExt_trans (shiftMaskSym32_ext_pure _ _ _) (mkOp32_ext_pure _ _ _ _)
+    case shrS =>
+      exact sym32ArenaExt_trans (sextSym32_ext_pure _ _ _)
+        (sym32ArenaExt_trans (shiftMaskSym32_ext_pure _ _ _)
+          (sym32ArenaExt_trans (mkOp32_ext_pure _ _ _ _) (maskSym32_ext_pure _ _ _)))
+    case eq | ne | leU | geU =>
+      exact sym32ArenaExt_trans (mkOp32_ext_pure _ _ _ _) (mkOp32_ext_pure _ _ _ _)
+    case ltS | gtS =>
+      exact sym32ArenaExt_trans (sextSym32_ext_pure _ _ _)
+        (sym32ArenaExt_trans (sextSym32_ext_pure _ _ _) (mkOp32_ext_pure _ _ _ _))
+    case leS | geS =>
+      exact sym32ArenaExt_trans (sextSym32_ext_pure _ _ _)
+        (sym32ArenaExt_trans (sextSym32_ext_pure _ _ _)
+          (sym32ArenaExt_trans (mkOp32_ext_pure _ _ _ _) (mkOp32_ext_pure _ _ _ _)))
+
+private theorem lowerCastSym_ext_pure (n : List Sym32) (op : CastOp) (srcTy dstTy : IntTy) (sLo sHi : Nat) :
+    Sym32ArenaExt n (lowerCastSym n op srcTy dstTy sLo sHi).1 := by
+  unfold lowerCastSym; dsimp only
+  refine sym32ArenaExt_trans (c32_ext_pure n 0) ?_
+  cases op <;> dsimp only
+  · exact sym32ArenaExt_refl _
+  · by_cases hd : dstTy.is64 = true
+    · simp only [hd, ↓reduceIte]
+      exact sym32ArenaExt_trans (sextSym32_ext_pure _ _ _)
+        (sym32ArenaExt_trans (c32_ext_pure _ _) (mkOp32_ext_pure _ _ _ _))
+    · simp only [hd, Bool.false_eq_true, ↓reduceIte]
+      exact sym32ArenaExt_trans (sextSym32_ext_pure _ _ _) (maskSym32_ext_pure _ _ _)
+  · exact maskSym32_ext_pure _ _ _
+  · cases dstTy.is64 <;> exact sym32ArenaExt_refl _
+
+private theorem irLowerLoad_ext_pure (n : List Sym32) (w : MemWidth) (signed : Bool) (dstTy : IntTy)
+    (addrSym : Nat) (effs : List MachEffect) :
+    Sym32ArenaExt n (irLowerLoad n w signed dstTy addrSym effs).1 ∧
+    ∃ newEffs, (irLowerLoad n w signed dstTy addrSym effs).2.1 = effs ++ newEffs := by
+  unfold irLowerLoad
+  cases w <;> dsimp only
+  · by_cases h1 : (signed && decide (dstTy.bitWidth > 8)) = true
+    · simp only [h1, ↓reduceIte]
+      by_cases h2 : dstTy.is64 = true
+      · simp only [h2, ↓reduceIte]
+        exact ⟨sym32ArenaExt_trans (c32_ext_pure _ _)
+          (sym32ArenaExt_trans (arenaIntern32_ext_pure _ _)
+            (sym32ArenaExt_trans (c32_ext_pure _ _) (mkOp32_ext_pure _ _ _ _))), [_], rfl⟩
+      · simp only [h2, Bool.false_eq_true, ↓reduceIte]
+        exact ⟨sym32ArenaExt_trans (c32_ext_pure _ _)
+          (sym32ArenaExt_trans (arenaIntern32_ext_pure _ _) (maskSym32_ext_pure _ _ _)), [_], rfl⟩
+    · simp only [h1, Bool.false_eq_true, ↓reduceIte]
+      exact ⟨sym32ArenaExt_trans (c32_ext_pure _ _) (arenaIntern32_ext_pure _ _), [_], rfl⟩
+  · by_cases h1 : (signed && decide (dstTy.bitWidth > 16)) = true
+    · simp only [h1, ↓reduceIte]
+      by_cases h2 : dstTy.is64 = true
+      · simp only [h2, ↓reduceIte]
+        exact ⟨sym32ArenaExt_trans (c32_ext_pure _ _)
+          (sym32ArenaExt_trans (arenaIntern32_ext_pure _ _)
+            (sym32ArenaExt_trans (c32_ext_pure _ _) (mkOp32_ext_pure _ _ _ _))), [_], rfl⟩
+      · simp only [h2, Bool.false_eq_true, ↓reduceIte]
+        exact ⟨sym32ArenaExt_trans (c32_ext_pure _ _) (arenaIntern32_ext_pure _ _), [_], rfl⟩
+    · simp only [h1, Bool.false_eq_true, ↓reduceIte]
+      exact ⟨sym32ArenaExt_trans (c32_ext_pure _ _) (arenaIntern32_ext_pure _ _), [_], rfl⟩
+  · by_cases h2 : (signed && dstTy.is64) = true
+    · simp only [h2, ↓reduceIte]
+      exact ⟨sym32ArenaExt_trans (c32_ext_pure _ _)
+        (sym32ArenaExt_trans (arenaIntern32_ext_pure _ _)
+          (sym32ArenaExt_trans (c32_ext_pure _ _) (mkOp32_ext_pure _ _ _ _))), [_], rfl⟩
+    · simp only [h2, Bool.false_eq_true, ↓reduceIte]
+      exact ⟨sym32ArenaExt_trans (c32_ext_pure _ _) (arenaIntern32_ext_pure _ _), [_], rfl⟩
+  · refine ⟨sym32ArenaExt_trans (c32_ext_pure _ _)
+      (sym32ArenaExt_trans (c32_ext_pure _ _)
+        (sym32ArenaExt_trans (mkOp32_ext_pure _ _ _ _)
+          (sym32ArenaExt_trans (arenaIntern32_ext_pure _ _) (arenaIntern32_ext_pure _ _)))),
+      [.load32 .word false addrSym,
+       .load32 .word false (mkOp32 (c32 (c32 n 0).1 4).1 .add addrSym (c32 (c32 n 0).1 4).2).2],
+      by simp [List.append_assoc]⟩
+
+private theorem irLowerOneInstr_ext_effs {m : ModuleV2} {f : FunctionV2}
+    {n n1 : List Sym32} {vlo vhi vlo1 vhi1 : List Nat} {vdef vdef1 : List Bool}
+    {effs effs1 : List MachEffect} {instr : InstrV2}
+    (h : irLowerOneInstr m f n vlo vhi vdef effs instr = some (n1, vlo1, vhi1, vdef1, effs1)) :
+    Sym32ArenaExt n n1 ∧ ∃ newEffs, effs1 = effs ++ newEffs := by
+  unfold irLowerOneInstr at h; dsimp only at h
+  cases instr with
+  | const dst ty val =>
+      by_cases hd : (dst < vlo.length && dst < vhi.length && dst < vdef.length) = true
+      · simp only [hd, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
+        rcases h with ⟨rfl, _, _, _, rfl⟩
+        exact ⟨sym32ArenaExt_trans (c32_ext_pure _ _) (sym32ArenaExt_trans (c32_ext_pure _ _) (c32_ext_pure _ _)), [], by simp⟩
+      · simp only [hd, Bool.false_eq_true, ↓reduceIte] at h; cases h
+  | copy dst src =>
+      by_cases hd : (dst < vlo.length && dst < vhi.length && dst < vdef.length) = true
+      · simp only [hd, ↓reduceIte] at h
+        cases hv1 : vlo[src]? <;> cases hv2 : vhi[src]? <;> cases hv3 : vdef[src]? <;> simp [hv1, hv2, hv3] at h
+        case some.some.some lo hi b =>
+          cases b <;> simp at h
+          rcases h with ⟨rfl, _, _, _, rfl⟩
+          exact ⟨c32_ext_pure _ _, [], by simp⟩
+      · simp only [hd, Bool.false_eq_true, ↓reduceIte] at h; cases h
+  | binary dst op opTy lhs rhs =>
+      by_cases hd : (dst < vlo.length && dst < vhi.length && dst < vdef.length) = true
+      · simp only [hd, ↓reduceIte] at h
+        cases h1 : vlo[lhs]? <;> cases h2 : vhi[lhs]? <;> cases h3 : vdef[lhs]? <;>
+        cases h4 : vlo[rhs]? <;> cases h5 : vhi[rhs]? <;> cases h6 : vdef[rhs]? <;>
+        simp [h1, h2, h3, h4, h5, h6] at h
+        case some.some.some.some.some.some alo ahi bl blo bhi br =>
+          cases bl <;> cases br <;> simp at h
+          rcases h with ⟨rfl, _, _, _, rfl⟩
+          exact ⟨sym32ArenaExt_trans (c32_ext_pure _ _) (lowerBinOpSym_ext_pure _ _ _ _ _ _ _), [], by simp⟩
+      · simp only [hd, Bool.false_eq_true, ↓reduceIte] at h; cases h
+  | cast dst op srcTy dstTy src =>
+      by_cases hd : (dst < vlo.length && dst < vhi.length && dst < vdef.length) = true
+      · simp only [hd, ↓reduceIte] at h
+        cases h1 : vlo[src]? <;> cases h2 : vhi[src]? <;> cases h3 : vdef[src]? <;> simp [h1, h2, h3] at h
+        case some.some.some slo shi b =>
+          cases b <;> simp at h
+          rcases h with ⟨rfl, _, _, _, rfl⟩
+          exact ⟨sym32ArenaExt_trans (c32_ext_pure _ _) (lowerCastSym_ext_pure _ _ _ _ _ _), [], by simp⟩
+      · simp only [hd, Bool.false_eq_true, ↓reduceIte] at h; cases h
+  | load dst w signed dstTy addr =>
+      by_cases hd : (dst < vlo.length && dst < vhi.length && dst < vdef.length) = true
+      · simp only [hd, ↓reduceIte] at h
+        cases h1 : vlo[addr]? <;> cases h2 : vdef[addr]? <;> simp [h1, h2] at h
+        case some.some aSym b =>
+          cases b <;> simp at h
+          rcases h with ⟨rfl, _, _, _, rfl⟩
+          have hld := irLowerLoad_ext_pure (c32 n 0).1 w signed dstTy aSym effs
+          exact ⟨sym32ArenaExt_trans (c32_ext_pure _ _) hld.1, hld.2⟩
+      · simp only [hd, Bool.false_eq_true, ↓reduceIte] at h; cases h
+  | store w addr val =>
+      cases h1 : vlo[addr]? <;> cases h2 : vdef[addr]? <;>
+      cases h3 : vlo[val]? <;> cases h4 : vhi[val]? <;> cases h5 : vdef[val]? <;>
+      simp [h1, h2, h3, h4, h5] at h
+      case some.some.some.some.some aSym ba vloSym vhiSym bv =>
+        cases ba <;> cases bv <;> simp at h
+        cases w with
+        | byte | half | word =>
+            simp only [Option.some.injEq, Prod.mk.injEq] at h
+            rcases h with ⟨rfl, _, _, _, rfl⟩
+            exact ⟨c32_ext_pure _ _, [_], rfl⟩
+        | dword =>
+            simp only [Option.some.injEq, Prod.mk.injEq] at h
+            rcases h with ⟨rfl, _, _, _, rfl⟩
+            exact ⟨sym32ArenaExt_trans (c32_ext_pure _ _) (sym32ArenaExt_trans (c32_ext_pure _ _) (mkOp32_ext_pure _ _ _ _)),
+              [.store32 .word aSym vloSym,
+               .store32 .word (mkOp32 (c32 (c32 n 0).1 4).1 .add aSym (c32 (c32 n 0).1 4).2).2 vhiSym],
+              by simp⟩
+  | call dst callee args =>
+      by_cases hd : (dst < vlo.length && dst < vhi.length && dst < vdef.length) = true
+      · simp only [hd, ↓reduceIte] at h
+        cases h1 : m.functions[callee]? <;> cases h2 : flattenCallArgs f vlo vhi vdef args <;> simp [h1, h2] at h
+        rcases h with ⟨rfl, _, _, _, rfl⟩
+        exact ⟨sym32ArenaExt_trans (c32_ext_pure _ _) (sym32ArenaExt_trans (arenaIntern32_ext_pure _ _) (arenaIntern32_ext_pure _ _)),
+          [_], rfl⟩
+      · simp only [hd, Bool.false_eq_true, ↓reduceIte] at h; cases h
+
+private theorem mkOp32_wf_ext {n : List Sym32} (hWF : Sym32ArenaWF n) (op : RvAluOp)
+    {a b : Nat} (ha : a < n.length) (hb : b < n.length) :
+    Sym32ArenaExt n (mkOp32 n op a b).1 ∧ Sym32ArenaWF (mkOp32 n op a b).1 ∧
+    (mkOp32 n op a b).2 < (mkOp32 n op a b).1.length := by
+  have h := mkOp32_spec hWF ha hb (op := op)
+  exact ⟨h.1, h.2.1, h.2.2.1⟩
+
+private theorem lowerLt64Aux_wf_ext {n : List Sym32} (hWF : Sym32ArenaWF n)
+    (hiOp : RvAluOp) {one aLo aHi bLo bHi : Nat}
+    (h1 : one < n.length) (hAL : aLo < n.length) (hAH : aHi < n.length)
+    (hBL : bLo < n.length) (hBH : bHi < n.length) :
+    let res := lowerLt64Aux n hiOp one aLo aHi bLo bHi
+    Sym32ArenaExt n res.1 ∧ Sym32ArenaWF res.1 ∧ res.2 < res.1.length := by
+  dsimp only [lowerLt64Aux]
+  have s1 := mkOp32_wf_ext hWF hiOp hAH hBH
+  have s2 := mkOp32_wf_ext s1.2.1 .xor (Nat.lt_of_lt_of_le hAH s1.1.1) (Nat.lt_of_lt_of_le hBH s1.1.1)
+  have e02 := sym32ArenaExt_trans s1.1 s2.1
+  have s3 := mkOp32_wf_ext s2.2.1 .sltu s2.2.2 (Nat.lt_of_lt_of_le h1 e02.1)
+  have e03 := sym32ArenaExt_trans e02 s3.1
+  have s4 := mkOp32_wf_ext s3.2.1 .sltu (Nat.lt_of_lt_of_le hAL e03.1) (Nat.lt_of_lt_of_le hBL e03.1)
+  have e04 := sym32ArenaExt_trans e03 s4.1
+  have s5 := mkOp32_wf_ext s4.2.1 .and (Nat.lt_of_lt_of_le s3.2.2 s4.1.1) s4.2.2
+  have s6 := mkOp32_wf_ext s5.2.1 .or (Nat.lt_of_lt_of_le s1.2.2 (sym32ArenaExt_trans s2.1 (sym32ArenaExt_trans s3.1 (sym32ArenaExt_trans s4.1 s5.1))).1) s5.2.2
+  exact ⟨sym32ArenaExt_trans e04 (sym32ArenaExt_trans s5.1 s6.1), s6.2.1, s6.2.2⟩
+
+private theorem lowerBinOpSym64_wf_ext {n : List Sym32} (hWF : Sym32ArenaWF n)
+    (op : BinOpV2) {aLo aHi bLo bHi : Nat}
+    (hAL : aLo < n.length) (hAH : aHi < n.length)
+    (hBL : bLo < n.length) (hBH : bHi < n.length) :
+    let res := lowerBinOpSym64 n op aLo aHi bLo bHi
+    Sym32ArenaExt n res.1 ∧ Sym32ArenaWF res.1 ∧ res.2.1 < res.1.length ∧ res.2.2 < res.1.length := by
+  dsimp only [lowerBinOpSym64]
+  have s0 := c32_spec hWF 0
+  have s1 := c32_spec s0.2.1 1
+  have e01 := sym32ArenaExt_trans s0.1 s1.1
+  have hL : ∀ {a b : List Sym32}, Sym32ArenaExt a b → ∀ {x}, x < a.length → x < b.length :=
+    fun e _ hx => Nat.lt_of_lt_of_le hx e.1
+  have aL1 := hL e01 hAL; have aH1 := hL e01 hAH; have bL1 := hL e01 hBL; have bH1 := hL e01 hBH
+  have z1 := hL s1.1 s0.2.2.1; have o1 := s1.2.2.1
+  cases op <;> dsimp only
+  case add =>
+    have t2 := mkOp32_wf_ext s1.2.1 .add aL1 bL1
+    have t3 := mkOp32_wf_ext t2.2.1 .sltu t2.2.2 (hL t2.1 aL1)
+    have t4 := mkOp32_wf_ext t3.2.1 .add (hL (sym32ArenaExt_trans t2.1 t3.1) aH1) (hL (sym32ArenaExt_trans t2.1 t3.1) bH1)
+    have t5 := mkOp32_wf_ext t4.2.1 .add t4.2.2 (hL t4.1 t3.2.2)
+    have e := sym32ArenaExt_trans t2.1 (sym32ArenaExt_trans t3.1 (sym32ArenaExt_trans t4.1 t5.1))
+    exact ⟨sym32ArenaExt_trans e01 e, t5.2.1, hL (sym32ArenaExt_trans t3.1 (sym32ArenaExt_trans t4.1 t5.1)) t2.2.2, t5.2.2⟩
+  case sub =>
+    have t2 := mkOp32_wf_ext s1.2.1 .sltu aL1 bL1
+    have t3 := mkOp32_wf_ext t2.2.1 .sub (hL t2.1 aL1) (hL t2.1 bL1)
+    have t4 := mkOp32_wf_ext t3.2.1 .sub (hL (sym32ArenaExt_trans t2.1 t3.1) aH1) (hL (sym32ArenaExt_trans t2.1 t3.1) bH1)
+    have t5 := mkOp32_wf_ext t4.2.1 .sub t4.2.2 (hL (sym32ArenaExt_trans t3.1 t4.1) t2.2.2)
+    have e := sym32ArenaExt_trans t2.1 (sym32ArenaExt_trans t3.1 (sym32ArenaExt_trans t4.1 t5.1))
+    exact ⟨sym32ArenaExt_trans e01 e, t5.2.1, hL (sym32ArenaExt_trans t4.1 t5.1) t3.2.2, t5.2.2⟩
+  case and =>
+    have t2 := mkOp32_wf_ext s1.2.1 .and aL1 bL1
+    have t3 := mkOp32_wf_ext t2.2.1 .and (hL t2.1 aH1) (hL t2.1 bH1)
+    exact ⟨sym32ArenaExt_trans e01 (sym32ArenaExt_trans t2.1 t3.1), t3.2.1, hL t3.1 t2.2.2, t3.2.2⟩
+  case or =>
+    have t2 := mkOp32_wf_ext s1.2.1 .or aL1 bL1
+    have t3 := mkOp32_wf_ext t2.2.1 .or (hL t2.1 aH1) (hL t2.1 bH1)
+    exact ⟨sym32ArenaExt_trans e01 (sym32ArenaExt_trans t2.1 t3.1), t3.2.1, hL t3.1 t2.2.2, t3.2.2⟩
+  case xor =>
+    have t2 := mkOp32_wf_ext s1.2.1 .xor aL1 bL1
+    have t3 := mkOp32_wf_ext t2.2.1 .xor (hL t2.1 aH1) (hL t2.1 bH1)
+    exact ⟨sym32ArenaExt_trans e01 (sym32ArenaExt_trans t2.1 t3.1), t3.2.1, hL t3.1 t2.2.2, t3.2.2⟩
+  case eq =>
+    have t2 := mkOp32_wf_ext s1.2.1 .xor aL1 bL1
+    have t3 := mkOp32_wf_ext t2.2.1 .xor (hL t2.1 aH1) (hL t2.1 bH1)
+    have t4 := mkOp32_wf_ext t3.2.1 .or (hL t3.1 t2.2.2) t3.2.2
+    have t5 := mkOp32_wf_ext t4.2.1 .sltu t4.2.2 (hL (sym32ArenaExt_trans t2.1 (sym32ArenaExt_trans t3.1 t4.1)) o1)
+    have e := sym32ArenaExt_trans t2.1 (sym32ArenaExt_trans t3.1 (sym32ArenaExt_trans t4.1 t5.1))
+    exact ⟨sym32ArenaExt_trans e01 e, t5.2.1, t5.2.2, hL e z1⟩
+  case ne =>
+    have t2 := mkOp32_wf_ext s1.2.1 .xor aL1 bL1
+    have t3 := mkOp32_wf_ext t2.2.1 .xor (hL t2.1 aH1) (hL t2.1 bH1)
+    have t4 := mkOp32_wf_ext t3.2.1 .or (hL t3.1 t2.2.2) t3.2.2
+    have t5 := mkOp32_wf_ext t4.2.1 .sltu (hL (sym32ArenaExt_trans t2.1 (sym32ArenaExt_trans t3.1 t4.1)) z1) t4.2.2
+    have e := sym32ArenaExt_trans t2.1 (sym32ArenaExt_trans t3.1 (sym32ArenaExt_trans t4.1 t5.1))
+    exact ⟨sym32ArenaExt_trans e01 e, t5.2.1, t5.2.2, hL e z1⟩
+  case ltU =>
+    have t2 := lowerLt64Aux_wf_ext s1.2.1 .sltu o1 aL1 aH1 bL1 bH1
+    exact ⟨sym32ArenaExt_trans e01 t2.1, t2.2.1, t2.2.2, hL t2.1 z1⟩
+  case gtU =>
+    have t2 := lowerLt64Aux_wf_ext s1.2.1 .sltu o1 bL1 bH1 aL1 aH1
+    exact ⟨sym32ArenaExt_trans e01 t2.1, t2.2.1, t2.2.2, hL t2.1 z1⟩
+  case ltS =>
+    have t2 := lowerLt64Aux_wf_ext s1.2.1 .slt o1 aL1 aH1 bL1 bH1
+    exact ⟨sym32ArenaExt_trans e01 t2.1, t2.2.1, t2.2.2, hL t2.1 z1⟩
+  case gtS =>
+    have t2 := lowerLt64Aux_wf_ext s1.2.1 .slt o1 bL1 bH1 aL1 aH1
+    exact ⟨sym32ArenaExt_trans e01 t2.1, t2.2.1, t2.2.2, hL t2.1 z1⟩
+  case leU =>
+    have t2 := c32_spec s1.2.1 0; have t3 := c32_spec t2.2.1 1
+    have e13 := sym32ArenaExt_trans t2.1 t3.1
+    have t4 := lowerLt64Aux_wf_ext t3.2.1 .sltu t3.2.2.1 (hL e13 bL1) (hL e13 bH1) (hL e13 aL1) (hL e13 aH1)
+    have e14 := sym32ArenaExt_trans e13 t4.1
+    have t5 := mkOp32_wf_ext t4.2.1 .xor t4.2.2 (hL e14 o1)
+    have e := sym32ArenaExt_trans e14 t5.1
+    exact ⟨sym32ArenaExt_trans e01 e, t5.2.1, t5.2.2, hL e z1⟩
+  case geU =>
+    have t2 := c32_spec s1.2.1 0; have t3 := c32_spec t2.2.1 1
+    have e13 := sym32ArenaExt_trans t2.1 t3.1
+    have t4 := lowerLt64Aux_wf_ext t3.2.1 .sltu t3.2.2.1 (hL e13 aL1) (hL e13 aH1) (hL e13 bL1) (hL e13 bH1)
+    have e14 := sym32ArenaExt_trans e13 t4.1
+    have t5 := mkOp32_wf_ext t4.2.1 .xor t4.2.2 (hL e14 o1)
+    have e := sym32ArenaExt_trans e14 t5.1
+    exact ⟨sym32ArenaExt_trans e01 e, t5.2.1, t5.2.2, hL e z1⟩
+  case leS =>
+    have t2 := c32_spec s1.2.1 0; have t3 := c32_spec t2.2.1 1
+    have e13 := sym32ArenaExt_trans t2.1 t3.1
+    have t4 := lowerLt64Aux_wf_ext t3.2.1 .slt t3.2.2.1 (hL e13 bL1) (hL e13 bH1) (hL e13 aL1) (hL e13 aH1)
+    have e14 := sym32ArenaExt_trans e13 t4.1
+    have t5 := mkOp32_wf_ext t4.2.1 .xor t4.2.2 (hL e14 o1)
+    have e := sym32ArenaExt_trans e14 t5.1
+    exact ⟨sym32ArenaExt_trans e01 e, t5.2.1, t5.2.2, hL e z1⟩
+  case geS =>
+    have t2 := c32_spec s1.2.1 0; have t3 := c32_spec t2.2.1 1
+    have e13 := sym32ArenaExt_trans t2.1 t3.1
+    have t4 := lowerLt64Aux_wf_ext t3.2.1 .slt t3.2.2.1 (hL e13 aL1) (hL e13 aH1) (hL e13 bL1) (hL e13 bH1)
+    have e14 := sym32ArenaExt_trans e13 t4.1
+    have t5 := mkOp32_wf_ext t4.2.1 .xor t4.2.2 (hL e14 o1)
+    have e := sym32ArenaExt_trans e14 t5.1
+    exact ⟨sym32ArenaExt_trans e01 e, t5.2.1, t5.2.2, hL e z1⟩
+  case shl =>
+    have t2 := c32_spec s1.2.1 26
+    have t3 := c32_spec t2.2.1 31
+    have t4 := c32_spec t3.2.1 0xFFFFFFFF
+    have e14 := sym32ArenaExt_trans t2.1 (sym32ArenaExt_trans t3.1 t4.1)
+    have t5 := mkOp32_wf_ext t4.2.1 .sll (hL e14 bL1) (hL (sym32ArenaExt_trans t3.1 t4.1) t2.2.2.1)
+    have t6 := mkOp32_wf_ext t5.2.1 .sra t5.2.2 (hL (sym32ArenaExt_trans t4.1 t5.1) t3.2.2.1)
+    have t7 := mkOp32_wf_ext t6.2.1 .xor t6.2.2 (hL (sym32ArenaExt_trans t5.1 t6.1) t4.2.2.1)
+    have e17 := sym32ArenaExt_trans e14 (sym32ArenaExt_trans t5.1 (sym32ArenaExt_trans t6.1 t7.1))
+    have t8 := mkOp32_wf_ext t7.2.1 .and (hL e17 bL1) (hL (sym32ArenaExt_trans t4.1 (sym32ArenaExt_trans t5.1 (sym32ArenaExt_trans t6.1 t7.1))) t3.2.2.1)
+    have t9 := mkOp32_wf_ext t8.2.1 .xor t8.2.2 (hL (sym32ArenaExt_trans t4.1 (sym32ArenaExt_trans t5.1 (sym32ArenaExt_trans t6.1 (sym32ArenaExt_trans t7.1 t8.1)))) t3.2.2.1)
+    have e19 := sym32ArenaExt_trans e17 (sym32ArenaExt_trans t8.1 t9.1)
+    have t10 := mkOp32_wf_ext t9.2.1 .sll (hL e19 aL1) (hL t9.1 t8.2.2)
+    have e1_10 := sym32ArenaExt_trans e19 t10.1
+    have t11 := mkOp32_wf_ext t10.2.1 .sll (hL e1_10 aH1) (hL (sym32ArenaExt_trans t9.1 t10.1) t8.2.2)
+    have e1_11 := sym32ArenaExt_trans e1_10 t11.1
+    have t12 := mkOp32_wf_ext t11.2.1 .srl (hL e1_11 aL1) (hL e1_11 o1)
+    have e1_12 := sym32ArenaExt_trans e1_11 t12.1
+    have t13 := mkOp32_wf_ext t12.2.1 .srl t12.2.2 (hL (sym32ArenaExt_trans t10.1 (sym32ArenaExt_trans t11.1 t12.1)) t9.2.2)
+    have t14 := mkOp32_wf_ext t13.2.1 .or (hL (sym32ArenaExt_trans t12.1 t13.1) t11.2.2) t13.2.2
+    have e1_14 := sym32ArenaExt_trans e1_12 (sym32ArenaExt_trans t13.1 t14.1)
+    have t15 := mkOp32_wf_ext t14.2.1 .and (hL (sym32ArenaExt_trans t11.1 (sym32ArenaExt_trans t12.1 (sym32ArenaExt_trans t13.1 t14.1))) t10.2.2)
+      (hL (sym32ArenaExt_trans t8.1 (sym32ArenaExt_trans t9.1 (sym32ArenaExt_trans t10.1 (sym32ArenaExt_trans t11.1 (sym32ArenaExt_trans t12.1 (sym32ArenaExt_trans t13.1 t14.1)))))) t7.2.2)
+    have t16 := mkOp32_wf_ext t15.2.1 .and (hL (sym32ArenaExt_trans t11.1 (sym32ArenaExt_trans t12.1 (sym32ArenaExt_trans t13.1 (sym32ArenaExt_trans t14.1 t15.1)))) t10.2.2)
+      (hL (sym32ArenaExt_trans t7.1 (sym32ArenaExt_trans t8.1 (sym32ArenaExt_trans t9.1 (sym32ArenaExt_trans t10.1 (sym32ArenaExt_trans t11.1 (sym32ArenaExt_trans t12.1 (sym32ArenaExt_trans t13.1 (sym32ArenaExt_trans t14.1 t15.1)))))))) t6.2.2)
+    have t17 := mkOp32_wf_ext t16.2.1 .and (hL (sym32ArenaExt_trans t15.1 t16.1) t14.2.2)
+      (hL (sym32ArenaExt_trans t8.1 (sym32ArenaExt_trans t9.1 (sym32ArenaExt_trans t10.1 (sym32ArenaExt_trans t11.1 (sym32ArenaExt_trans t12.1 (sym32ArenaExt_trans t13.1 (sym32ArenaExt_trans t14.1 (sym32ArenaExt_trans t15.1 t16.1)))))))) t7.2.2)
+    have t18 := mkOp32_wf_ext t17.2.1 .or (hL t17.1 t16.2.2) t17.2.2
+    have e := sym32ArenaExt_trans e1_14 (sym32ArenaExt_trans t15.1 (sym32ArenaExt_trans t16.1 (sym32ArenaExt_trans t17.1 t18.1)))
+    exact ⟨sym32ArenaExt_trans e01 e, t18.2.1, hL (sym32ArenaExt_trans t16.1 (sym32ArenaExt_trans t17.1 t18.1)) t15.2.2, t18.2.2⟩
+  case shrU =>
+    have t2 := c32_spec s1.2.1 26
+    have t3 := c32_spec t2.2.1 31
+    have t4 := c32_spec t3.2.1 0xFFFFFFFF
+    have e14 := sym32ArenaExt_trans t2.1 (sym32ArenaExt_trans t3.1 t4.1)
+    have t5 := mkOp32_wf_ext t4.2.1 .sll (hL e14 bL1) (hL (sym32ArenaExt_trans t3.1 t4.1) t2.2.2.1)
+    have t6 := mkOp32_wf_ext t5.2.1 .sra t5.2.2 (hL (sym32ArenaExt_trans t4.1 t5.1) t3.2.2.1)
+    have t7 := mkOp32_wf_ext t6.2.1 .xor t6.2.2 (hL (sym32ArenaExt_trans t5.1 t6.1) t4.2.2.1)
+    have e17 := sym32ArenaExt_trans e14 (sym32ArenaExt_trans t5.1 (sym32ArenaExt_trans t6.1 t7.1))
+    have t8 := mkOp32_wf_ext t7.2.1 .and (hL e17 bL1) (hL (sym32ArenaExt_trans t4.1 (sym32ArenaExt_trans t5.1 (sym32ArenaExt_trans t6.1 t7.1))) t3.2.2.1)
+    have t9 := mkOp32_wf_ext t8.2.1 .xor t8.2.2 (hL (sym32ArenaExt_trans t4.1 (sym32ArenaExt_trans t5.1 (sym32ArenaExt_trans t6.1 (sym32ArenaExt_trans t7.1 t8.1)))) t3.2.2.1)
+    have e19 := sym32ArenaExt_trans e17 (sym32ArenaExt_trans t8.1 t9.1)
+    have t10 := mkOp32_wf_ext t9.2.1 .srl (hL e19 aH1) (hL t9.1 t8.2.2)
+    have e1_10 := sym32ArenaExt_trans e19 t10.1
+    have t11 := mkOp32_wf_ext t10.2.1 .srl (hL e1_10 aL1) (hL (sym32ArenaExt_trans t9.1 t10.1) t8.2.2)
+    have e1_11 := sym32ArenaExt_trans e1_10 t11.1
+    have t12 := mkOp32_wf_ext t11.2.1 .sll (hL e1_11 aH1) (hL e1_11 o1)
+    have e1_12 := sym32ArenaExt_trans e1_11 t12.1
+    have t13 := mkOp32_wf_ext t12.2.1 .sll t12.2.2 (hL (sym32ArenaExt_trans t10.1 (sym32ArenaExt_trans t11.1 t12.1)) t9.2.2)
+    have t14 := mkOp32_wf_ext t13.2.1 .or (hL (sym32ArenaExt_trans t12.1 t13.1) t11.2.2) t13.2.2
+    have e1_14 := sym32ArenaExt_trans e1_12 (sym32ArenaExt_trans t13.1 t14.1)
+    have t15 := mkOp32_wf_ext t14.2.1 .and (hL (sym32ArenaExt_trans t11.1 (sym32ArenaExt_trans t12.1 (sym32ArenaExt_trans t13.1 t14.1))) t10.2.2)
+      (hL (sym32ArenaExt_trans t8.1 (sym32ArenaExt_trans t9.1 (sym32ArenaExt_trans t10.1 (sym32ArenaExt_trans t11.1 (sym32ArenaExt_trans t12.1 (sym32ArenaExt_trans t13.1 t14.1)))))) t7.2.2)
+    have t16 := mkOp32_wf_ext t15.2.1 .and (hL (sym32ArenaExt_trans t11.1 (sym32ArenaExt_trans t12.1 (sym32ArenaExt_trans t13.1 (sym32ArenaExt_trans t14.1 t15.1)))) t10.2.2)
+      (hL (sym32ArenaExt_trans t7.1 (sym32ArenaExt_trans t8.1 (sym32ArenaExt_trans t9.1 (sym32ArenaExt_trans t10.1 (sym32ArenaExt_trans t11.1 (sym32ArenaExt_trans t12.1 (sym32ArenaExt_trans t13.1 (sym32ArenaExt_trans t14.1 t15.1)))))))) t6.2.2)
+    have t17 := mkOp32_wf_ext t16.2.1 .and (hL (sym32ArenaExt_trans t15.1 t16.1) t14.2.2)
+      (hL (sym32ArenaExt_trans t8.1 (sym32ArenaExt_trans t9.1 (sym32ArenaExt_trans t10.1 (sym32ArenaExt_trans t11.1 (sym32ArenaExt_trans t12.1 (sym32ArenaExt_trans t13.1 (sym32ArenaExt_trans t14.1 (sym32ArenaExt_trans t15.1 t16.1)))))))) t7.2.2)
+    have t18 := mkOp32_wf_ext t17.2.1 .or (hL t17.1 t16.2.2) t17.2.2
+    have e := sym32ArenaExt_trans e1_14 (sym32ArenaExt_trans t15.1 (sym32ArenaExt_trans t16.1 (sym32ArenaExt_trans t17.1 t18.1)))
+    exact ⟨sym32ArenaExt_trans e01 e, t18.2.1, t18.2.2, hL (sym32ArenaExt_trans t16.1 (sym32ArenaExt_trans t17.1 t18.1)) t15.2.2⟩
+  case shrS =>
+    have t2 := c32_spec s1.2.1 26
+    have t3 := c32_spec t2.2.1 31
+    have t4 := c32_spec t3.2.1 0xFFFFFFFF
+    have e14 := sym32ArenaExt_trans t2.1 (sym32ArenaExt_trans t3.1 t4.1)
+    have t5 := mkOp32_wf_ext t4.2.1 .sll (hL e14 bL1) (hL (sym32ArenaExt_trans t3.1 t4.1) t2.2.2.1)
+    have t6 := mkOp32_wf_ext t5.2.1 .sra t5.2.2 (hL (sym32ArenaExt_trans t4.1 t5.1) t3.2.2.1)
+    have t7 := mkOp32_wf_ext t6.2.1 .xor t6.2.2 (hL (sym32ArenaExt_trans t5.1 t6.1) t4.2.2.1)
+    have e17 := sym32ArenaExt_trans e14 (sym32ArenaExt_trans t5.1 (sym32ArenaExt_trans t6.1 t7.1))
+    have t8 := mkOp32_wf_ext t7.2.1 .and (hL e17 bL1) (hL (sym32ArenaExt_trans t4.1 (sym32ArenaExt_trans t5.1 (sym32ArenaExt_trans t6.1 t7.1))) t3.2.2.1)
+    have t9 := mkOp32_wf_ext t8.2.1 .xor t8.2.2 (hL (sym32ArenaExt_trans t4.1 (sym32ArenaExt_trans t5.1 (sym32ArenaExt_trans t6.1 (sym32ArenaExt_trans t7.1 t8.1)))) t3.2.2.1)
+    have e19 := sym32ArenaExt_trans e17 (sym32ArenaExt_trans t8.1 t9.1)
+    have t10 := mkOp32_wf_ext t9.2.1 .sra (hL e19 aH1) (hL (sym32ArenaExt_trans t4.1 (sym32ArenaExt_trans t5.1 (sym32ArenaExt_trans t6.1 (sym32ArenaExt_trans t7.1 (sym32ArenaExt_trans t8.1 t9.1))))) t3.2.2.1)
+    have e1_10 := sym32ArenaExt_trans e19 t10.1
+    have t11 := mkOp32_wf_ext t10.2.1 .sra (hL e1_10 aH1) (hL (sym32ArenaExt_trans t9.1 t10.1) t8.2.2)
+    have e1_11 := sym32ArenaExt_trans e1_10 t11.1
+    have t12 := mkOp32_wf_ext t11.2.1 .srl (hL e1_11 aL1) (hL (sym32ArenaExt_trans t9.1 (sym32ArenaExt_trans t10.1 t11.1)) t8.2.2)
+    have e1_12 := sym32ArenaExt_trans e1_11 t12.1
+    have t13 := mkOp32_wf_ext t12.2.1 .sll (hL e1_12 aH1) (hL e1_12 o1)
+    have e1_13 := sym32ArenaExt_trans e1_12 t13.1
+    have t14 := mkOp32_wf_ext t13.2.1 .sll t13.2.2 (hL (sym32ArenaExt_trans t10.1 (sym32ArenaExt_trans t11.1 (sym32ArenaExt_trans t12.1 t13.1))) t9.2.2)
+    have t15 := mkOp32_wf_ext t14.2.1 .or (hL (sym32ArenaExt_trans t13.1 t14.1) t12.2.2) t14.2.2
+    have e1_15 := sym32ArenaExt_trans e1_13 (sym32ArenaExt_trans t14.1 t15.1)
+    have t16 := mkOp32_wf_ext t15.2.1 .and (hL (sym32ArenaExt_trans t11.1 (sym32ArenaExt_trans t12.1 (sym32ArenaExt_trans t13.1 (sym32ArenaExt_trans t14.1 t15.1)))) t10.2.2)
+      (hL (sym32ArenaExt_trans t7.1 (sym32ArenaExt_trans t8.1 (sym32ArenaExt_trans t9.1 (sym32ArenaExt_trans t10.1 (sym32ArenaExt_trans t11.1 (sym32ArenaExt_trans t12.1 (sym32ArenaExt_trans t13.1 (sym32ArenaExt_trans t14.1 t15.1)))))))) t6.2.2)
+    have t17 := mkOp32_wf_ext t16.2.1 .and (hL (sym32ArenaExt_trans t12.1 (sym32ArenaExt_trans t13.1 (sym32ArenaExt_trans t14.1 (sym32ArenaExt_trans t15.1 t16.1)))) t11.2.2)
+      (hL (sym32ArenaExt_trans t8.1 (sym32ArenaExt_trans t9.1 (sym32ArenaExt_trans t10.1 (sym32ArenaExt_trans t11.1 (sym32ArenaExt_trans t12.1 (sym32ArenaExt_trans t13.1 (sym32ArenaExt_trans t14.1 (sym32ArenaExt_trans t15.1 t16.1)))))))) t7.2.2)
+    have t18 := mkOp32_wf_ext t17.2.1 .or (hL t17.1 t16.2.2) t17.2.2
+    have t19 := mkOp32_wf_ext t18.2.1 .and (hL (sym32ArenaExt_trans t12.1 (sym32ArenaExt_trans t13.1 (sym32ArenaExt_trans t14.1 (sym32ArenaExt_trans t15.1 (sym32ArenaExt_trans t16.1 (sym32ArenaExt_trans t17.1 t18.1)))))) t11.2.2)
+      (hL (sym32ArenaExt_trans t7.1 (sym32ArenaExt_trans t8.1 (sym32ArenaExt_trans t9.1 (sym32ArenaExt_trans t10.1 (sym32ArenaExt_trans t11.1 (sym32ArenaExt_trans t12.1 (sym32ArenaExt_trans t13.1 (sym32ArenaExt_trans t14.1 (sym32ArenaExt_trans t15.1 (sym32ArenaExt_trans t16.1 (sym32ArenaExt_trans t17.1 t18.1))))))))))) t6.2.2)
+    have t20 := mkOp32_wf_ext t19.2.1 .and (hL (sym32ArenaExt_trans t16.1 (sym32ArenaExt_trans t17.1 (sym32ArenaExt_trans t18.1 t19.1))) t15.2.2)
+      (hL (sym32ArenaExt_trans t8.1 (sym32ArenaExt_trans t9.1 (sym32ArenaExt_trans t10.1 (sym32ArenaExt_trans t11.1 (sym32ArenaExt_trans t12.1 (sym32ArenaExt_trans t13.1 (sym32ArenaExt_trans t14.1 (sym32ArenaExt_trans t15.1 (sym32ArenaExt_trans t16.1 (sym32ArenaExt_trans t17.1 (sym32ArenaExt_trans t18.1 t19.1))))))))))) t7.2.2)
+    have t21 := mkOp32_wf_ext t20.2.1 .or (hL t20.1 t19.2.2) t20.2.2
+    have e := sym32ArenaExt_trans e1_15 (sym32ArenaExt_trans t16.1 (sym32ArenaExt_trans t17.1 (sym32ArenaExt_trans t18.1 (sym32ArenaExt_trans t19.1 (sym32ArenaExt_trans t20.1 t21.1)))))
+    exact ⟨sym32ArenaExt_trans e01 e, t21.2.1, t21.2.2, hL (sym32ArenaExt_trans t19.1 (sym32ArenaExt_trans t20.1 t21.1)) t18.2.2⟩
+
+private theorem lowerBinOpSym_wf_ext {n : List Sym32} (hWF : Sym32ArenaWF n)
+    (op : BinOpV2) (opTy : IntTy) {aLo aHi bLo bHi : Nat}
+    (hAL : aLo < n.length) (hAH : aHi < n.length)
+    (hBL : bLo < n.length) (hBH : bHi < n.length) :
+    let res := lowerBinOpSym n op opTy aLo aHi bLo bHi
+    Sym32ArenaExt n res.1 ∧ Sym32ArenaWF res.1 ∧ res.2.1 < res.1.length ∧ res.2.2 < res.1.length := by
+  dsimp only [lowerBinOpSym]
+  by_cases h64 : opTy.is64 = true
+  · simp only [h64, ↓reduceIte]; exact lowerBinOpSym64_wf_ext hWF op hAL hAH hBL hBH
+  · simp only [h64, Bool.false_eq_true, ↓reduceIte]
+    have s0 := c32_spec hWF 0
+    have s1 := c32_spec s0.2.1 1
+    have e01 := sym32ArenaExt_trans s0.1 s1.1
+    have hL : ∀ {a b : List Sym32}, Sym32ArenaExt a b → ∀ {x}, x < a.length → x < b.length :=
+    fun e _ hx => Nat.lt_of_lt_of_le hx e.1
+    have aL1 := hL e01 hAL; have bL1 := hL e01 hBL
+    have z1 := hL s1.1 s0.2.2.1; have o1 := s1.2.2.1
+    have h32 : opTy.is64 = false := Bool.eq_false_iff.mpr (by simpa using h64)
+    cases op <;> dsimp only
+    case add =>
+      have t1 := mkOp32_wf_ext s1.2.1 .add aL1 bL1
+      have t2 := maskSym32_spec t1.2.1 opTy t1.2.2
+      exact ⟨sym32ArenaExt_trans e01 (sym32ArenaExt_trans t1.1 t2.1), t2.2.1, t2.2.2.1, hL (sym32ArenaExt_trans t1.1 t2.1) z1⟩
+    case sub =>
+      have t1 := mkOp32_wf_ext s1.2.1 .sub aL1 bL1
+      have t2 := maskSym32_spec t1.2.1 opTy t1.2.2
+      exact ⟨sym32ArenaExt_trans e01 (sym32ArenaExt_trans t1.1 t2.1), t2.2.1, t2.2.2.1, hL (sym32ArenaExt_trans t1.1 t2.1) z1⟩
+    case and =>
+      have t1 := mkOp32_wf_ext s1.2.1 .and aL1 bL1
+      exact ⟨sym32ArenaExt_trans e01 t1.1, t1.2.1, t1.2.2, hL t1.1 z1⟩
+    case or =>
+      have t1 := mkOp32_wf_ext s1.2.1 .or aL1 bL1
+      exact ⟨sym32ArenaExt_trans e01 t1.1, t1.2.1, t1.2.2, hL t1.1 z1⟩
+    case xor =>
+      have t1 := mkOp32_wf_ext s1.2.1 .xor aL1 bL1
+      exact ⟨sym32ArenaExt_trans e01 t1.1, t1.2.1, t1.2.2, hL t1.1 z1⟩
+    case ltU =>
+      have t1 := mkOp32_wf_ext s1.2.1 .sltu aL1 bL1
+      exact ⟨sym32ArenaExt_trans e01 t1.1, t1.2.1, t1.2.2, hL t1.1 z1⟩
+    case gtU =>
+      have t1 := mkOp32_wf_ext s1.2.1 .sltu bL1 aL1
+      exact ⟨sym32ArenaExt_trans e01 t1.1, t1.2.1, t1.2.2, hL t1.1 z1⟩
+    case shl =>
+      have t1 := shiftMaskSym32_spec s1.2.1 opTy h32 bL1
+      have t2 := mkOp32_wf_ext t1.2.1 .sll (hL t1.1 aL1) t1.2.2.1
+      have t3 := maskSym32_spec t2.2.1 opTy t2.2.2
+      have e := sym32ArenaExt_trans t1.1 (sym32ArenaExt_trans t2.1 t3.1)
+      exact ⟨sym32ArenaExt_trans e01 e, t3.2.1, t3.2.2.1, hL e z1⟩
+    case shrU =>
+      have t1 := shiftMaskSym32_spec s1.2.1 opTy h32 bL1
+      have t2 := mkOp32_wf_ext t1.2.1 .srl (hL t1.1 aL1) t1.2.2.1
+      have e := sym32ArenaExt_trans t1.1 t2.1
+      exact ⟨sym32ArenaExt_trans e01 e, t2.2.1, t2.2.2, hL e z1⟩
+    case shrS =>
+      have t1 := sextSym32_spec s1.2.1 opTy aL1
+      have t2 := shiftMaskSym32_spec t1.2.1 opTy h32 (hL t1.1 bL1)
+      have t3 := mkOp32_wf_ext t2.2.1 .sra (hL t2.1 t1.2.2.1) t2.2.2.1
+      have t4 := maskSym32_spec t3.2.1 opTy t3.2.2
+      have e := sym32ArenaExt_trans t1.1 (sym32ArenaExt_trans t2.1 (sym32ArenaExt_trans t3.1 t4.1))
+      exact ⟨sym32ArenaExt_trans e01 e, t4.2.1, t4.2.2.1, hL e z1⟩
+    case eq =>
+      have t1 := mkOp32_wf_ext s1.2.1 .xor aL1 bL1
+      have t2 := mkOp32_wf_ext t1.2.1 .sltu t1.2.2 (hL t1.1 o1)
+      have e := sym32ArenaExt_trans t1.1 t2.1
+      exact ⟨sym32ArenaExt_trans e01 e, t2.2.1, t2.2.2, hL e z1⟩
+    case ne =>
+      have t1 := mkOp32_wf_ext s1.2.1 .xor aL1 bL1
+      have t2 := mkOp32_wf_ext t1.2.1 .sltu (hL t1.1 z1) t1.2.2
+      have e := sym32ArenaExt_trans t1.1 t2.1
+      exact ⟨sym32ArenaExt_trans e01 e, t2.2.1, t2.2.2, hL e z1⟩
+    case leU =>
+      have t1 := mkOp32_wf_ext s1.2.1 .sltu bL1 aL1
+      have t2 := mkOp32_wf_ext t1.2.1 .xor t1.2.2 (hL t1.1 o1)
+      have e := sym32ArenaExt_trans t1.1 t2.1
+      exact ⟨sym32ArenaExt_trans e01 e, t2.2.1, t2.2.2, hL e z1⟩
+    case geU =>
+      have t1 := mkOp32_wf_ext s1.2.1 .sltu aL1 bL1
+      have t2 := mkOp32_wf_ext t1.2.1 .xor t1.2.2 (hL t1.1 o1)
+      have e := sym32ArenaExt_trans t1.1 t2.1
+      exact ⟨sym32ArenaExt_trans e01 e, t2.2.1, t2.2.2, hL e z1⟩
+    case ltS =>
+      have t1 := sextSym32_spec s1.2.1 opTy aL1
+      have t2 := sextSym32_spec t1.2.1 opTy (hL t1.1 bL1)
+      have t3 := mkOp32_wf_ext t2.2.1 .slt (hL t2.1 t1.2.2.1) t2.2.2.1
+      have e := sym32ArenaExt_trans t1.1 (sym32ArenaExt_trans t2.1 t3.1)
+      exact ⟨sym32ArenaExt_trans e01 e, t3.2.1, t3.2.2, hL e z1⟩
+    case gtS =>
+      have t1 := sextSym32_spec s1.2.1 opTy aL1
+      have t2 := sextSym32_spec t1.2.1 opTy (hL t1.1 bL1)
+      have t3 := mkOp32_wf_ext t2.2.1 .slt t2.2.2.1 (hL t2.1 t1.2.2.1)
+      have e := sym32ArenaExt_trans t1.1 (sym32ArenaExt_trans t2.1 t3.1)
+      exact ⟨sym32ArenaExt_trans e01 e, t3.2.1, t3.2.2, hL e z1⟩
+    case leS =>
+      have t1 := sextSym32_spec s1.2.1 opTy aL1
+      have t2 := sextSym32_spec t1.2.1 opTy (hL t1.1 bL1)
+      have t3 := mkOp32_wf_ext t2.2.1 .slt t2.2.2.1 (hL t2.1 t1.2.2.1)
+      have t4 := mkOp32_wf_ext t3.2.1 .xor t3.2.2 (hL (sym32ArenaExt_trans t1.1 (sym32ArenaExt_trans t2.1 t3.1)) o1)
+      have e := sym32ArenaExt_trans t1.1 (sym32ArenaExt_trans t2.1 (sym32ArenaExt_trans t3.1 t4.1))
+      exact ⟨sym32ArenaExt_trans e01 e, t4.2.1, t4.2.2, hL e z1⟩
+    case geS =>
+      have t1 := sextSym32_spec s1.2.1 opTy aL1
+      have t2 := sextSym32_spec t1.2.1 opTy (hL t1.1 bL1)
+      have t3 := mkOp32_wf_ext t2.2.1 .slt (hL t2.1 t1.2.2.1) t2.2.2.1
+      have t4 := mkOp32_wf_ext t3.2.1 .xor t3.2.2 (hL (sym32ArenaExt_trans t1.1 (sym32ArenaExt_trans t2.1 t3.1)) o1)
+      have e := sym32ArenaExt_trans t1.1 (sym32ArenaExt_trans t2.1 (sym32ArenaExt_trans t3.1 t4.1))
+      exact ⟨sym32ArenaExt_trans e01 e, t4.2.1, t4.2.2, hL e z1⟩
+
+private theorem lowerCastSym_wf_ext {n : List Sym32} (hWF : Sym32ArenaWF n)
+    (op : CastOp) (srcTy dstTy : IntTy) {sLo sHi : Nat}
+    (hSL : sLo < n.length) (hSH : sHi < n.length) :
+    let res := lowerCastSym n op srcTy dstTy sLo sHi
+    Sym32ArenaExt n res.1 ∧ Sym32ArenaWF res.1 ∧ res.2.1 < res.1.length ∧ res.2.2 < res.1.length := by
+  dsimp only [lowerCastSym]
+  have s0 := c32_spec hWF 0
+  have hL : ∀ {a b : List Sym32}, Sym32ArenaExt a b → ∀ {x}, x < a.length → x < b.length :=
+    fun e _ hx => Nat.lt_of_lt_of_le hx e.1
+  cases op <;> dsimp only
+  · exact ⟨s0.1, s0.2.1, hL s0.1 hSL, s0.2.2.1⟩
+  · have t1 := sextSym32_spec s0.2.1 srcTy (hL s0.1 hSL)
+    by_cases hd : dstTy.is64 = true
+    · simp only [hd, ↓reduceIte]
+      have t2 := c32_spec t1.2.1 31
+      have t3 := mkOp32_wf_ext t2.2.1 .sra (hL t2.1 t1.2.2.1) t2.2.2.1
+      have e := sym32ArenaExt_trans t1.1 (sym32ArenaExt_trans t2.1 t3.1)
+      exact ⟨sym32ArenaExt_trans s0.1 e, t3.2.1, hL (sym32ArenaExt_trans t2.1 t3.1) t1.2.2.1, t3.2.2⟩
+    · simp only [hd, Bool.false_eq_true, ↓reduceIte]
+      have t2 := maskSym32_spec t1.2.1 dstTy t1.2.2.1
+      have e := sym32ArenaExt_trans t1.1 t2.1
+      exact ⟨sym32ArenaExt_trans s0.1 e, t2.2.1, t2.2.2.1, hL e s0.2.2.1⟩
+  · have t1 := maskSym32_spec s0.2.1 dstTy (hL s0.1 hSL)
+    exact ⟨sym32ArenaExt_trans s0.1 t1.1, t1.2.1, t1.2.2.1, hL t1.1 s0.2.2.1⟩
+  · cases dstTy.is64
+    · exact ⟨s0.1, s0.2.1, hL s0.1 hSL, s0.2.2.1⟩
+    · exact ⟨s0.1, s0.2.1, hL s0.1 hSL, hL s0.1 hSH⟩
+
+private theorem irLowerLoad_wf_ext {n : List Sym32} (hWF : Sym32ArenaWF n)
+    (w : MemWidth) (signed : Bool) (dstTy : IntTy) {addrSym : Nat} (hA : addrSym < n.length)
+    (effs : List MachEffect) :
+    let res := irLowerLoad n w signed dstTy addrSym effs
+    Sym32ArenaExt n res.1 ∧ Sym32ArenaWF res.1 ∧ res.2.2.1 < res.1.length ∧ res.2.2.2 < res.1.length := by
+  dsimp only [irLowerLoad]
+  have s0 := c32_spec hWF 0
+  have hL : ∀ {a b : List Sym32}, Sym32ArenaExt a b → ∀ {x}, x < a.length → x < b.length :=
+    fun e _ hx => Nat.lt_of_lt_of_le hx e.1
+  cases w <;> dsimp only
+  · by_cases h1 : (signed && decide (dstTy.bitWidth > 8)) = true
+    · simp only [h1, ↓reduceIte]
+      have t1 := arenaIntern32_spec s0.2.1 (nd := .effLo effs.length) trivial
+      by_cases h2 : dstTy.is64 = true
+      · simp only [h2, ↓reduceIte]
+        have t2 := c32_spec t1.2.1 31
+        have t3 := mkOp32_wf_ext t2.2.1 .sra (hL t2.1 t1.2.2.1) t2.2.2.1
+        exact ⟨sym32ArenaExt_trans s0.1 (sym32ArenaExt_trans t1.1 (sym32ArenaExt_trans t2.1 t3.1)),
+          t3.2.1, hL (sym32ArenaExt_trans t2.1 t3.1) t1.2.2.1, t3.2.2⟩
+      · simp only [h2, Bool.false_eq_true, ↓reduceIte]
+        have t2 := maskSym32_spec t1.2.1 dstTy t1.2.2.1
+        exact ⟨sym32ArenaExt_trans s0.1 (sym32ArenaExt_trans t1.1 t2.1),
+          t2.2.1, t2.2.2.1, hL t2.1 (hL t1.1 s0.2.2.1)⟩
+    · simp only [h1, Bool.false_eq_true, ↓reduceIte]
+      have t1 := arenaIntern32_spec s0.2.1 (nd := .effLo effs.length) trivial
+      exact ⟨sym32ArenaExt_trans s0.1 t1.1, t1.2.1, t1.2.2.1, hL t1.1 s0.2.2.1⟩
+  · by_cases h1 : (signed && decide (dstTy.bitWidth > 16)) = true
+    · simp only [h1, ↓reduceIte]
+      have t1 := arenaIntern32_spec s0.2.1 (nd := .effLo effs.length) trivial
+      by_cases h2 : dstTy.is64 = true
+      · simp only [h2, ↓reduceIte]
+        have t2 := c32_spec t1.2.1 31
+        have t3 := mkOp32_wf_ext t2.2.1 .sra (hL t2.1 t1.2.2.1) t2.2.2.1
+        exact ⟨sym32ArenaExt_trans s0.1 (sym32ArenaExt_trans t1.1 (sym32ArenaExt_trans t2.1 t3.1)),
+          t3.2.1, hL (sym32ArenaExt_trans t2.1 t3.1) t1.2.2.1, t3.2.2⟩
+      · simp only [h2, Bool.false_eq_true, ↓reduceIte]
+        exact ⟨sym32ArenaExt_trans s0.1 t1.1, t1.2.1, t1.2.2.1, hL t1.1 s0.2.2.1⟩
+    · simp only [h1, Bool.false_eq_true, ↓reduceIte]
+      have t1 := arenaIntern32_spec s0.2.1 (nd := .effLo effs.length) trivial
+      exact ⟨sym32ArenaExt_trans s0.1 t1.1, t1.2.1, t1.2.2.1, hL t1.1 s0.2.2.1⟩
+  · have t1 := arenaIntern32_spec s0.2.1 (nd := .effLo effs.length) trivial
+    by_cases h1 : (signed && dstTy.is64) = true
+    · simp only [h1, ↓reduceIte]
+      have t2 := c32_spec t1.2.1 31
+      have t3 := mkOp32_wf_ext t2.2.1 .sra (hL t2.1 t1.2.2.1) t2.2.2.1
+      exact ⟨sym32ArenaExt_trans s0.1 (sym32ArenaExt_trans t1.1 (sym32ArenaExt_trans t2.1 t3.1)),
+        t3.2.1, hL (sym32ArenaExt_trans t2.1 t3.1) t1.2.2.1, t3.2.2⟩
+    · simp only [h1, Bool.false_eq_true, ↓reduceIte]
+      exact ⟨sym32ArenaExt_trans s0.1 t1.1, t1.2.1, t1.2.2.1, hL t1.1 s0.2.2.1⟩
+  · have t1 := c32_spec s0.2.1 4
+    have t2 := mkOp32_wf_ext t1.2.1 .add (hL (sym32ArenaExt_trans s0.1 t1.1) hA) t1.2.2.1
+    have t3 := arenaIntern32_spec t2.2.1 (nd := .effLo effs.length) trivial
+    have t4 := arenaIntern32_spec t3.2.1 (nd := .effLo (effs ++ [MachEffect.load32 .word false addrSym]).length) trivial
+    exact ⟨sym32ArenaExt_trans s0.1 (sym32ArenaExt_trans t1.1 (sym32ArenaExt_trans t2.1 (sym32ArenaExt_trans t3.1 t4.1))),
+      t4.2.1, hL t4.1 t3.2.2.1, t4.2.2.1⟩
+
+private def SymVecBound (n : List Sym32) (vlo vhi : List Nat) (vdef : List Bool) : Prop :=
+  (∀ (i lo : Nat), vlo[i]? = some lo → vdef[i]? = some true → lo < n.length) ∧
+  (∀ (i hi : Nat), vhi[i]? = some hi → vdef[i]? = some true → hi < n.length)
+
+private theorem symVecBound_ext {n n' : List Sym32} {vlo vhi : List Nat} {vdef : List Bool}
+    (he : Sym32ArenaExt n n') (hb : SymVecBound n vlo vhi vdef) : SymVecBound n' vlo vhi vdef :=
+  ⟨fun i lo h1 h3 => Nat.lt_of_lt_of_le (hb.1 i lo h1 h3) he.1,
+   fun i hi h2 h3 => Nat.lt_of_lt_of_le (hb.2 i hi h2 h3) he.1⟩
+
+private theorem symVecBound_set {n : List Sym32} {vlo vhi : List Nat} {vdef : List Bool}
+    (hb : SymVecBound n vlo vhi vdef) {dst lo hi : Nat} (hl : lo < n.length) (hh : hi < n.length) :
+    SymVecBound n (vlo.set dst lo) (vhi.set dst hi) (vdef.set dst true) := by
+  constructor
+  · intro i lo' h1 h3
+    by_cases hiq : i = dst
+    · subst hiq
+      rw [List.getElem?_set_self (by have := (List.getElem?_eq_some_iff.mp h1).1; simpa using this)] at h1
+      cases h1; exact hl
+    · rw [List.getElem?_set_ne (Ne.symm hiq)] at h1 h3
+      exact hb.1 i lo' h1 h3
+  · intro i hi' h2 h3
+    by_cases hiq : i = dst
+    · subst hiq
+      rw [List.getElem?_set_self (by have := (List.getElem?_eq_some_iff.mp h2).1; simpa using this)] at h2
+      cases h2; exact hh
+    · rw [List.getElem?_set_ne (Ne.symm hiq)] at h2 h3
+      exact hb.2 i hi' h2 h3
+
+private theorem bindIrBlockParams_wf_bound {f : FunctionV2} :
+    ∀ (params : List Nat) (idx : Nat) {n nEnd : List Sym32} {vlo vhi vloEnd vhiEnd : List Nat} {vdef vdefEnd : List Bool},
+      Sym32ArenaWF n → SymVecBound n vlo vhi vdef →
+      bindIrBlockParams f n params idx vlo vhi vdef = some (nEnd, vloEnd, vhiEnd, vdefEnd) →
+      Sym32ArenaExt n nEnd ∧ Sym32ArenaWF nEnd ∧ SymVecBound nEnd vloEnd vhiEnd vdefEnd
+  | [], _, n, nEnd, vlo, vhi, vloEnd, vhiEnd, vdef, vdefEnd, hWF, hB, h => by
+      simp only [bindIrBlockParams, Option.some.injEq, Prod.mk.injEq] at h
+      rcases h with ⟨rfl, rfl, rfl, rfl⟩
+      exact ⟨sym32ArenaExt_refl n, hWF, hB⟩
+  | p :: ps, idx, n, nEnd, vlo, vhi, vloEnd, vhiEnd, vdef, vdefEnd, hWF, hB, h => by
+      simp only [bindIrBlockParams] at h
+      by_cases hd : (p < vlo.length && p < vhi.length && p < vdef.length) = true
+      · simp only [hd, ↓reduceIte] at h
+        cases hty : f.valueTypes[p]? with
+        | none => simp [hty] at h
+        | some ty =>
+            simp only [hty] at h
+            have t1 := arenaIntern32_spec hWF (nd := .paramLo idx) trivial
+            by_cases h64 : ty.is64 = true
+            · simp only [h64, ↓reduceIte] at h
+              have t2 := arenaIntern32_spec t1.2.1 (nd := .paramHi idx) trivial
+              have hB' := symVecBound_set (dst := p) (symVecBound_ext (sym32ArenaExt_trans t1.1 t2.1) hB)
+                (Nat.lt_of_lt_of_le t1.2.2.1 t2.1.1) t2.2.2.1
+              rcases bindIrBlockParams_wf_bound ps (idx + 1) t2.2.1 hB' h with ⟨he, hwf, hb⟩
+              exact ⟨sym32ArenaExt_trans t1.1 (sym32ArenaExt_trans t2.1 he), hwf, hb⟩
+            · simp only [h64, Bool.false_eq_true, ↓reduceIte] at h
+              have t2 := c32_spec t1.2.1 0
+              have hB' := symVecBound_set (dst := p) (symVecBound_ext (sym32ArenaExt_trans t1.1 t2.1) hB)
+                (Nat.lt_of_lt_of_le t1.2.2.1 t2.1.1) t2.2.2.1
+              rcases bindIrBlockParams_wf_bound ps (idx + 1) t2.2.1 hB' h with ⟨he, hwf, hb⟩
+              exact ⟨sym32ArenaExt_trans t1.1 (sym32ArenaExt_trans t2.1 he), hwf, hb⟩
+      · simp only [hd, Bool.false_eq_true, ↓reduceIte] at h; cases h
+
+private theorem irLowerOneInstr_wf_bound {m : ModuleV2} {f : FunctionV2}
+    {n nEnd : List Sym32} {vlo vhi vloEnd vhiEnd : List Nat} {vdef vdefEnd : List Bool}
+    {effs effsEnd : List MachEffect} {instr : InstrV2}
+    (hWF : Sym32ArenaWF n) (hB : SymVecBound n vlo vhi vdef)
+    (h : irLowerOneInstr m f n vlo vhi vdef effs instr = some (nEnd, vloEnd, vhiEnd, vdefEnd, effsEnd)) :
+    Sym32ArenaExt n nEnd ∧ Sym32ArenaWF nEnd ∧ SymVecBound nEnd vloEnd vhiEnd vdefEnd := by
+  unfold irLowerOneInstr at h
+  have s0 := c32_spec hWF 0
+  have hB0 := symVecBound_ext s0.1 hB
+  cases instr with
+  | const dst ty val =>
+      by_cases hd : (dst < vlo.length && dst < vhi.length && dst < vdef.length) = true
+      · simp only [hd, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
+        rcases h with ⟨rfl, rfl, rfl, rfl, rfl⟩
+        have t1 := c32_spec s0.2.1 (maskVal ty val).toUInt32
+        have t2 := c32_spec t1.2.1 (maskVal ty val >>> 32).toUInt32
+        have e02 := sym32ArenaExt_trans t1.1 t2.1
+        refine ⟨sym32ArenaExt_trans s0.1 e02, t2.2.1, symVecBound_set (symVecBound_ext e02 hB0) (Nat.lt_of_lt_of_le t1.2.2.1 t2.1.1) ?_⟩
+        cases ty.is64
+        · exact Nat.lt_of_lt_of_le s0.2.2.1 e02.1
+        · exact t2.2.2.1
+      · simp only [hd, Bool.false_eq_true, ↓reduceIte] at h; cases h
+  | copy dst src =>
+      by_cases hd : (dst < vlo.length && dst < vhi.length && dst < vdef.length) = true
+      · simp only [hd, ↓reduceIte] at h
+        cases h1 : vlo[src]? <;> cases h2 : vhi[src]? <;> cases h3 : vdef[src]? <;> simp [h1, h2, h3] at h
+        case some.some.some lo hi b =>
+          cases b <;> simp at h
+          rcases h with ⟨rfl, rfl, rfl, rfl, rfl⟩
+          exact ⟨s0.1, s0.2.1, symVecBound_set hB0 (hB0.1 src lo h1 h3) (hB0.2 src hi h2 h3)⟩
+      · simp only [hd, Bool.false_eq_true, ↓reduceIte] at h; cases h
+  | binary dst op opTy lhs rhs =>
+      by_cases hd : (dst < vlo.length && dst < vhi.length && dst < vdef.length) = true
+      · simp only [hd, ↓reduceIte] at h
+        cases h1 : vlo[lhs]? <;> cases h2 : vhi[lhs]? <;> cases h3 : vdef[lhs]? <;>
+        cases h4 : vlo[rhs]? <;> cases h5 : vhi[rhs]? <;> cases h6 : vdef[rhs]? <;>
+        simp [h1, h2, h3, h4, h5, h6] at h
+        case some.some.some.some.some.some alo ahi bl blo bhi br =>
+          cases bl <;> cases br <;> simp at h
+          rcases h with ⟨rfl, rfl, rfl, rfl, rfl⟩
+          have tb := lowerBinOpSym_wf_ext s0.2.1 op opTy (hB0.1 lhs alo h1 h3) (hB0.2 lhs ahi h2 h3) (hB0.1 rhs blo h4 h6) (hB0.2 rhs bhi h5 h6)
+          exact ⟨sym32ArenaExt_trans s0.1 tb.1, tb.2.1, symVecBound_set (symVecBound_ext tb.1 hB0) tb.2.2.1 tb.2.2.2⟩
+      · simp only [hd, Bool.false_eq_true, ↓reduceIte] at h; cases h
+  | cast dst op srcTy dstTy src =>
+      by_cases hd : (dst < vlo.length && dst < vhi.length && dst < vdef.length) = true
+      · simp only [hd, ↓reduceIte] at h
+        cases h1 : vlo[src]? <;> cases h2 : vhi[src]? <;> cases h3 : vdef[src]? <;> simp [h1, h2, h3] at h
+        case some.some.some slo shi b =>
+          cases b <;> simp at h
+          rcases h with ⟨rfl, rfl, rfl, rfl, rfl⟩
+          have tc := lowerCastSym_wf_ext s0.2.1 op srcTy dstTy (hB0.1 src slo h1 h3) (hB0.2 src shi h2 h3)
+          exact ⟨sym32ArenaExt_trans s0.1 tc.1, tc.2.1, symVecBound_set (symVecBound_ext tc.1 hB0) tc.2.2.1 tc.2.2.2⟩
+      · simp only [hd, Bool.false_eq_true, ↓reduceIte] at h; cases h
+  | load dst w signed dstTy addr =>
+      by_cases hd : (dst < vlo.length && dst < vhi.length && dst < vdef.length) = true
+      · simp only [hd, ↓reduceIte] at h
+        cases h1 : vlo[addr]? <;> cases h2 : vdef[addr]? <;> simp [h1, h2] at h
+        case some.some aSym b =>
+          cases b <;> simp at h
+          rcases h with ⟨rfl, rfl, rfl, rfl, rfl⟩
+          have tl := irLowerLoad_wf_ext s0.2.1 w signed dstTy (hB0.1 addr aSym h1 h2) effs
+          exact ⟨sym32ArenaExt_trans s0.1 tl.1, tl.2.1, symVecBound_set (symVecBound_ext tl.1 hB0) tl.2.2.1 tl.2.2.2⟩
+      · simp only [hd, Bool.false_eq_true, ↓reduceIte] at h; cases h
+  | store w addr val =>
+      cases h1 : vlo[addr]? <;> cases h2 : vdef[addr]? <;>
+      cases h3 : vlo[val]? <;> cases h4 : vhi[val]? <;> cases h5 : vdef[val]? <;>
+      simp [h1, h2, h3, h4, h5] at h
+      case some.some.some.some.some aSym ba vloSym vhiSym bv =>
+        cases ba <;> cases bv <;> simp at h
+        cases w with
+        | byte | half | word =>
+            simp only [Option.some.injEq, Prod.mk.injEq] at h
+            rcases h with ⟨rfl, rfl, rfl, rfl, rfl⟩
+            exact ⟨s0.1, s0.2.1, hB0⟩
+        | dword =>
+            simp only [Option.some.injEq, Prod.mk.injEq] at h
+            rcases h with ⟨rfl, rfl, rfl, rfl, rfl⟩
+            have t1 := c32_spec s0.2.1 4
+            have t2 := mkOp32_wf_ext t1.2.1 .add (Nat.lt_of_lt_of_le (hB0.1 addr aSym h1 h2) t1.1.1) t1.2.2.1
+            exact ⟨sym32ArenaExt_trans s0.1 (sym32ArenaExt_trans t1.1 t2.1), t2.2.1, symVecBound_ext (sym32ArenaExt_trans t1.1 t2.1) hB0⟩
+  | call dst callee args =>
+      by_cases hd : (dst < vlo.length && dst < vhi.length && dst < vdef.length) = true
+      · simp only [hd, ↓reduceIte] at h
+        cases h1 : m.functions[callee]? <;> cases h2 : flattenCallArgs f vlo vhi vdef args <;> simp [h1, h2] at h
+        case some.some cf flat =>
+          rcases h with ⟨rfl, rfl, rfl, rfl, rfl⟩
+          have t1 := arenaIntern32_spec s0.2.1 (nd := .effLo effs.length) trivial
+          have t2 := arenaIntern32_spec t1.2.1 (nd := .effHi effs.length) trivial
+          have e02 := sym32ArenaExt_trans t1.1 t2.1
+          refine ⟨sym32ArenaExt_trans s0.1 e02, t2.2.1, symVecBound_set (symVecBound_ext e02 hB0) (Nat.lt_of_lt_of_le t1.2.2.1 t2.1.1) ?_⟩
+          cases cf.retTy.is64
+          · exact Nat.lt_of_lt_of_le s0.2.2.1 e02.1
+          · exact t2.2.2.1
+      · simp only [hd, Bool.false_eq_true, ↓reduceIte] at h; cases h
+
+private theorem irLowerInstrs_wf_bound {m : ModuleV2} {f : FunctionV2} :
+    ∀ (instrs : List InstrV2) {n nEnd : List Sym32} {vlo vhi vloEnd vhiEnd : List Nat}
+      {vdef vdefEnd : List Bool} {effs effsEnd : List MachEffect},
+      Sym32ArenaWF n → SymVecBound n vlo vhi vdef →
+      irLowerInstrs m f n instrs vlo vhi vdef effs = some (nEnd, vloEnd, vhiEnd, vdefEnd, effsEnd) →
+      Sym32ArenaExt n nEnd ∧ Sym32ArenaWF nEnd ∧ SymVecBound nEnd vloEnd vhiEnd vdefEnd
+  | [], n, nEnd, vlo, vhi, vloEnd, vhiEnd, vdef, vdefEnd, effs, effsEnd, hWF, hB, h => by
+      simp only [irLowerInstrs, Option.some.injEq, Prod.mk.injEq] at h
+      rcases h with ⟨rfl, rfl, rfl, rfl, rfl⟩
+      exact ⟨sym32ArenaExt_refl n, hWF, hB⟩
+  | i :: rest, n, nEnd, vlo, vhi, vloEnd, vhiEnd, vdef, vdefEnd, effs, effsEnd, hWF, hB, h => by
+      simp only [irLowerInstrs] at h
+      cases h1 : irLowerOneInstr m f n vlo vhi vdef effs i with
+      | none => simp [h1] at h
+      | some r1 =>
+          rcases r1 with ⟨n1, vlo1, vhi1, vdef1, effs1⟩
+          simp only [h1] at h
+          rcases irLowerOneInstr_wf_bound hWF hB h1 with ⟨he1, hwf1, hb1⟩
+          rcases irLowerInstrs_wf_bound rest hwf1 hb1 h with ⟨he2, hwf2, hb2⟩
+          exact ⟨sym32ArenaExt_trans he1 he2, hwf2, hb2⟩
+
+/-- `lowerIrBlockSym` preserves `Sym32ArenaWF`. -/
+theorem lowerIrBlockSym_wf {nodes nodesEnd : List Sym32} {m : ModuleV2} {f : FunctionV2}
+    {block : BlockV2} {irSym : IrBlockSym}
+    (hWF : Sym32ArenaWF nodes)
+    (hLower : lowerIrBlockSym nodes m f block = some (nodesEnd, irSym)) :
+    Sym32ArenaWF nodesEnd := by
+  unfold lowerIrBlockSym at hLower; dsimp only at hLower
+  have hB0 : SymVecBound nodes (List.replicate f.valueTypes.length 0)
+      (List.replicate f.valueTypes.length 0) (List.replicate f.valueTypes.length false) := by
+    constructor
+    · intro _ _ _ h3; simp only [List.getElem?_replicate] at h3; split at h3 <;> cases h3
+    · intro _ _ _ h3; simp only [List.getElem?_replicate] at h3; split at h3 <;> cases h3
+  cases hbp : bindIrBlockParams f nodes block.params 0
+      (List.replicate f.valueTypes.length 0) (List.replicate f.valueTypes.length 0)
+      (List.replicate f.valueTypes.length false) with
+  | none => simp [hbp] at hLower
+  | some r1 =>
+      rcases r1 with ⟨n1, vlo1, vhi1, vdef1⟩; simp only [hbp] at hLower
+      rcases bindIrBlockParams_wf_bound block.params 0 hWF hB0 hbp with ⟨_, hwf1, hb1⟩
+      cases hirI : irLowerInstrs m f n1 block.instrs vlo1 vhi1 vdef1 [] with
+      | none => simp [hirI] at hLower
+      | some r2 =>
+          rcases r2 with ⟨n2, vlo2, vhi2, vdef2, effs⟩; simp only [hirI] at hLower
+          rcases irLowerInstrs_wf_bound block.instrs hwf1 hb1 hirI with ⟨_, hwf2, hb2⟩
+          have s3 := c32_spec hwf2 0
+          cases hTerm : block.term with
+          | trap => simp [hTerm] at hLower; rcases hLower with ⟨rfl, _⟩; exact s3.2.1
+          | ret val =>
+              simp [hTerm] at hLower
+              split at hLower <;> cases hLower; exact s3.2.1
+          | jump target args =>
+              simp [hTerm] at hLower
+              split at hLower <;> cases hLower; exact s3.2.1
+          | brIf cond tt ta et ea =>
+              simp only [hTerm] at hLower
+              cases hcty : f.valueTypes[cond]? <;> cases hv1 : vlo2[cond]? <;>
+              cases hv2 : vhi2[cond]? <;> cases hv3 : vdef2[cond]? <;>
+              simp [hcty, hv1, hv2, hv3] at hLower
+              case some.some.some.some cty clo chi b =>
+                cases b <;> simp at hLower
+                cases hg1 : gatherEdgePairs vlo2 vhi2 vdef2 ta <;>
+                cases hg2 : gatherEdgePairs vlo2 vhi2 vdef2 ea <;> simp [hg1, hg2] at hLower
+                rcases hLower with ⟨rfl, _⟩
+                exact (mkOp32_wf_ext s3.2.1 .or (Nat.lt_of_lt_of_le (hb2.1 cond clo hv1 hv3) s3.1.1)
+                  (Nat.lt_of_lt_of_le (hb2.2 cond chi hv2 hv3) s3.1.1)).2.1
+
+private theorem irLowerInstrs_ext_effs {m : ModuleV2} {f : FunctionV2} :
+    ∀ (instrs : List InstrV2) {n nEnd : List Sym32} {vlo vhi vloEnd vhiEnd : List Nat}
+      {vdef vdefEnd : List Bool} {effs effsEnd : List MachEffect},
+      irLowerInstrs m f n instrs vlo vhi vdef effs = some (nEnd, vloEnd, vhiEnd, vdefEnd, effsEnd) →
+      Sym32ArenaExt n nEnd ∧ ∃ newEffs, effsEnd = effs ++ newEffs
+  | [], n, nEnd, vlo, vhi, vloEnd, vhiEnd, vdef, vdefEnd, effs, effsEnd, h => by
+      simp only [irLowerInstrs, Option.some.injEq, Prod.mk.injEq] at h
+      rcases h with ⟨rfl, _, _, _, rfl⟩
+      exact ⟨sym32ArenaExt_refl n, [], by simp⟩
+  | i :: rest, n, nEnd, vlo, vhi, vloEnd, vhiEnd, vdef, vdefEnd, effs, effsEnd, h => by
+      simp only [irLowerInstrs] at h
+      cases h1 : irLowerOneInstr m f n vlo vhi vdef effs i with
+      | none => simp [h1] at h
+      | some r1 =>
+          rcases r1 with ⟨n1, vlo1, vhi1, vdef1, effs1⟩
+          simp only [h1] at h
+          have he1 := irLowerOneInstr_ext_effs h1
+          have he2 := irLowerInstrs_ext_effs rest h
+          rcases he1.2 with ⟨ne1, hne1⟩
+          rcases he2.2 with ⟨ne2, hne2⟩
+          exact ⟨sym32ArenaExt_trans he1.1 he2.1, ne1 ++ ne2, by rw [hne2, hne1, List.append_assoc]⟩
+
+private theorem memLoadLE_err_ne_trapped {mem : List UInt8} {addr : UInt32} {w : MemWidth} {e : EvalErrorV2}
+    (h : memLoadLE mem addr w = .error e) : e ≠ .trapped := by
+  unfold memLoadLE at h; dsimp only at h
+  by_cases h1 : (addr.toNat % w.bytes != 0) = true
+  · simp [h1] at h; subst h; decide
+  · simp only [h1, Bool.false_eq_true, ↓reduceIte] at h
+    by_cases h2 : (w.bytes > mem.length || addr.toNat > mem.length - w.bytes) = true
+    · simp [h2] at h; subst h; decide
+    · simp [h2] at h
+
+private theorem memStoreLE_err_ne_trapped {mem : List UInt8} {addr : UInt32} {w : MemWidth} {val : UInt64} {e : EvalErrorV2}
+    (h : memStoreLE mem addr w val = .error e) : e ≠ .trapped := by
+  unfold memStoreLE at h; dsimp only at h
+  by_cases h1 : (addr.toNat % w.bytes != 0) = true
+  · simp [h1] at h; subst h; decide
+  · simp only [h1, Bool.false_eq_true, ↓reduceIte] at h
+    by_cases h2 : (w.bytes > mem.length || addr.toNat > mem.length - w.bytes) = true
+    · simp [h2] at h; subst h; decide
+    · simp [h2] at h
+
+private theorem gatherArgs_err_ne_trapped {env : List UInt64} :
+    ∀ {args : List Nat} {e : EvalErrorV2}, gatherArgs env args = .error e → e ≠ .trapped
+  | [], _, h => by simp [gatherArgs] at h
+  | a :: as, e, h => by
+      unfold gatherArgs at h
+      cases ha : env[a]? with
+      | none => simp [ha] at h; subst h; decide
+      | some v =>
+          simp only [ha] at h
+          cases ht : gatherArgs env as with
+          | error e' => simp [ht] at h; subst h; exact gatherArgs_err_ne_trapped ht
+          | ok vs => simp [ht] at h
+
+private theorem bindParams_err_ne_trapped {numVals : Nat} {vts : List IntTy} {params : List Nat} {vals : List UInt64} {e : EvalErrorV2}
+    (h : bindParams numVals vts params vals = .error e) : e ≠ .trapped := by
+  unfold bindParams at h
+  by_cases hl : (params.length != vals.length) = true
+  · simp [hl] at h; subst h; decide
+  · simp only [hl, Bool.false_eq_true, ↓reduceIte] at h
+    have hGo : ∀ ps vs acc e', bindParams.go vts ps vs acc = .error e' → e' ≠ .trapped := by
+      intro ps; induction ps with
+      | nil => intro vs acc e' hg; cases vs <;> simp [bindParams.go] at hg; subst hg; decide
+      | cons p ps ih =>
+          intro vs acc e' hg; cases vs with
+          | nil => simp [bindParams.go] at hg; subst hg; decide
+          | cons v vs =>
+              unfold bindParams.go at hg
+              cases hpt : vts[p]? with
+              | none => simp [hpt] at hg; subst hg; decide
+              | some ty =>
+                  simp only [hpt] at hg
+                  by_cases hlt : p < acc.length
+                  · simp only [hlt, ↓reduceIte] at hg; exact ih vs _ e' hg
+                  · simp only [hlt, ↓reduceIte] at hg; cases hg; decide
+    exact hGo params vals _ _ h
+
+private theorem irLowerOneInstr_sim_step {fw : Nat → Nat} {peakBound : Nat} {m : ModuleV2} {f : FunctionV2} {fi bi : Nat}
     {instr : InstrV2} {rest : List InstrV2}
     {nodes n1 : List Sym32} {mb : UInt32} {ps : List UInt64}
     {effs effs1 : List MachEffect} {effPrefix : List (UInt32 × UInt32)}
     {vlo vhi vlo1 vhi1 : List Nat} {vdef defG defB defG2 defB2 vdef1 : List Bool}
-    {env : List UInt64} {mem0 finalMem : List UInt8} {fuel0 finalFuel : Nat} {retVal : UInt64}
+    {env : List UInt64} {mem0 : List UInt8} {fuel0 : Nat} {res : Except EvalErrorV2 (UInt64 × List UInt8 × Nat)}
     (hWF : Sym32ArenaWF nodes)
     (hEffLen : effPrefix.length = effs.length)
     (hMemLen : mem0.length ≤ 4294967296)
     (hRel : SymEnvRel f nodes mb ps effPrefix vlo vhi vdef defB env)
     (hVal : validateBlockInstrs m f (instr :: rest) defG defB = some (defG2, defB2))
     (hIr : irLowerOneInstr m f nodes vlo vhi vdef effs instr = some (n1, vlo1, vhi1, vdef1, effs1))
-    (hEv : evalV2Core m fuel0 mem0 (.instrs fi bi (instr :: rest) env) = .ok (retVal, finalMem, finalFuel))
+    (hEv : evalV2Core m fuel0 mem0 (.instrs fi bi (instr :: rest) env) = res)
+    (hRes : (∃ retVal finalMem finalFuel, res = .ok (retVal, finalMem, finalFuel)) ∨ res = .error .trapped)
     (hPeak : evalV2CorePeak fw m fuel0 mem0 (.instrs fi bi (instr :: rest) env) ≤ peakBound) :
-    ∃ defG1 defB1 env1 mem1 fuel1 stepEffs stepVals,
+    (∃ defG1 defB1 env1 mem1 fuel1 stepEffs stepVals,
       Sym32ArenaExt nodes n1 ∧ Sym32ArenaWF n1 ∧
       effs1 = effs ++ stepEffs ∧
       stepVals.length = stepEffs.length ∧
       mem1.length = mem0.length ∧
       fuel1 ≤ fuel0 ∧
       validateBlockInstrs m f rest defG1 defB1 = some (defG2, defB2) ∧
-      evalV2Core m fuel1 mem1 (.instrs fi bi rest env1) = .ok (retVal, finalMem, finalFuel) ∧
+      evalV2Core m fuel1 mem1 (.instrs fi bi rest env1) = res ∧
       evalV2CorePeak fw m fuel1 mem1 (.instrs fi bi rest env1) ≤ peakBound ∧
       (∀ tail, ExecMachEffects fw peakBound m n1 mb ps ((effPrefix ++ stepVals) ++ tail)
         effs.length stepEffs mem0 fuel0 mem1 fuel1) ∧
-      SymEnvRel f n1 mb ps (effPrefix ++ stepVals) vlo1 vhi1 vdef1 defB1 env1 := by
+      SymEnvRel f n1 mb ps (effPrefix ++ stepVals) vlo1 vhi1 vdef1 defB1 env1)
+    ∨
+    (∃ stepEffs,
+      res = .error .trapped ∧
+      Sym32ArenaExt nodes n1 ∧ Sym32ArenaWF n1 ∧
+      effs1 = effs ++ stepEffs ∧
+      (∀ tail, ExecMachEffectsTrap fw peakBound m n1 mb ps (effPrefix ++ tail)
+        effs.length stepEffs mem0 fuel0)) := by
   unfold irLowerOneInstr at hIr
   have ⟨n0, z0, hp0⟩ := pair_exists (c32 nodes 0); rw [hp0] at hIr; dsimp only at hIr
   have s0 := c32_step hWF 0 hp0
@@ -3600,7 +4720,7 @@ private theorem irLowerOneInstr_sim {fw : Nat → Nat} {peakBound : Nat} {m : Mo
                             exact ⟨Nat.lt_of_lt_of_le s0.2.2.1 (sym32ArenaExt_trans sA.1 sB.1).1, fun tail => by
                               rw [evalSym32_ext (sym32ArenaExt_trans sA.1 sB.1) mb ps _ z0 s0.2.2.1,
                                 s0.2.2.2.2, hi32_maskVal_non64 dty val h64]⟩
-                      refine ⟨defG.set dst true, defB.set dst true, env.set dst (maskVal dty val),
+                      refine Or.inl ⟨defG.set dst true, defB.set dst true, env.set dst (maskVal dty val),
                         mem0, fuel0, [], [], e0B, sB.2.1, by simp, rfl, rfl, Nat.le_refl _,
                         hVal, hEv, hPeak, fun _ => .nil _ _ _, ?_⟩
                       simpa using symEnvRel_set (symEnvRel_ext e0B hRel) hdst hty (maskVal_idem dty val) hLoEq hHiEq
@@ -3640,7 +4760,7 @@ private theorem irLowerOneInstr_sim {fw : Nat → Nat} {peakBound : Nat} {m : Mo
                               rcases hIr with ⟨rfl, rfl, rfl, rfl, rfl⟩
                               have hdstEnv : dst < env.length := by rw [hRel.lenEnv]; exact hdst
                               simp only [hsval, hdstEnv, ↓reduceIte] at hEv hPeak
-                              refine ⟨defG.set dst true, defB.set dst true, env.set dst sval,
+                              refine Or.inl ⟨defG.set dst true, defB.set dst true, env.set dst sval,
                                 mem0, fuel0, [], [], s0.1, s0.2.1, by simp, rfl, rfl, Nat.le_refl _,
                                 hVal, hEv, hPeak, fun _ => .nil _ _ _, ?_⟩
                               simpa using symEnvRel_set (symEnvRel_ext s0.1 hRel) hdst hdt hsm
@@ -3702,7 +4822,7 @@ private theorem irLowerOneInstr_sim {fw : Nat → Nat} {peakBound : Nat} {m : Mo
                       have hResMask : maskVal dty (evalBinOpV2 op opTy lval rval) = evalBinOpV2 op opTy lval rval := by
                         rw [hDty]; exact evalBinOpV2_masked op opTy lval rval
                       have e0A := sym32ArenaExt_trans s0.1 hSpec0.1
-                      refine ⟨defG.set dst true, defB.set dst true, env.set dst (evalBinOpV2 op opTy lval rval),
+                      refine Or.inl ⟨defG.set dst true, defB.set dst true, env.set dst (evalBinOpV2 op opTy lval rval),
                         mem0, fuel0, [], [], e0A, hSpec0.2.1, by simp, rfl, rfl, Nat.le_refl _,
                         hVal, hEv, hPeak, fun _ => .nil _ _ _, ?_⟩
                       have hResLo : SymValEq nA mb ps effPrefix loId (lo32 (evalBinOpV2 op opTy lval rval)) :=
@@ -3766,7 +4886,7 @@ private theorem irLowerOneInstr_sim {fw : Nat → Nat} {peakBound : Nat} {m : Mo
                               have hResMask : maskVal dty (evalCastV2 op srcTy dstTy sval) = evalCastV2 op srcTy dstTy sval := by
                                 rw [hDty]; cases op <;> simp [evalCastV2, maskVal_idem]
                               have e0A := sym32ArenaExt_trans s0.1 hSpec0.1
-                              refine ⟨defG.set dst true, defB.set dst true, env.set dst (evalCastV2 op srcTy dstTy sval),
+                              refine Or.inl ⟨defG.set dst true, defB.set dst true, env.set dst (evalCastV2 op srcTy dstTy sval),
                                 mem0, fuel0, [], [], e0A, hSpec0.2.1, by simp, rfl, rfl, Nat.le_refl _,
                                 hVal, hEv, hPeak, fun _ => .nil _ _ _, ?_⟩
                               have hResLo : SymValEq nA mb ps effPrefix loId (lo32 (evalCastV2 op srcTy dstTy sval)) :=
@@ -3828,7 +4948,11 @@ private theorem irLowerOneInstr_sim {fw : Nat → Nat} {peakBound : Nat} {m : Mo
                                 have hdstEnv : dst < env.length := by rw [hRel.lenEnv]; exact hdst
                                 simp only [haval, hdstEnv, ↓reduceIte] at hEv hPeak
                                 cases hld : memLoadLE mem0 aval.toUInt32 width with
-                                | error e => simp [hld] at hEv
+                                | error e =>
+                                    simp [hld] at hEv
+                                    cases hRes with
+                                    | inl hOk => rcases hOk with ⟨_, _, _, h⟩; rw [h] at hEv; cases hEv
+                                    | inr hTr => rw [hTr] at hEv; cases hEv; exact (memLoadLE_err_ne_trapped hld rfl).elim
                                 | ok raw =>
                                     simp only [hld] at hEv hPeak
                                     have hAddr0 : SymValEq n0 mb ps effPrefix alo aval.toUInt32 :=
@@ -3840,7 +4964,7 @@ private theorem irLowerOneInstr_sim {fw : Nat → Nat} {peakBound : Nat} {m : Mo
                                     have hLoadMask : maskVal dty loaded = loaded := by
                                       dsimp only [loaded]; cases signed <;> exact maskVal_idem dty _
                                     have eTot := sym32ArenaExt_trans s0.1 e0A
-                                    refine ⟨defG.set dst true, defB.set dst true, env.set dst loaded,
+                                    refine Or.inl ⟨defG.set dst true, defB.set dst true, env.set dst loaded,
                                       mem0, fuel0, stepEffs, stepVals, eTot, wfA, hEffEq, hLenSV, rfl, Nat.le_refl _,
                                       hVal, hEv, hPeak, hExec, ?_⟩
                                     exact symEnvRel_set (symEnvRel_append_effs (symEnvRel_ext eTot hRel))
@@ -3872,7 +4996,11 @@ private theorem irLowerOneInstr_sim {fw : Nat → Nat} {peakBound : Nat} {m : Mo
             simp only [hal, hvda, hvl, hvh, hvdv] at hIr
             simp only [haval, hvval] at hEv hPeak
             cases hst : memStoreLE mem0 aval.toUInt32 width vval with
-            | error e => simp [hst] at hEv
+            | error e =>
+                simp [hst] at hEv
+                cases hRes with
+                | inl hOk => rcases hOk with ⟨_, _, _, h⟩; rw [h] at hEv; cases hEv
+                | inr hTr => rw [hTr] at hEv; cases hEv; exact (memStoreLE_err_ne_trapped hst rfl).elim
             | ok mem1 =>
                 simp only [hst] at hEv hPeak
                 cases width with
@@ -3885,7 +5013,7 @@ private theorem irLowerOneInstr_sim {fw : Nat → Nat} {peakBound : Nat} {m : Mo
                     rcases hIr with ⟨rfl, rfl, rfl, rfl, rfl⟩
                     rcases memStoreLE_dword_split hMemLen hst with ⟨memMid, hStLo, hStHi⟩
                     have e0B := sym32ArenaExt_trans s0.1 (sym32ArenaExt_trans sA.1 sB.1)
-                    refine ⟨defG, defB, env, mem1, fuel0,
+                    refine Or.inl ⟨defG, defB, env, mem1, fuel0,
                       [.store32 .word alo vloS, .store32 .word addrHi vhiS], [(0, 0), (0, 0)],
                       e0B, sB.2.1, by simp [List.append_assoc], rfl, memStoreLE_length hst, Nat.le_refl _,
                       hVal, hEv, hPeak, ?_, ?_⟩
@@ -3904,7 +5032,7 @@ private theorem irLowerOneInstr_sim {fw : Nat → Nat} {peakBound : Nat} {m : Mo
                 | byte | half | word =>
                     simp only [Option.some.injEq, Prod.mk.injEq] at hIr
                     rcases hIr with ⟨rfl, rfl, rfl, rfl, rfl⟩
-                    refine ⟨defG, defB, env, mem1, fuel0,
+                    refine Or.inl ⟨defG, defB, env, mem1, fuel0,
                       [.store32 _ alo vloS], [(0, 0)],
                       s0.1, s0.2.1, rfl, rfl, memStoreLE_length hst, Nat.le_refl _,
                       hVal, hEv, hPeak, ?_, ?_⟩
@@ -3950,19 +5078,71 @@ private theorem irLowerOneInstr_sim {fw : Nat → Nat} {peakBound : Nat} {m : Mo
                               have hdstEnv : dst < env.length := by rw [hRel.lenEnv]; exact hdst
                               simp only [hdstEnv, ↓reduceIte] at hEv hPeak
                               cases hG : gatherArgs env args with
-                              | error e => simp [hG] at hEv
+                              | error e =>
+                                  simp [hG] at hEv
+                                  cases hRes with
+                                  | inl hOk => rcases hOk with ⟨_, _, _, h⟩; rw [h] at hEv; cases hEv
+                                  | inr hTr => rw [hTr] at hEv; cases hEv; exact (gatherArgs_err_ne_trapped hG rfl).elim
                               | ok callArgs =>
                                   simp only [hG] at hEv hPeak
                                   cases fuel0 with
-                                  | zero => simp at hEv
+                                  | zero =>
+                                      simp at hEv
+                                      cases hRes with
+                                      | inl hOk => rcases hOk with ⟨_, _, _, h⟩; rw [h] at hEv; cases hEv
+                                      | inr hTr => rw [hTr] at hEv; cases hEv
                                   | succ fuel' =>
                                       simp only [hcf, hcb0] at hEv hPeak
                                       cases hbp : bindParams cf.valueTypes.length cf.valueTypes cb0.params callArgs with
-                                      | error e => simp [hbp] at hEv
+                                      | error e =>
+                                          simp [hbp] at hEv
+                                          cases hRes with
+                                          | inl hOk => rcases hOk with ⟨_, _, _, h⟩; rw [h] at hEv; cases hEv
+                                          | inr hTr => rw [hTr] at hEv; cases hEv; exact (bindParams_err_ne_trapped hbp rfl).elim
                                       | ok cenv =>
                                           simp only [hbp] at hEv hPeak
                                           cases hCall : evalV2Core m fuel' mem0 (.block callee 0 cenv) with
-                                          | error e => simp [hCall] at hEv
+                                          | error e =>
+                                              simp only [hCall] at hEv
+                                              cases hRes with
+                                              | inl hOk => rcases hOk with ⟨_, _, _, h⟩; rw [h] at hEv; cases hEv
+                                              | inr hTr =>
+                                                  rw [hTr] at hEv; cases hEv
+                                                  simp only [hCall] at hPeak
+                                                  have hCalleePeak : evalFuncV2Peak fw m callee callArgs mem0 (fuel' + 1) ≤ peakBound := by
+                                                    unfold evalFuncV2Peak; simp only [hcf, hcb0, hbp]; exact hPeak
+                                                  simp only [hRel.lenLo, hRel.lenHi, hRel.lenDef, hdst,
+                                                    decide_true, Bool.and_self, ↓reduceIte, hcf] at hIr
+                                                  cases hFlat : flattenCallArgs f vlo vhi vdef args with
+                                                  | none => simp [hFlat] at hIr
+                                                  | some flatArgs =>
+                                                      simp only [hFlat] at hIr
+                                                      have ⟨nA, effLoId, hpA⟩ := pair_exists (arenaIntern32 n0 (.effLo effs.length))
+                                                      rw [hpA] at hIr; dsimp only at hIr
+                                                      have sA : Sym32ArenaExt n0 nA ∧ Sym32ArenaWF nA ∧ effLoId < nA.length ∧
+                                                          nA[effLoId]? = some (.effLo effs.length) := by
+                                                        have h := arenaIntern32_spec s0.2.1 (nd := .effLo effs.length) trivial
+                                                        rw [hpA] at h; exact h
+                                                      have ⟨nB, effHiId, hpB⟩ := pair_exists (arenaIntern32 nA (.effHi effs.length))
+                                                      rw [hpB] at hIr; dsimp only at hIr
+                                                      have sB : Sym32ArenaExt nA nB ∧ Sym32ArenaWF nB ∧ effHiId < nB.length ∧
+                                                          nB[effHiId]? = some (.effHi effs.length) := by
+                                                        have h := arenaIntern32_spec sA.2.1 (nd := .effHi effs.length) trivial
+                                                        rw [hpB] at h; exact h
+                                                      simp only [Option.some.injEq, Prod.mk.injEq] at hIr
+                                                      rcases hIr with ⟨rfl, rfl, rfl, rfl, rfl⟩
+                                                      have hFlatSim := flattenCallArgs_sim hRel args cb0.params callArgs flatArgs hLenArgs hAllArgs hG hFlat
+                                                      have hEvalFunc : evalFuncV2 m callee callArgs mem0 (fuel' + 1) = .error .trapped := by
+                                                        unfold evalFuncV2; simp [hcf, hcb0, hbp, hCall]
+                                                      have e0B := sym32ArenaExt_trans s0.1 (sym32ArenaExt_trans sA.1 sB.1)
+                                                      refine Or.inr ⟨[.call callee flatArgs], hTr, e0B, sB.2.1, rfl, fun tail => ?_⟩
+                                                      refine .callTrap effs.length callee flatArgs [] cf cb0 callArgs
+                                                        mem0 (fuel' + 1) fuel'
+                                                        (fun a ha => Nat.lt_of_lt_of_le (hFlatSim.2.1 a ha) e0B.1)
+                                                        hcf hcb0 hFlatSim.1 hFlatSim.2.2.1 ?_ rfl hEvalFunc hCalleePeak
+                                                      rw [hFlatSim.2.2.2 tail]
+                                                      apply List.map_congr_left
+                                                      intro a ha; exact (evalSym32_ext e0B mb ps _ a (hFlatSim.2.1 a ha)).symm
                                           | ok callRes =>
                                               rcases callRes with ⟨cRet, mem2, remF⟩
                                               simp only [hCall] at hEv hPeak
@@ -4014,7 +5194,7 @@ private theorem irLowerOneInstr_sim {fw : Nat → Nat} {peakBound : Nat} {m : Mo
                                                         refine ⟨Nat.lt_of_lt_of_le s0.2.2.1 (sym32ArenaExt_trans sA.1 sB.1).1, fun tail => ?_⟩
                                                         rw [evalSym32_ext (sym32ArenaExt_trans sA.1 sB.1) mb ps _ z0 s0.2.2.1,
                                                           s0.2.2.2.2, hi32_eq_zero_of_masked_non64 h64 hRetMask]
-                                                  refine ⟨defG.set dst true, defB.set dst true, env.set dst cRet,
+                                                  refine Or.inl ⟨defG.set dst true, defB.set dst true, env.set dst cRet,
                                                     mem2, min remF fuel', [.call callee flatArgs], [sv],
                                                     e0B, sB.2.1, rfl, rfl, hCallProps.2.1, by omega,
                                                     hVal, hEv, hRestPeak, ?_, ?_⟩
@@ -4076,28 +5256,31 @@ theorem irLowerInstrs_sim {fw : Nat → Nat} {peakBound : Nat} {m : ModuleV2} {f
       | some res1 =>
           rcases res1 with ⟨n1, vlo1, vhi1, vdef1, effs1⟩
           simp only [h1] at hIr
-          rcases irLowerOneInstr_sim hWF hEffLen hMemLen hRel hVal h1 hEv hPeak with
-            ⟨defG1, defB1, env1, mem1, fuel1, stepEffs, stepVals,
-              e01, wf1, hEff1, hLenSV, hMem1, hF1, hVal1, hEv1, hPeak1, hExec1, hRel1⟩
-          rcases ih n1 nEnd mb ps effs1 effsEnd (effPrefix ++ stepVals) vlo1 vhi1 vloEnd vhiEnd
-            vdef1 defG1 defB1 defG2 defB2 vdefEnd env1 mem1 finalMem fuel1 finalFuel retVal
-            wf1 (by simp [hEff1, hEffLen, hLenSV]) (by omega) hRel1 hVal1 hIr hEv1 hPeak1 with
-            ⟨envEnd, memEnd, fuelEnd, restEffs, restVals,
-              e1End, wfEnd, hEffEnd, hLenRV, hMemEnd, hFEnd, hEvEnd, hPeakEnd, hExecRest, hRelEnd⟩
-          refine ⟨envEnd, memEnd, fuelEnd, stepEffs ++ restEffs, stepVals ++ restVals,
-            sym32ArenaExt_trans e01 e1End, wfEnd,
-            by rw [hEffEnd, hEff1, List.append_assoc], by simp [hLenSV, hLenRV],
-            by omega, by omega, hEvEnd, hPeakEnd, ?_, by simpa [List.append_assoc] using hRelEnd⟩
-          intro tail
-          have h1Ext := execMachEffects_ext e1End (hExec1 (restVals ++ tail))
-          have h1Assoc : (effPrefix ++ stepVals) ++ (restVals ++ tail) =
-              (effPrefix ++ (stepVals ++ restVals)) ++ tail := by simp [List.append_assoc]
-          rw [h1Assoc] at h1Ext
-          have h2Assoc : ((effPrefix ++ stepVals) ++ restVals) ++ tail =
-              (effPrefix ++ (stepVals ++ restVals)) ++ tail := by simp [List.append_assoc]
-          have hRest := hExecRest tail
-          rw [h2Assoc, hEff1, List.length_append] at hRest
-          exact execMachEffects_append h1Ext hRest
+          rcases irLowerOneInstr_sim_step hWF hEffLen hMemLen hRel hVal h1 hEv (Or.inl ⟨retVal, finalMem, finalFuel, rfl⟩) hPeak with
+            hOk | ⟨_, hTrap, _⟩
+          · rcases hOk with
+              ⟨defG1, defB1, env1, mem1, fuel1, stepEffs, stepVals,
+                e01, wf1, hEff1, hLenSV, hMem1, hF1, hVal1, hEv1, hPeak1, hExec1, hRel1⟩
+            rcases ih n1 nEnd mb ps effs1 effsEnd (effPrefix ++ stepVals) vlo1 vhi1 vloEnd vhiEnd
+              vdef1 defG1 defB1 defG2 defB2 vdefEnd env1 mem1 finalMem fuel1 finalFuel retVal
+              wf1 (by simp [hEff1, hEffLen, hLenSV]) (by omega) hRel1 hVal1 hIr hEv1 hPeak1 with
+              ⟨envEnd, memEnd, fuelEnd, restEffs, restVals,
+                e1End, wfEnd, hEffEnd, hLenRV, hMemEnd, hFEnd, hEvEnd, hPeakEnd, hExecRest, hRelEnd⟩
+            refine ⟨envEnd, memEnd, fuelEnd, stepEffs ++ restEffs, stepVals ++ restVals,
+              sym32ArenaExt_trans e01 e1End, wfEnd,
+              by rw [hEffEnd, hEff1, List.append_assoc], by simp [hLenSV, hLenRV],
+              by omega, by omega, hEvEnd, hPeakEnd, ?_, by simpa [List.append_assoc] using hRelEnd⟩
+            intro tail
+            have h1Ext := execMachEffects_ext e1End (hExec1 (restVals ++ tail))
+            have h1Assoc : (effPrefix ++ stepVals) ++ (restVals ++ tail) =
+                (effPrefix ++ (stepVals ++ restVals)) ++ tail := by simp [List.append_assoc]
+            rw [h1Assoc] at h1Ext
+            have h2Assoc : ((effPrefix ++ stepVals) ++ restVals) ++ tail =
+                (effPrefix ++ (stepVals ++ restVals)) ++ tail := by simp [List.append_assoc]
+            have hRest := hExecRest tail
+            rw [h2Assoc, hEff1, List.length_append] at hRest
+            exact execMachEffects_append h1Ext hRest
+          · cases hTrap
 
 /-- End-to-end single-block IR lowering simulation (`lowerIrBlockSym` vs `evalV2Core`). -/
 theorem lowerIrBlockSym_sim {fw : Nat → Nat} {peakBound : Nat} {m : ModuleV2} {f : FunctionV2} {block : BlockV2} {fi bi : Nat}
@@ -4195,7 +5378,7 @@ theorem lowerIrBlockSym_sim {fw : Nat → Nat} {peakBound : Nat} {m : ModuleV2} 
                   rw [evalV2Core, hf] at hEvTerm; dsimp only at hEvTerm; rw [hb] at hEvTerm; dsimp only at hEvTerm
                   rw [evalV2CorePeak, hf] at hPeakTerm; dsimp only at hPeakTerm; rw [hb] at hPeakTerm; dsimp only at hPeakTerm
                   cases hTerm : block.term with
-                  | trap => simp [hTerm] at hLower
+                  | trap => simp [hTerm] at hEvTerm
                   | ret val =>
                       simp only [hTerm] at hVal hLower hEvTerm
                       split at hVal
@@ -4356,5 +5539,371 @@ theorem lowerIrBlockSym_sim {fw : Nat → Nat} {peakBound : Nat} {m : ModuleV2} 
                                                       by rw [evalSym32_ext e24 mb paramVals allEffs lo hlo.1]; simpa using hlo.2 [],
                                                       by rw [evalSym32_ext e24 mb paramVals allEffs hi hhi.1]; simpa using hhi.2 []⟩
                       · cases hVal
+
+/-- Multi-instruction lowering simulation for trapped runs (`irLowerInstrs` vs `evalV2Core = .error .trapped`). -/
+theorem irLowerInstrs_sim_trapped {fw : Nat → Nat} {peakBound : Nat} {m : ModuleV2} {f : FunctionV2} {fi bi : Nat} :
+    ∀ (instrs : List InstrV2)
+      (nodes nEnd : List Sym32) (mb : UInt32) (ps : List UInt64)
+      (effs effsEnd : List MachEffect) (effPrefix : List (UInt32 × UInt32))
+      (vlo vhi vloEnd vhiEnd : List Nat) (vdef defG defB defG2 defB2 vdefEnd : List Bool)
+      (env : List UInt64) (mem0 : List UInt8) (fuel0 : Nat),
+      Sym32ArenaWF nodes →
+      effPrefix.length = effs.length →
+      mem0.length ≤ 4294967296 →
+      SymEnvRel f nodes mb ps effPrefix vlo vhi vdef defB env →
+      validateBlockInstrs m f instrs defG defB = some (defG2, defB2) →
+      irLowerInstrs m f nodes instrs vlo vhi vdef effs = some (nEnd, vloEnd, vhiEnd, vdefEnd, effsEnd) →
+      evalV2Core m fuel0 mem0 (.instrs fi bi instrs env) = .error .trapped →
+      evalV2CorePeak fw m fuel0 mem0 (.instrs fi bi instrs env) ≤ peakBound →
+      (∃ newEffs newVals,
+        Sym32ArenaExt nodes nEnd ∧
+        effsEnd = effs ++ newEffs ∧
+        (∀ tail, ExecMachEffectsTrap fw peakBound m nEnd mb ps ((effPrefix ++ newVals) ++ tail)
+          effs.length newEffs mem0 fuel0))
+      ∨
+      (∃ envEnd memEnd fuelEnd newEffs newVals,
+        Sym32ArenaExt nodes nEnd ∧ Sym32ArenaWF nEnd ∧
+        effsEnd = effs ++ newEffs ∧
+        newVals.length = newEffs.length ∧
+        memEnd.length = mem0.length ∧
+        fuelEnd ≤ fuel0 ∧
+        evalV2Core m fuelEnd memEnd (.instrs fi bi [] envEnd) = .error .trapped ∧
+        evalV2CorePeak fw m fuelEnd memEnd (.instrs fi bi [] envEnd) ≤ peakBound ∧
+        (∀ tail, ExecMachEffects fw peakBound m nEnd mb ps ((effPrefix ++ newVals) ++ tail)
+          effs.length newEffs mem0 fuel0 memEnd fuelEnd) ∧
+        SymEnvRel f nEnd mb ps (effPrefix ++ newVals) vloEnd vhiEnd vdefEnd defB2 envEnd) := by
+  intro instrs
+  induction instrs with
+  | nil =>
+      intro nodes nEnd mb ps effs effsEnd effPrefix vlo vhi vloEnd vhiEnd vdef defG defB defG2 defB2 vdefEnd
+        env mem0 fuel0 hWF _ _ hRel hVal hIr hEv hPeak
+      simp only [validateBlockInstrs, Option.some.injEq, Prod.mk.injEq] at hVal
+      rcases hVal with ⟨_, rfl⟩
+      simp only [irLowerInstrs, Option.some.injEq, Prod.mk.injEq] at hIr
+      rcases hIr with ⟨rfl, rfl, rfl, rfl, rfl⟩
+      exact Or.inr ⟨env, mem0, fuel0, [], [], sym32ArenaExt_refl nodes, hWF, by simp, rfl, rfl, Nat.le_refl _,
+        hEv, hPeak, fun _ => .nil _ _ _, by simpa using hRel⟩
+  | cons instr rest ih =>
+      intro nodes nEnd mb ps effs effsEnd effPrefix vlo vhi vloEnd vhiEnd vdef defG defB defG2 defB2 vdefEnd
+        env mem0 fuel0 hWF hEffLen hMemLen hRel hVal hIr hEv hPeak
+      simp only [irLowerInstrs] at hIr
+      cases h1 : irLowerOneInstr m f nodes vlo vhi vdef effs instr with
+      | none => simp [h1] at hIr
+      | some res1 =>
+          rcases res1 with ⟨n1, vlo1, vhi1, vdef1, effs1⟩
+          simp only [h1] at hIr
+          rcases irLowerOneInstr_sim_step hWF hEffLen hMemLen hRel hVal h1 hEv (Or.inr rfl) hPeak with
+            hOk | hTr
+          · rcases hOk with
+              ⟨defG1, defB1, env1, mem1, fuel1, stepEffs, stepVals,
+                e01, wf1, hEff1, hLenSV, hMem1, hF1, hVal1, hEv1, hPeak1, hExec1, hRel1⟩
+            rcases ih n1 nEnd mb ps effs1 effsEnd (effPrefix ++ stepVals) vlo1 vhi1 vloEnd vhiEnd
+              vdef1 defG1 defB1 defG2 defB2 vdefEnd env1 mem1 fuel1
+              wf1 (by simp [hEff1, hEffLen, hLenSV]) (by omega) hRel1 hVal1 hIr hEv1 hPeak1 with
+              hRestTr | hRestOk
+            · rcases hRestTr with ⟨restEffs, restVals, e1End, hEffEnd, hTrapRest⟩
+              refine Or.inl ⟨stepEffs ++ restEffs, stepVals ++ restVals, sym32ArenaExt_trans e01 e1End,
+                by rw [hEffEnd, hEff1, List.append_assoc], fun tail => ?_⟩
+              have h1Ext := execMachEffects_ext e1End (hExec1 (restVals ++ tail))
+              have h1Assoc : (effPrefix ++ stepVals) ++ (restVals ++ tail) =
+                  (effPrefix ++ (stepVals ++ restVals)) ++ tail := by simp [List.append_assoc]
+              rw [h1Assoc] at h1Ext
+              have h2Assoc : ((effPrefix ++ stepVals) ++ restVals) ++ tail =
+                  (effPrefix ++ (stepVals ++ restVals)) ++ tail := by simp [List.append_assoc]
+              have hRest := hTrapRest tail
+              rw [h2Assoc, hEff1, List.length_append] at hRest
+              exact execMachEffectsTrap_prepend_ok h1Ext hRest
+            · rcases hRestOk with
+                ⟨envEnd, memEnd, fuelEnd, restEffs, restVals,
+                  e1End, wfEnd, hEffEnd, hLenRV, hMemEnd, hFEnd, hEvEnd, hPeakEnd, hExecRest, hRelEnd⟩
+              refine Or.inr ⟨envEnd, memEnd, fuelEnd, stepEffs ++ restEffs, stepVals ++ restVals,
+                sym32ArenaExt_trans e01 e1End, wfEnd,
+                by rw [hEffEnd, hEff1, List.append_assoc], by simp [hLenSV, hLenRV],
+                by omega, by omega, hEvEnd, hPeakEnd, ?_, by simpa [List.append_assoc] using hRelEnd⟩
+              intro tail
+              have h1Ext := execMachEffects_ext e1End (hExec1 (restVals ++ tail))
+              have h1Assoc : (effPrefix ++ stepVals) ++ (restVals ++ tail) =
+                  (effPrefix ++ (stepVals ++ restVals)) ++ tail := by simp [List.append_assoc]
+              rw [h1Assoc] at h1Ext
+              have h2Assoc : ((effPrefix ++ stepVals) ++ restVals) ++ tail =
+                  (effPrefix ++ (stepVals ++ restVals)) ++ tail := by simp [List.append_assoc]
+              have hRest := hExecRest tail
+              rw [h2Assoc, hEff1, List.length_append] at hRest
+              exact execMachEffects_append h1Ext hRest
+          · rcases hTr with ⟨stepEffs, _, e01, _, hEff1, hTrap1⟩
+            rcases irLowerInstrs_ext_effs rest hIr with ⟨e1End, restEffs, hEffEnd⟩
+            refine Or.inl ⟨stepEffs ++ restEffs, [], sym32ArenaExt_trans e01 e1End,
+              by rw [hEffEnd, hEff1, List.append_assoc], fun tail => ?_⟩
+            simpa using execMachEffectsTrap_append_tail (execMachEffectsTrap_ext e1End (hTrap1 tail))
+
+/-- End-to-end single-block IR lowering simulation for trapped runs (`lowerIrBlockSym` vs `evalV2Core = .error .trapped`). -/
+theorem lowerIrBlockSym_sim_trapped {fw : Nat → Nat} {peakBound : Nat} {m : ModuleV2} {f : FunctionV2} {block : BlockV2} {fi bi : Nat}
+    {defG defG' : List Bool} {paramVals env0 : List UInt64}
+    {nodesEnd : List Sym32} {irSym : IrBlockSym} {mb : UInt32}
+    {mem0 : List UInt8} {fuel0 : Nat}
+    (hf : m.functions[fi]? = some f)
+    (hb : f.blocks[bi]? = some block)
+    (hMemLen : mem0.length ≤ 4294967296)
+    (hMasked : ∀ (j p : Nat) (v : UInt64) (ty : IntTy), block.params[j]? = some p → paramVals[j]? = some v →
+      f.valueTypes[p]? = some ty → maskVal ty v = v)
+    (hVal : validateSingleBlockV2 m f block defG = some defG')
+    (hBp : bindParams f.valueTypes.length f.valueTypes block.params paramVals = .ok env0)
+    (hLower : lowerIrBlockSym [] m f block = some (nodesEnd, irSym))
+    (hEv : evalV2Core m fuel0 mem0 (.block fi bi env0) = .error .trapped)
+    (hPeak : evalV2CorePeak fw m fuel0 mem0 (.block fi bi env0) ≤ peakBound) :
+    (∃ (allEffs : List (UInt32 × UInt32)),
+      ExecMachEffectsTrap fw peakBound m nodesEnd mb paramVals allEffs 0 irSym.effects mem0 fuel0)
+    ∨
+    (∃ allEffs memEnd fuelEnd,
+      Sym32ArenaWF nodesEnd ∧
+      allEffs.length = irSym.effects.length ∧
+      memEnd.length = mem0.length ∧
+      fuelEnd ≤ fuel0 ∧
+      ExecMachEffects fw peakBound m nodesEnd mb paramVals allEffs 0 irSym.effects mem0 fuel0 memEnd fuelEnd ∧
+      match block.term with
+      | .trap => True
+      | .ret _ => False
+      | .jump target _ =>
+          ∃ (tb : BlockV2) (nextArgs nextEnv : List UInt64) (fuelNext : Nat),
+            fuelEnd = fuelNext + 1 ∧
+            f.blocks[target]? = some tb ∧
+            nextArgs.length = tb.params.length ∧
+            irSym.edge1Pairs.length = nextArgs.length ∧
+            (∀ (j p : Nat) (v : UInt64) (ty : IntTy), tb.params[j]? = some p → nextArgs[j]? = some v →
+              f.valueTypes[p]? = some ty → maskVal ty v = v) ∧
+            (∀ (j : Nat) (v : UInt64) (lo hi : Nat), nextArgs[j]? = some v → irSym.edge1Pairs[j]? = some (lo, hi) →
+              lo < nodesEnd.length ∧ hi < nodesEnd.length ∧
+              evalSym32 nodesEnd mb paramVals allEffs lo = lo32 v ∧
+              evalSym32 nodesEnd mb paramVals allEffs hi = hi32 v) ∧
+            bindParams f.valueTypes.length f.valueTypes tb.params nextArgs = .ok nextEnv ∧
+            evalV2Core m fuelNext memEnd (.block fi target nextEnv) = .error .trapped ∧
+            evalV2CorePeak fw m fuelNext memEnd (.block fi target nextEnv) ≤ peakBound
+      | .brIf _ tt _ et _ =>
+          ∃ (taken : Bool) (tb : BlockV2) (nextArgs nextEnv : List UInt64) (fuelNext : Nat),
+            fuelEnd = fuelNext + 1 ∧
+            irSym.condSym < nodesEnd.length ∧
+            ((evalSym32 nodesEnd mb paramVals allEffs irSym.condSym != 0) = taken) ∧
+            f.blocks[if taken then tt else et]? = some tb ∧
+            let chosenPairs := if taken then irSym.edge1Pairs else irSym.edge2Pairs
+            nextArgs.length = tb.params.length ∧
+            chosenPairs.length = nextArgs.length ∧
+            (∀ (j p : Nat) (v : UInt64) (ty : IntTy), tb.params[j]? = some p → nextArgs[j]? = some v →
+              f.valueTypes[p]? = some ty → maskVal ty v = v) ∧
+            (∀ (j : Nat) (v : UInt64) (lo hi : Nat), nextArgs[j]? = some v → chosenPairs[j]? = some (lo, hi) →
+              lo < nodesEnd.length ∧ hi < nodesEnd.length ∧
+              evalSym32 nodesEnd mb paramVals allEffs lo = lo32 v ∧
+              evalSym32 nodesEnd mb paramVals allEffs hi = hi32 v) ∧
+            bindParams f.valueTypes.length f.valueTypes tb.params nextArgs = .ok nextEnv ∧
+            evalV2Core m fuelNext memEnd (.block fi (if taken then tt else et) nextEnv) = .error .trapped ∧
+            evalV2CorePeak fw m fuelNext memEnd (.block fi (if taken then tt else et) nextEnv) ≤ peakBound) := by
+  rw [evalV2Core, hf] at hEv; dsimp only at hEv; rw [hb] at hEv; dsimp only at hEv
+  rw [evalV2CorePeak, hf] at hPeak; dsimp only at hPeak; rw [hb] at hPeak; dsimp only at hPeak
+  unfold validateSingleBlockV2 at hVal; dsimp only at hVal
+  cases hvp : validateBlockParams f.valueTypes.length block.params defG (List.replicate f.valueTypes.length false) with
+  | none => simp [hvp] at hVal
+  | some p1 =>
+      rcases p1 with ⟨defG1, defB1⟩; simp only [hvp] at hVal
+      cases hvi : validateBlockInstrs m f block.instrs defG1 defB1 with
+      | none => simp [hvi] at hVal
+      | some p2 =>
+          rcases p2 with ⟨defG2, defB2⟩; simp only [hvi] at hVal
+          unfold lowerIrBlockSym at hLower; dsimp only at hLower
+          cases hbpIr : bindIrBlockParams f [] block.params 0
+              (List.replicate f.valueTypes.length 0) (List.replicate f.valueTypes.length 0)
+              (List.replicate f.valueTypes.length false) with
+          | none => simp [hbpIr] at hLower
+          | some r1 =>
+              rcases r1 with ⟨n1, vlo1, vhi1, vdef1⟩; simp only [hbpIr] at hLower
+              cases hirI : irLowerInstrs m f n1 block.instrs vlo1 vhi1 vdef1 [] with
+              | none => simp [hirI] at hLower
+              | some r2 =>
+                  rcases r2 with ⟨n2, vlo2, vhi2, vdef2, effs⟩; simp only [hirI] at hLower
+                  have ⟨wf1, hRel1⟩ := bindIrBlockParams_sim (mb := mb) hMasked hvp hBp hbpIr
+                  have ⟨n3, z0, hp3⟩ := pair_exists (c32 n2 0); rw [hp3] at hLower; dsimp only at hLower
+                  have hEffEqLower : irSym.effects = effs := by
+                    cases hTerm : block.term with
+                    | trap => simp [hTerm] at hLower; rcases hLower with ⟨_, rfl⟩; rfl
+                    | ret val => simp [hTerm] at hLower; split at hLower <;> cases hLower; rfl
+                    | jump target args => simp [hTerm] at hLower; split at hLower <;> cases hLower; rfl
+                    | brIf cond tt ta et ea =>
+                        simp [hTerm] at hLower; split at hLower <;> try cases hLower
+                        split at hLower <;> cases hLower; rfl
+                  have hExtN2End : Sym32ArenaExt n2 nodesEnd := by
+                    have hExtN2N3 := c32_ext_pure n2 0
+                    rw [hp3] at hExtN2N3
+                    cases hTerm : block.term with
+                    | trap => simp [hTerm] at hLower; rcases hLower with ⟨rfl, _⟩; exact hExtN2N3
+                    | ret val => simp [hTerm] at hLower; split at hLower <;> cases hLower; exact hExtN2N3
+                    | jump target args => simp [hTerm] at hLower; split at hLower <;> cases hLower; exact hExtN2N3
+                    | brIf cond tt ta et ea =>
+                        simp [hTerm] at hLower; split at hLower <;> try cases hLower
+                        split at hLower <;> try cases hLower
+                        exact sym32ArenaExt_trans hExtN2N3 (mkOp32_ext_pure n3 .or _ _)
+                  rcases irLowerInstrs_sim_trapped block.instrs n1 n2 mb paramVals [] effs []
+                    vlo1 vhi1 vlo2 vhi2 vdef1 defG1 defB1 defG2 defB2 vdef2 env0 mem0 fuel0
+                    wf1 rfl hMemLen hRel1 hvi hirI hEv hPeak with
+                    hTr | hOk
+                  · rcases hTr with ⟨newEffs, newVals, _, hEffsEq, hTrap⟩
+                    simp only [List.nil_append] at hEffsEq hTrap
+                    exact Or.inl ⟨newVals, by rw [hEffEqLower, hEffsEq]; simpa using execMachEffectsTrap_ext hExtN2End (hTrap [])⟩
+                  · rcases hOk with
+                      ⟨envEnd, memEnd, fuelEnd, newEffs, allEffs, _, wf2, hEffsEq, hLenAE, hMemEnd, hFEnd, hEvTerm, hPeakTerm, hExec2, hRel2⟩
+                    simp only [List.nil_append] at hEffsEq hExec2 hRel2
+                    subst hEffsEq
+                    have s3 := c32_step wf2 0 hp3
+                    rw [evalV2Core, hf] at hEvTerm; dsimp only at hEvTerm; rw [hb] at hEvTerm; dsimp only at hEvTerm
+                    rw [evalV2CorePeak, hf] at hPeakTerm; dsimp only at hPeakTerm; rw [hb] at hPeakTerm; dsimp only at hPeakTerm
+                    cases hTerm : block.term with
+                    | trap =>
+                        simp only [hTerm, Option.some.injEq, Prod.mk.injEq] at hLower
+                        rcases hLower with ⟨rfl, rfl⟩
+                        exact Or.inr ⟨allEffs, memEnd, fuelEnd, s3.2.1, hLenAE, hMemEnd, hFEnd,
+                          execMachEffects_ext s3.1 (by simpa using hExec2 []), trivial⟩
+                    | ret val =>
+                        simp only [hTerm] at hEvTerm
+                        cases hv : envEnd[val]? <;> simp [hv] at hEvTerm
+                    | jump target args =>
+                        simp only [hTerm] at hVal hLower hEvTerm hPeakTerm
+                        cases hgp : gatherEdgePairs vlo2 vhi2 vdef2 args with
+                        | none => simp [hgp] at hLower
+                        | some e1 =>
+                            simp only [hgp, Option.some.injEq, Prod.mk.injEq] at hLower
+                            rcases hLower with ⟨rfl, rfl⟩
+                            have hCheck : checkEdgeArgs f defB2 target args = true := by
+                              cases hc : checkEdgeArgs f defB2 target args with
+                              | false => simp [hc] at hVal
+                              | true => rfl
+                            unfold checkEdgeArgs at hCheck
+                            cases htb : f.blocks[target]? with
+                            | none => simp [htb] at hCheck
+                            | some tb =>
+                                simp only [htb, Bool.and_eq_true, beq_iff_eq] at hCheck
+                                rcases hCheck with ⟨hLenArgs, hAllEdge⟩
+                                cases fuelEnd with
+                                | zero => simp at hEvTerm
+                                | succ fuelNext =>
+                                    simp only [htb] at hEvTerm hPeakTerm
+                                    cases hG : gatherArgs envEnd args with
+                                    | error e =>
+                                        simp [hG] at hEvTerm
+                                        exact (gatherArgs_err_ne_trapped hG hEvTerm).elim
+                                    | ok nextArgs =>
+                                        simp only [hG] at hEvTerm hPeakTerm
+                                        cases hBpN : bindParams f.valueTypes.length f.valueTypes tb.params nextArgs with
+                                        | error e =>
+                                            simp [hBpN] at hEvTerm
+                                            exact (bindParams_err_ne_trapped hBpN hEvTerm).elim
+                                        | ok nextEnv =>
+                                            simp only [hBpN] at hEvTerm hPeakTerm
+                                            have hES := gatherEdgePairs_sim hRel2 args tb.params nextArgs e1 hLenArgs hAllEdge hG hgp
+                                            refine Or.inr ⟨allEffs, memEnd, fuelNext + 1, s3.2.1, hLenAE, hMemEnd, hFEnd,
+                                              execMachEffects_ext s3.1 (by simpa using hExec2 []),
+                                              tb, nextArgs, nextEnv, fuelNext, rfl, htb, hES.1, hES.2.1, hES.2.2.1, ?_, hBpN, hEvTerm, hPeakTerm⟩
+                                            intro j v lo hi hv hp
+                                            have ⟨hlo, hhi⟩ := hES.2.2.2 j v lo hi hv hp
+                                            exact ⟨Nat.lt_of_lt_of_le hlo.1 s3.1.1, Nat.lt_of_lt_of_le hhi.1 s3.1.1,
+                                              by rw [evalSym32_ext s3.1 mb paramVals allEffs lo hlo.1]; simpa using hlo.2 [],
+                                              by rw [evalSym32_ext s3.1 mb paramVals allEffs hi hhi.1]; simpa using hhi.2 []⟩
+                    | brIf cond tt ta et ea =>
+                        simp only [hTerm] at hVal hLower hEvTerm hPeakTerm
+                        split at hVal
+                        · rename_i hBrOk
+                          simp only [Bool.and_eq_true, beq_iff_eq] at hBrOk
+                          rcases hBrOk with ⟨⟨hDefCond, hThenOk⟩, hElseOk⟩
+                          rcases hRel2.vals cond hDefCond with ⟨cty, cval, clo, chi, hcty, hcval, hclo, hchi, _, hscLo, hscHi⟩
+                          have hvdc : vdef2[cond]? = some true := by rw [hRel2.defEq]; exact hDefCond
+                          simp only [hcty, hclo, hchi, hvdc] at hLower
+                          have ⟨n4, or64, hp4⟩ := pair_exists (mkOp32 n3 .or clo chi); rw [hp4] at hLower; dsimp only at hLower
+                          have s4 := mkOp32_step s3.2.1 .or (Nat.lt_of_lt_of_le hscLo.1 s3.1.1) (Nat.lt_of_lt_of_le hscHi.1 s3.1.1) hp4
+                          have e24 := sym32ArenaExt_trans s3.1 s4.1
+                          cases hg1 : gatherEdgePairs vlo2 vhi2 vdef2 ta with
+                          | none => simp [hg1] at hLower
+                          | some e1 =>
+                              cases hg2 : gatherEdgePairs vlo2 vhi2 vdef2 ea with
+                              | none => simp [hg1, hg2] at hLower
+                              | some e2 =>
+                                  simp only [hg1, hg2, Option.some.injEq, Prod.mk.injEq] at hLower
+                                  rcases hLower with ⟨rfl, rfl⟩
+                                  have hCondLt : (if cty.is64 then or64 else clo) < n4.length := by
+                                    cases cty.is64 <;> simp [s4.2.2.1, Nat.lt_of_lt_of_le hscLo.1 e24.1]
+                                  have hCondNz : (evalSym32 n4 mb paramVals allEffs (if cty.is64 then or64 else clo) != 0) = (cval != 0) := by
+                                    cases h64 : cty.is64 with
+                                    | true =>
+                                        simp only [↓reduceIte]
+                                        rw [s4.2.2.2, evalRvAlu, evalSym32_ext s3.1 mb paramVals allEffs clo hscLo.1,
+                                          evalSym32_ext s3.1 mb paramVals allEffs chi hscHi.1]
+                                        have hl := hscLo.2 []; have hh := hscHi.2 []
+                                        simp only [List.append_nil] at hl hh
+                                        rw [hl, hh]
+                                        simp only [bne, or_lo_hi_eq_zero_iff cval]
+                                    | false =>
+                                        simp only [Bool.false_eq_true, ↓reduceIte]
+                                        rw [evalSym32_ext e24 mb paramVals allEffs clo hscLo.1]
+                                        have hl := hscLo.2 []; simp only [List.append_nil] at hl
+                                        rw [hl]
+                                        have hcm' : maskVal cty cval = cval := by
+                                          rcases hRel2.vals cond hDefCond with ⟨cty', cval', _, _, hcty', hcval', _, _, hcm'', _, _⟩
+                                          rw [hcty] at hcty'; cases hcty'; rw [hcval] at hcval'; cases hcval'; exact hcm''
+                                        simp only [bne, lo32_eq_zero_iff_non64 h64 hcm']
+                                  cases fuelEnd with
+                                  | zero => simp at hEvTerm
+                                  | succ fuelNext =>
+                                      simp only [hcval] at hEvTerm hPeakTerm
+                                      cases hTaken : (cval != 0) with
+                                      | true =>
+                                          simp only [hTaken, ↓reduceIte] at hEvTerm hPeakTerm
+                                          unfold checkEdgeArgs at hThenOk
+                                          cases htb : f.blocks[tt]? with
+                                          | none => simp [htb] at hThenOk
+                                          | some tb =>
+                                              simp only [htb, Bool.and_eq_true, beq_iff_eq] at hThenOk
+                                              rcases hThenOk with ⟨hLenArgs, hAllEdge⟩
+                                              simp only [htb] at hEvTerm hPeakTerm
+                                              cases hG : gatherArgs envEnd ta with
+                                              | error e => simp [hG] at hEvTerm; exact (gatherArgs_err_ne_trapped hG hEvTerm).elim
+                                              | ok nextArgs =>
+                                                  simp only [hG] at hEvTerm hPeakTerm
+                                                  cases hBpN : bindParams f.valueTypes.length f.valueTypes tb.params nextArgs with
+                                                  | error e => simp [hBpN] at hEvTerm; exact (bindParams_err_ne_trapped hBpN hEvTerm).elim
+                                                  | ok nextEnv =>
+                                                      simp only [hBpN] at hEvTerm hPeakTerm
+                                                      have hES := gatherEdgePairs_sim hRel2 ta tb.params nextArgs e1 hLenArgs hAllEdge hG hg1
+                                                      refine Or.inr ⟨allEffs, memEnd, fuelNext + 1, s4.2.1, hLenAE, hMemEnd, hFEnd,
+                                                        execMachEffects_ext e24 (by simpa using hExec2 []),
+                                                        true, tb, nextArgs, nextEnv, fuelNext, rfl, hCondLt,
+                                                        by rw [hCondNz, hTaken], htb, hES.1, hES.2.1, hES.2.2.1, ?_, hBpN, hEvTerm, hPeakTerm⟩
+                                                      intro j v lo hi hv hp
+                                                      have ⟨hlo, hhi⟩ := hES.2.2.2 j v lo hi hv hp
+                                                      exact ⟨Nat.lt_of_lt_of_le hlo.1 e24.1, Nat.lt_of_lt_of_le hhi.1 e24.1,
+                                                        by rw [evalSym32_ext e24 mb paramVals allEffs lo hlo.1]; simpa using hlo.2 [],
+                                                        by rw [evalSym32_ext e24 mb paramVals allEffs hi hhi.1]; simpa using hhi.2 []⟩
+                                      | false =>
+                                          simp only [hTaken, Bool.false_eq_true, ↓reduceIte] at hEvTerm hPeakTerm
+                                          unfold checkEdgeArgs at hElseOk
+                                          cases htb : f.blocks[et]? with
+                                          | none => simp [htb] at hElseOk
+                                          | some tb =>
+                                              simp only [htb, Bool.and_eq_true, beq_iff_eq] at hElseOk
+                                              rcases hElseOk with ⟨hLenArgs, hAllEdge⟩
+                                              simp only [htb] at hEvTerm hPeakTerm
+                                              cases hG : gatherArgs envEnd ea with
+                                              | error e => simp [hG] at hEvTerm; exact (gatherArgs_err_ne_trapped hG hEvTerm).elim
+                                              | ok nextArgs =>
+                                                  simp only [hG] at hEvTerm hPeakTerm
+                                                  cases hBpN : bindParams f.valueTypes.length f.valueTypes tb.params nextArgs with
+                                                  | error e => simp [hBpN] at hEvTerm; exact (bindParams_err_ne_trapped hBpN hEvTerm).elim
+                                                  | ok nextEnv =>
+                                                      simp only [hBpN] at hEvTerm hPeakTerm
+                                                      have hES := gatherEdgePairs_sim hRel2 ea tb.params nextArgs e2 hLenArgs hAllEdge hG hg2
+                                                      refine Or.inr ⟨allEffs, memEnd, fuelNext + 1, s4.2.1, hLenAE, hMemEnd, hFEnd,
+                                                        execMachEffects_ext e24 (by simpa using hExec2 []),
+                                                        false, tb, nextArgs, nextEnv, fuelNext, rfl, hCondLt,
+                                                        by rw [hCondNz, hTaken], htb, hES.1, hES.2.1, hES.2.2.1, ?_, hBpN, hEvTerm, hPeakTerm⟩
+                                                      intro j v lo hi hv hp
+                                                      have ⟨hlo, hhi⟩ := hES.2.2.2 j v lo hi hv hp
+                                                      exact ⟨Nat.lt_of_lt_of_le hlo.1 e24.1, Nat.lt_of_lt_of_le hhi.1 e24.1,
+                                                        by rw [evalSym32_ext e24 mb paramVals allEffs lo hlo.1]; simpa using hlo.2 [],
+                                                        by rw [evalSym32_ext e24 mb paramVals allEffs hi hhi.1]; simpa using hhi.2 []⟩
+                        · cases hVal
 
 end Magnetite.Proofs.Rv32iV2Lowering

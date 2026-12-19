@@ -2095,13 +2095,14 @@ pub fn codegen_rv32i_v2(m: &ModuleV2, opts: CodegenOpts) -> Result<(Rv32iPlan, V
             let mut br_idx = 0u32;
             let mut else_stub_idx = 0u32;
             match &block.term {
-                // No RV32I abort convention is modelled yet, so emitting bytes for a trap
-                // would be unverified: refuse. Gate 2 rejects trap IR as well, so these
-                // bytes could never be certified anyway.
+                // Lower `TermV2::Trap` to an inline self-loop (`jal x0, 0`, `0x0000006F`)
+                // inside `.text` with no epilogue; `trap_pc` is always distinct from `halt_pc`
+                // and `ra`, and exits cleanly with empty exception trace on Sail 0.17 / `rrs-lib`.
                 TermV2::Trap => {
-                    return Err(
-                        "MiniIR v2 trap terminator is not yet supported by RV32I codegen".into(),
-                    )
+                    prog.push(Rv32iInstr::Jal {
+                        rd: REG_ZERO,
+                        imm21: 0,
+                    });
                 }
                 TermV2::Return { val } => {
                     let (vlo, vhi) = val_atom_srcs(alloc, *val);

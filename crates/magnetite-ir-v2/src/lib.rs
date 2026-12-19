@@ -254,9 +254,9 @@ pub enum TermV2 {
     /// (division/remainder by zero, overflow checks, `unreachable`) can express "abort
     /// here" instead of fabricating a return value.
     ///
-    /// Gated by [`MINI_IR_V2_FEATURE_TRAP`] in [`ModuleV2::feature_flags`]: a module that
-    /// contains `Trap` without that flag is rejected by [`validate_v2_module`] and by the
-    /// binary decoder.
+    /// Gated by [`MINI_IR_V2_FEATURE_TRAP`] in [`ModuleV2::feature_flags`]: the binary
+    /// decoder decodes `Trap` structurally (and rejects unknown feature-flag bits), while
+    /// [`validate_v2_module`] rejects any module containing `Trap` without that flag set.
     Trap,
 }
 

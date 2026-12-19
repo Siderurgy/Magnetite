@@ -2227,7 +2227,8 @@ fn cli_dump_ir_and_in_ir_interchange_round_trip_and_fail_closed() {
     let mut bad_version = ir_bytes.clone();
     bad_version[4..8].copy_from_slice(&(MINI_IR_V2_VERSION + 1).to_le_bytes());
     let mut bad_flags = ir_bytes.clone();
-    bad_flags[8..12].copy_from_slice(&1u32.to_le_bytes());
+    // Bit 1 is outside `MINI_IR_V2_KNOWN_FEATURE_FLAGS` (bit 0 = `MINI_IR_V2_FEATURE_TRAP`).
+    bad_flags[8..12].copy_from_slice(&2u32.to_le_bytes());
     let truncated = ir_bytes[..ir_bytes.len() - 3].to_vec();
     let mut trailing = ir_bytes.clone();
     trailing.push(0x00);
@@ -2768,4 +2769,855 @@ fn branch_traceability_verified_on_sail_and_rrs_for_gcd_and_cfg_opt_fixture() {
             }
         }
     }
+}
+
+// ============================================================================
+// TermV2::Trap dual-engine verification (inline `jal x0, 0` = 0x0000_006F)
+// ============================================================================
+
+const JAL_ZERO_SELF_WORD: u32 = 0x0000_006F;
+
+fn parse_sail_instr_trace(trace: &str, context: &str) -> Vec<(u32, u32)> {
+    let mut executed: Vec<(u32, u32)> = Vec::new();
+    for raw in trace.lines() {
+        let line = raw.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let Some((_, rest)) = line.split_once("]: ") else {
+            panic!("{context}: unexpected/exception line in Sail trace: {line}");
+        };
+        let mut toks = rest.split_whitespace();
+        let pc_tok = toks.next().expect("pc token");
+        let word_tok = toks.next().expect("word token");
+        let pc = u32::from_str_radix(pc_tok.trim_start_matches("0x"), 16)
+            .unwrap_or_else(|_| panic!("{context}: invalid pc token in Sail trace: {line}"));
+        let word_hex = word_tok
+            .trim_start_matches('(')
+            .trim_end_matches(')')
+            .trim_start_matches("0x");
+        let word = u32::from_str_radix(word_hex, 16)
+            .unwrap_or_else(|_| panic!("{context}: invalid word token in Sail trace: {line}"));
+        executed.push((pc, word));
+    }
+    executed
+}
+
+fn read_word_le(bytes: &[u8], off: usize) -> u32 {
+    u32::from_le_bytes([bytes[off], bytes[off + 1], bytes[off + 2], bytes[off + 3]])
+}
+
+/// Run a verified MiniIR v2 artifact on `rrs-lib`, asserting execution reaches an inline
+/// `jal x0, 0` (`0x0000_006F`) inside `.text` distinct from `RETURN_PC`, spins cleanly without
+/// mutating registers or memory, respects stack/linear-memory write isolation, and leaves `.text`
+/// unchanged. Returns `(trap_code_offset, final_mem, steps)`.
+fn run_v2_trap_on_rrs(
+    m: &ModuleV2,
+    art: &VerifiedRv32iV2Artifact,
+    func_idx: usize,
+    args: &[u64],
+    init_mem: &[u8],
+) -> (u32, Vec<u8>, usize) {
+    const RAM_SIZE: usize = 64 * 1024;
+    const BASE_PC: u32 = 0x1000;
+    const RETURN_PC: u32 = 0x0200;
+    const INIT_SP: u32 = 0x8000;
+    const STACK_BUDGET: u32 = 0x2000;
+    const MEM_BASE: u32 = 0xA000;
+
+    let code_end = BASE_PC + art.code_bytes.len() as u32;
+    let mut ram = RecordingRam::new_with_canaries(RAM_SIZE);
+    ram.load_bytes_untracked(BASE_PC, &art.code_bytes);
+    if m.mem_size > 0 {
+        ram.load_bytes_untracked(MEM_BASE, init_mem);
+    }
+
+    let entry_pc = BASE_PC + art.plan.funcs[func_idx].entry_idx * 4;
+    let abi_args = pack_abi_args(m, func_idx, args, MEM_BASE);
+
+    let mut hart = HartState::new();
+    hart.pc = entry_pc;
+    hart.registers[1] = RETURN_PC;
+    hart.registers[2] = INIT_SP;
+    for (i, &w) in abi_args.iter().enumerate() {
+        hart.registers[10 + i] = w;
+    }
+    for &r in &CALLEE_SAVED_REGS {
+        hart.registers[r] = sentinel_for_reg(r);
+    }
+
+    let mut steps = 0usize;
+    let max_steps = 200_000usize;
+    let trap_pc = loop {
+        assert!(
+            steps < max_steps,
+            "rrs-lib trap run exceeded step limit at pc=0x{:08X}",
+            hart.pc
+        );
+        assert_ne!(
+            hart.pc, RETURN_PC,
+            "rrs-lib unexpectedly returned to RETURN_PC instead of trapping"
+        );
+        let cur_pc = hart.pc;
+        if cur_pc >= BASE_PC && cur_pc + 4 <= code_end {
+            let word = read_word_le(&ram.data, cur_pc as usize);
+            if word == JAL_ZERO_SELF_WORD {
+                break cur_pc;
+            }
+        }
+        let mut exec = InstructionExecutor {
+            hart_state: &mut hart,
+            mem: &mut ram,
+        };
+        exec.step()
+            .unwrap_or_else(|e| panic!("rrs-lib faulted at pc=0x{cur_pc:08X}: {e:?}"));
+        steps += 1;
+    };
+
+    assert_ne!(trap_pc, RETURN_PC);
+    assert!(trap_pc >= BASE_PC && trap_pc + 4 <= code_end);
+    assert_eq!(hart.registers[0], 0);
+    assert_eq!(hart.registers[1], RETURN_PC);
+
+    // Verify `jal x0, 0` spins cleanly forever without changing regs or memory.
+    let parked_regs = hart.registers;
+    let writes_at_trap = ram.writes.len();
+    for _ in 0..3 {
+        let mut exec = InstructionExecutor {
+            hart_state: &mut hart,
+            mem: &mut ram,
+        };
+        exec.step().expect("trap jal x0, 0 must never fault");
+        assert_eq!(hart.pc, trap_pc, "trap jal x0, 0 must park at trap_pc");
+        assert_eq!(hart.registers, parked_regs, "trap spin must not mutate regs");
+        assert_eq!(
+            ram.writes.len(),
+            writes_at_trap,
+            "trap spin must not write memory"
+        );
+    }
+
+    let stack_low = INIT_SP - STACK_BUDGET;
+    let mem_end = MEM_BASE + m.mem_size;
+    for &(addr, width) in &ram.writes {
+        for b in 0..width as u32 {
+            let ba = addr + b;
+            let in_stack = ba >= stack_low && ba < INIT_SP;
+            let in_mem = m.mem_size > 0 && ba >= MEM_BASE && ba < mem_end;
+            assert!(
+                in_stack || in_mem,
+                "rrs-lib trap: illegal write at 0x{ba:08X} outside stack/linear-mem"
+            );
+        }
+    }
+
+    assert_eq!(
+        &ram.data[BASE_PC as usize..code_end as usize],
+        art.code_bytes.as_slice(),
+        "rrs-lib trap: .text modified in unified RAM"
+    );
+
+    let final_mem = if m.mem_size > 0 {
+        ram.data[MEM_BASE as usize..mem_end as usize].to_vec()
+    } else {
+        Vec::new()
+    };
+    (trap_pc - BASE_PC, final_mem, steps)
+}
+
+/// Run a verified MiniIR v2 artifact on pinned Sail RISC-V v0.17, expecting an inline `jal x0, 0`
+/// trap inside `.text` (distinct from `stop_pc` and `ra`), empty exception trace, and preserved
+/// pre-trap linear memory bytes. Returns `(trap_code_offset, final_mem)`.
+fn run_v2_trap_on_sail(
+    m: &ModuleV2,
+    art: &VerifiedRv32iV2Artifact,
+    func_idx: usize,
+    args: &[u64],
+    init_mem: &[u8],
+) -> (u32, Vec<u8>) {
+    const BASE_VADDR: u32 = 0x8000_0000;
+    const CODE_OFF: u32 = 0x0000;
+    const HARNESS_OFF: u32 = 0x4000;
+    const STACK_TOP_OFF: u32 = 0x8000;
+    const SIG_OFF: u32 = 0x9000;
+    const IMAGE_SIZE: usize = 0xC000;
+
+    let code_start = BASE_VADDR + CODE_OFF;
+    let code_end = code_start + art.code_bytes.len() as u32;
+    let mem_aligned = ((m.mem_size + 3) / 4) * 4;
+    let lin_mem_off: u32 = SIG_OFF + 64;
+    let lin_mem_vaddr = BASE_VADDR + lin_mem_off;
+    let sig_start = lin_mem_vaddr;
+    let sig_end = lin_mem_vaddr + mem_aligned.max(4);
+
+    let mut image = vec![0u8; IMAGE_SIZE];
+    image[CODE_OFF as usize..CODE_OFF as usize + art.code_bytes.len()]
+        .copy_from_slice(&art.code_bytes);
+    if m.mem_size > 0 {
+        image[lin_mem_off as usize..lin_mem_off as usize + init_mem.len()]
+            .copy_from_slice(init_mem);
+    }
+
+    let abi_args = pack_abi_args(m, func_idx, args, lin_mem_vaddr);
+    let mut words: Vec<u32> = Vec::new();
+    emit_li(&mut words, 2, BASE_VADDR + STACK_TOP_OFF);
+    for &r in &CALLEE_SAVED_REGS {
+        emit_li(&mut words, r as u32, sentinel_for_reg(r));
+    }
+    for (i, &w) in abi_args.iter().enumerate() {
+        emit_li(&mut words, 10 + i as u32, w);
+    }
+    let call_pc = BASE_VADDR + HARNESS_OFF + (words.len() as u32) * 4;
+    let target_pc = code_start + art.plan.funcs[func_idx].entry_idx * 4;
+    let rel = (target_pc as i64 - call_pc as i64) as i32;
+    words.push(enc_jal(1, rel));
+    let expected_ra = call_pc + 4;
+
+    emit_li(&mut words, 5, BASE_VADDR + SIG_OFF);
+    words.push(enc_sw(5, 10, 0));
+    let stop_pc = BASE_VADDR + HARNESS_OFF + (words.len() as u32) * 4;
+    words.push(enc_jal(0, 0));
+
+    for (i, &w) in words.iter().enumerate() {
+        let p = HARNESS_OFF as usize + i * 4;
+        image[p..p + 4].copy_from_slice(&w.to_le_bytes());
+    }
+
+    let elf_bytes = build_sail_exec_elf32(
+        BASE_VADDR,
+        BASE_VADDR + HARNESS_OFF,
+        &image,
+        sig_start,
+        sig_end,
+    );
+
+    let uid = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let tmp_dir = std::env::temp_dir().join(format!("magnetite-v2-trap-sail-{pid}-{uid}"));
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+    let elf_path = tmp_dir.join("test.elf");
+    let sig_path = tmp_dir.join("sig.txt");
+    let trace_path = tmp_dir.join("trace.txt");
+    std::fs::write(&elf_path, &elf_bytes).unwrap();
+
+    let out = Command::new(sail_sim_path())
+        .args([
+            "--rv32",
+            "--stop-at-pc",
+            &format!("0x{stop_pc:08x}"),
+            "--inst-limit",
+            "20000",
+            "--test-signature",
+            sig_path.to_str().unwrap(),
+            "--signature-granularity",
+            "4",
+            "--trace-instr",
+            "--trace-exception",
+            "--trace-output",
+            trace_path.to_str().unwrap(),
+            elf_path.to_str().unwrap(),
+        ])
+        .output()
+        .expect("failed to invoke sail_riscv_sim for trap run");
+
+    let trace = std::fs::read_to_string(&trace_path).unwrap_or_default();
+    let sig_txt = std::fs::read_to_string(&sig_path).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+
+    assert!(
+        out.status.success(),
+        "Sail RISC-V trap run failed: status={:?}\nstdout={}\nstderr={}",
+        out.status,
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let executed = parse_sail_instr_trace(&trace, "Sail v2 trap");
+    assert!(
+        executed.len() >= 2,
+        "Sail v2 trap trace too short ({} lines)",
+        executed.len()
+    );
+    let (trap_pc, trap_word) = executed[executed.len() - 1];
+    assert_eq!(
+        trap_word, JAL_ZERO_SELF_WORD,
+        "Sail v2 trap must park on `jal x0, 0` (0x0000_006F), got 0x{trap_word:08X} at 0x{trap_pc:08X}"
+    );
+    assert_eq!(
+        executed[executed.len() - 2],
+        (trap_pc, JAL_ZERO_SELF_WORD),
+        "Sail v2 trap must repeatedly spin at trap_pc=0x{trap_pc:08X}"
+    );
+    assert_ne!(trap_pc, stop_pc, "Sail v2 trap must not reach stop_pc");
+    assert_ne!(trap_pc, expected_ra, "Sail v2 trap must not return to ra");
+    assert!(
+        trap_pc >= code_start && trap_pc + 4 <= code_end,
+        "Sail v2 trap_pc=0x{trap_pc:08X} outside .text [0x{code_start:08X}, 0x{code_end:08X})"
+    );
+    assert!(
+        !executed.iter().any(|&(pc, _)| pc == stop_pc || pc == expected_ra),
+        "Sail v2 trap unexpectedly reached return/stop PC"
+    );
+
+    let mut final_mem = Vec::new();
+    if m.mem_size > 0 {
+        for line in sig_txt.lines() {
+            let t = line.trim();
+            if !t.is_empty() {
+                let w = u32::from_str_radix(t, 16).unwrap();
+                final_mem.extend_from_slice(&w.to_le_bytes());
+            }
+        }
+        final_mem.truncate(m.mem_size as usize);
+    }
+    (trap_pc - code_start, final_mem)
+}
+
+fn boot_image_trap_on_rrs(
+    m: &ModuleV2,
+    cfg: magnetite_v2_validator::BootImageConfig,
+    image_bytes: &[u8],
+    halt_offset: u32,
+    stub_bytes_len: u32,
+    args: &[u64],
+    init_mem: &[u8],
+) -> (u32, Vec<u8>) {
+    const RAM_SIZE: usize = 0xC000;
+    let halt_pc = cfg.image_base.wrapping_add(halt_offset);
+    let code_start = cfg.image_base.wrapping_add(stub_bytes_len);
+    let image_end = cfg.image_base.wrapping_add(image_bytes.len() as u32);
+    let args_bytes = flatten_entry_args_le(m, args);
+
+    let mut ram = BasedRecordingRam::new_with_canaries(cfg.image_base, RAM_SIZE);
+    ram.load_bytes_untracked(cfg.image_base, image_bytes);
+    if !args_bytes.is_empty() {
+        ram.load_bytes_untracked(cfg.args_base, &args_bytes);
+    }
+    if m.mem_size > 0 {
+        ram.load_bytes_untracked(cfg.mem_base, init_mem);
+    }
+
+    let mut hart = HartState::new();
+    hart.pc = cfg.image_base;
+    for r in 1..32 {
+        hart.registers[r] = 0xDEAD_0000u32 | (r as u32);
+    }
+
+    let mut steps = 0usize;
+    let trap_pc = loop {
+        assert!(
+            steps < 200_000,
+            "rrs-lib boot trap exceeded step limit at pc=0x{:08X}",
+            hart.pc
+        );
+        assert_ne!(
+            hart.pc, halt_pc,
+            "rrs-lib boot trap unexpectedly reached halt_pc=0x{halt_pc:08X}"
+        );
+        let cur_pc = hart.pc;
+        if cur_pc >= code_start && cur_pc + 4 <= image_end {
+            let off = (cur_pc - cfg.image_base) as usize;
+            if read_word_le(ram.slice(cfg.image_base, image_bytes.len()), off) == JAL_ZERO_SELF_WORD
+            {
+                break cur_pc;
+            }
+        }
+        let mut exec = InstructionExecutor {
+            hart_state: &mut hart,
+            mem: &mut ram,
+        };
+        exec.step()
+            .unwrap_or_else(|e| panic!("rrs-lib boot faulted at pc=0x{cur_pc:08X}: {e:?}"));
+        steps += 1;
+    };
+
+    assert_ne!(trap_pc, halt_pc);
+    assert_ne!(trap_pc, hart.registers[1], "trap_pc must differ from ra");
+    assert!(trap_pc >= code_start && trap_pc + 4 <= image_end);
+
+    let parked_regs = hart.registers;
+    let writes_at_trap = ram.writes.len();
+    for _ in 0..3 {
+        let mut exec = InstructionExecutor {
+            hart_state: &mut hart,
+            mem: &mut ram,
+        };
+        exec.step().expect("boot trap jal x0, 0 must never fault");
+        assert_eq!(hart.pc, trap_pc);
+        assert_eq!(hart.registers, parked_regs);
+        assert_eq!(ram.writes.len(), writes_at_trap);
+    }
+
+    let stack_low = cfg.stack_top - cfg.stack_budget;
+    let mem_end = cfg.mem_base + m.mem_size;
+    for &(addr, width) in &ram.writes {
+        for b in 0..width as u32 {
+            let ba = addr + b;
+            let in_stack = ba >= stack_low && ba < cfg.stack_top;
+            let in_mem = m.mem_size > 0 && ba >= cfg.mem_base && ba < mem_end;
+            assert!(
+                in_stack || in_mem,
+                "rrs-lib boot trap: illegal write at 0x{ba:08X} outside stack/linear-mem"
+            );
+        }
+    }
+    assert_eq!(
+        ram.slice(cfg.image_base, image_bytes.len()),
+        image_bytes,
+        "rrs-lib boot trap: flat image modified in RAM"
+    );
+    if !args_bytes.is_empty() {
+        assert_eq!(
+            ram.slice(cfg.args_base, args_bytes.len()),
+            args_bytes.as_slice(),
+            "rrs-lib boot trap: args block modified in RAM"
+        );
+    }
+    let final_mem = if m.mem_size > 0 {
+        ram.slice(cfg.mem_base, m.mem_size as usize).to_vec()
+    } else {
+        Vec::new()
+    };
+    (trap_pc, final_mem)
+}
+
+fn boot_image_trap_on_sail(
+    m: &ModuleV2,
+    cfg: magnetite_v2_validator::BootImageConfig,
+    image_bytes: &[u8],
+    halt_offset: u32,
+    stub_bytes_len: u32,
+    args: &[u64],
+    init_mem: &[u8],
+) -> (u32, Vec<u8>) {
+    const RAM_SIZE: usize = 0xC000;
+    let halt_pc = cfg.image_base.wrapping_add(halt_offset);
+    let code_start = cfg.image_base.wrapping_add(stub_bytes_len);
+    let image_end = cfg.image_base.wrapping_add(image_bytes.len() as u32);
+    let args_bytes = flatten_entry_args_le(m, args);
+
+    let mut ram = vec![0u8; RAM_SIZE];
+    ram[0..image_bytes.len()].copy_from_slice(image_bytes);
+    let args_off = (cfg.args_base - cfg.image_base) as usize;
+    if !args_bytes.is_empty() {
+        ram[args_off..args_off + args_bytes.len()].copy_from_slice(&args_bytes);
+    }
+    let mem_off = (cfg.mem_base - cfg.image_base) as usize;
+    if m.mem_size > 0 {
+        ram[mem_off..mem_off + init_mem.len()].copy_from_slice(init_mem);
+    }
+
+    let mem_aligned = ((m.mem_size + 3) / 4) * 4;
+    let sig_start = cfg.image_base;
+    let sig_end = cfg.mem_base + mem_aligned.max(4);
+    let elf_bytes = build_sail_exec_elf32(
+        cfg.image_base,
+        cfg.image_base,
+        &ram,
+        sig_start,
+        sig_end,
+    );
+
+    let uid = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let tmp_dir = std::env::temp_dir().join(format!("magnetite-v2-boot-trap-sail-{pid}-{uid}"));
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+    let elf_path = tmp_dir.join("boot.elf");
+    let sig_path = tmp_dir.join("sig.txt");
+    let trace_path = tmp_dir.join("trace.txt");
+    std::fs::write(&elf_path, &elf_bytes).unwrap();
+
+    let out = Command::new(sail_sim_path())
+        .args([
+            "--rv32",
+            "--stop-at-pc",
+            &format!("0x{halt_pc:08x}"),
+            "--inst-limit",
+            "20000",
+            "--test-signature",
+            sig_path.to_str().unwrap(),
+            "--signature-granularity",
+            "4",
+            "--trace-instr",
+            "--trace-exception",
+            "--trace-output",
+            trace_path.to_str().unwrap(),
+            elf_path.to_str().unwrap(),
+        ])
+        .output()
+        .expect("failed to invoke sail_riscv_sim for boot trap run");
+
+    let trace = std::fs::read_to_string(&trace_path).unwrap_or_default();
+    let sig_txt = std::fs::read_to_string(&sig_path).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+
+    assert!(
+        out.status.success(),
+        "Sail boot trap failed: status={:?}\nstdout={}\nstderr={}",
+        out.status,
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let executed = parse_sail_instr_trace(&trace, "Sail boot trap");
+    assert!(executed.len() >= 2);
+    let (trap_pc, trap_word) = executed[executed.len() - 1];
+    assert_eq!(trap_word, JAL_ZERO_SELF_WORD);
+    assert_eq!(executed[executed.len() - 2], (trap_pc, JAL_ZERO_SELF_WORD));
+    assert_ne!(trap_pc, halt_pc);
+    assert!(
+        trap_pc >= code_start && trap_pc + 4 <= image_end,
+        "Sail boot trap_pc=0x{trap_pc:08X} outside .text [0x{code_start:08X}, 0x{image_end:08X})"
+    );
+    assert!(!executed.iter().any(|&(pc, _)| pc == halt_pc));
+
+    let mut sig_bytes = Vec::new();
+    for line in sig_txt.lines() {
+        let t = line.trim();
+        if !t.is_empty() {
+            let w = u32::from_str_radix(t, 16).unwrap();
+            sig_bytes.extend_from_slice(&w.to_le_bytes());
+        }
+    }
+    assert_eq!(
+        &sig_bytes[0..image_bytes.len()],
+        image_bytes,
+        "Sail boot trap: flat image modified in RAM"
+    );
+    if !args_bytes.is_empty() {
+        assert_eq!(
+            &sig_bytes[args_off..args_off + args_bytes.len()],
+            args_bytes.as_slice(),
+            "Sail boot trap: args block modified in RAM"
+        );
+    }
+    let final_mem = if m.mem_size > 0 {
+        sig_bytes[mem_off..mem_off + m.mem_size as usize].to_vec()
+    } else {
+        Vec::new()
+    };
+    (trap_pc, final_mem)
+}
+
+fn build_trap_with_store_fixture(feature_flags: u32) -> ModuleV2 {
+    use magnetite_ir_v2::validate_v2_module;
+    let m = ModuleV2 {
+        version: MINI_IR_V2_VERSION,
+        feature_flags,
+        mem_size: 16,
+        entry_func: 0,
+        functions: vec![FunctionV2 {
+            name: b"guard_store_or_trap".to_vec(),
+            value_types: vec![
+                IntTy::U32, // 0: cond
+                IntTy::U32, // 1: val
+                IntTy::U32, // 2: addr0 = 0
+                IntTy::U32, // 3: marker0 = 0x11223344
+                IntTy::U32, // 4: addr4 = 4
+                IntTy::U32, // 5: ok_marker = 0xCAFEBABE
+                IntTy::U32, // 6: one = 1
+                IntTy::U32, // 7: ret_val = val + 1
+                IntTy::U32, // 8: addr8 = 8
+                IntTy::U32, // 9: trap_marker = 0xDEADBEEF
+                IntTy::U32, // 10: block1 param (val)
+            ],
+            param_count: 2,
+            ret_ty: IntTy::U32,
+            blocks: vec![
+                BlockV2 {
+                    params: vec![0, 1],
+                    instrs: vec![
+                        InstrV2::Const { dst: 2, ty: IntTy::U32, val: 0 },
+                        InstrV2::Const { dst: 3, ty: IntTy::U32, val: 0x1122_3344 },
+                        InstrV2::Store { width: MemWidth::Word, addr: 2, val: 3 },
+                    ],
+                    term: TermV2::BrIf {
+                        cond: 0,
+                        then_target: 1,
+                        then_args: vec![1],
+                        else_target: 2,
+                        else_args: vec![],
+                    },
+                },
+                BlockV2 {
+                    params: vec![10],
+                    instrs: vec![
+                        InstrV2::Const { dst: 4, ty: IntTy::U32, val: 4 },
+                        InstrV2::Const { dst: 5, ty: IntTy::U32, val: 0xCAFE_BABE },
+                        InstrV2::Store { width: MemWidth::Word, addr: 4, val: 5 },
+                        InstrV2::Const { dst: 6, ty: IntTy::U32, val: 1 },
+                        InstrV2::Binary {
+                            dst: 7,
+                            op: BinOpV2::Add,
+                            op_ty: IntTy::U32,
+                            lhs: 10,
+                            rhs: 6,
+                        },
+                    ],
+                    term: TermV2::Return { val: 7 },
+                },
+                BlockV2 {
+                    params: vec![],
+                    instrs: vec![
+                        InstrV2::Const { dst: 8, ty: IntTy::U32, val: 8 },
+                        InstrV2::Const { dst: 9, ty: IntTy::U32, val: 0xDEAD_BEEF },
+                        InstrV2::Store { width: MemWidth::Word, addr: 8, val: 9 },
+                    ],
+                    term: TermV2::Trap,
+                },
+            ],
+        }],
+    };
+    if feature_flags == magnetite_ir_v2::MINI_IR_V2_FEATURE_TRAP {
+        assert!(validate_v2_module(&m));
+    }
+    m
+}
+
+#[test]
+fn v2_trap_direct_and_boot_image_on_sail_and_rrs() {
+    use magnetite_cli::cert_v2::DEFAULT_BOOT_IMAGE_CONFIG;
+    use magnetite_ir_v2::{EvalErrorV2, MINI_IR_V2_FEATURE_TRAP};
+    use magnetite_v2_validator::{
+        build_rv32i_v2_boot_image, extract_rv32i_v2_boot_branch_trace,
+        extract_rv32i_v2_branch_trace, validate_rv32i_v2, Rv32iBootBranchTraceKind,
+        Rv32iBranchTraceKind,
+    };
+
+    let m = build_trap_with_store_fixture(MINI_IR_V2_FEATURE_TRAP);
+    let art = compile_v2_verified(&m).expect("trap fixture passes Gate 1 + Gate 2");
+    validate_disassembly_v2(&art.code_bytes);
+
+    let cfg = DEFAULT_BOOT_IMAGE_CONFIG;
+    let boot = build_rv32i_v2_boot_image(
+        &m,
+        &art.opt_module,
+        &art.opt_cert,
+        &art.plan,
+        &art.code_bytes,
+        cfg,
+    )
+    .expect("trap fixture builds verified boot image");
+    validate_disassembly_v2(&boot.image_bytes);
+
+    // 1. Non-trapping path: direct .text + boot image match eval_v2_module on both engines.
+    let init_mem = [0u8; 16];
+    let (ok_art, _) = cross_check_v2(&m, 0, &[1, 41], &init_mem, 100);
+    assert_eq!(ok_art.code_bytes, art.code_bytes);
+    let expected_ok = eval_v2_module(&m, 0, &[1, 41], &init_mem, 100).unwrap();
+    let (rrs_ok, rrs_ok_mem, _) =
+        boot_image_on_rrs(&m, cfg, &boot.image_bytes, boot.halt_offset, &[1, 41], &init_mem);
+    let (sail_ok, sail_ok_mem) =
+        boot_image_on_sail(&m, cfg, &boot.image_bytes, boot.halt_offset, &[1, 41], &init_mem);
+    assert_eq!(rrs_ok, expected_ok.value);
+    assert_eq!(sail_ok, expected_ok.value);
+    assert_eq!(rrs_ok_mem, expected_ok.mem);
+    assert_eq!(sail_ok_mem, expected_ok.mem);
+
+    // 2. Trapping path: direct .text + boot image trap cleanly at inline `jal x0, 0` inside .text
+    //    and preserve pre-trap linear memory stores (addr 0 and addr 8), leaving addr 4 untouched.
+    assert_eq!(
+        eval_v2_module(&m, 0, &[0, 41], &init_mem, 100),
+        Err(EvalErrorV2::Trapped)
+    );
+    let mut expected_trap_mem = [0u8; 16];
+    expected_trap_mem[0..4].copy_from_slice(&0x1122_3344u32.to_le_bytes());
+    expected_trap_mem[8..12].copy_from_slice(&0xDEAD_BEEFu32.to_le_bytes());
+
+    let (rrs_trap_off, rrs_trap_mem, _) = run_v2_trap_on_rrs(&m, &art, 0, &[0, 41], &init_mem);
+    let (sail_trap_off, sail_trap_mem) = run_v2_trap_on_sail(&m, &art, 0, &[0, 41], &init_mem);
+    assert_eq!(rrs_trap_off, sail_trap_off, "Sail and rrs-lib trap offsets must match");
+    assert_eq!(rrs_trap_mem, expected_trap_mem);
+    assert_eq!(sail_trap_mem, expected_trap_mem);
+
+    let (rrs_boot_trap_pc, rrs_boot_trap_mem) = boot_image_trap_on_rrs(
+        &m,
+        cfg,
+        &boot.image_bytes,
+        boot.halt_offset,
+        boot.stub_bytes_len,
+        &[0, 41],
+        &init_mem,
+    );
+    let (sail_boot_trap_pc, sail_boot_trap_mem) = boot_image_trap_on_sail(
+        &m,
+        cfg,
+        &boot.image_bytes,
+        boot.halt_offset,
+        boot.stub_bytes_len,
+        &[0, 41],
+        &init_mem,
+    );
+    assert_eq!(rrs_boot_trap_pc, sail_boot_trap_pc);
+    assert_eq!(
+        rrs_boot_trap_pc,
+        cfg.image_base + boot.stub_bytes_len + rrs_trap_off
+    );
+    assert_eq!(rrs_boot_trap_mem, expected_trap_mem);
+    assert_eq!(sail_boot_trap_mem, expected_trap_mem);
+
+    // 3. Branch traceability: BrIf targeting a Trap block maps `else_edge_pc` directly to the trap
+    //    block's `start_idx`, and the trap block's ending `jal x0, 0` matches `rrs_trap_off`.
+    let text_trace = extract_rv32i_v2_branch_trace(
+        &m,
+        &art.opt_module,
+        &art.opt_cert,
+        &art.plan,
+        &art.code_bytes,
+    )
+    .expect("trap fixture text branch trace");
+    assert_eq!(text_trace.len(), 1);
+    match text_trace[0].kind {
+        Rv32iBranchTraceKind::Emitted { else_edge_pc_offset, .. } => {
+            assert!(
+                else_edge_pc_offset <= rrs_trap_off,
+                "else_edge_pc_offset={else_edge_pc_offset} must precede/equal trap jal x0, 0 offset={rrs_trap_off}"
+            );
+            assert_eq!(read_word_le(&art.code_bytes, rrs_trap_off as usize), JAL_ZERO_SELF_WORD);
+        }
+        other => panic!("expected Emitted BrIf targeting Trap block, got {other:?}"),
+    }
+    let boot_trace = extract_rv32i_v2_boot_branch_trace(
+        &m,
+        &art.opt_module,
+        &art.opt_cert,
+        &art.plan,
+        &art.code_bytes,
+        cfg,
+    )
+    .expect("trap fixture boot branch trace");
+    assert_eq!(boot_trace.len(), 1);
+    match boot_trace[0].kind {
+        Rv32iBootBranchTraceKind::Emitted { else_edge_pc, .. } => {
+            let expected_else_pc =
+                cfg.image_base + boot.stub_bytes_len + match text_trace[0].kind {
+                    Rv32iBranchTraceKind::Emitted { else_edge_pc_offset, .. } => else_edge_pc_offset,
+                    _ => unreachable!(),
+                };
+            assert_eq!(else_edge_pc, expected_else_pc);
+            assert!(else_edge_pc <= rrs_boot_trap_pc);
+        }
+        other => panic!("expected Emitted boot BrIf targeting Trap block, got {other:?}"),
+    }
+
+    // 4. Focused Gate 2 negative check: mutating the emitted `jal x0, 0` word must fail closed.
+    let mut tampered = art.code_bytes.clone();
+    let off = rrs_trap_off as usize;
+    tampered[off..off + 4].copy_from_slice(&enc_jal(0, 4).to_le_bytes());
+    assert!(
+        !validate_rv32i_v2(&art.opt_module, &art.plan, &tampered),
+        "Gate 2 must reject mutated trap instruction"
+    );
+
+    // 5. Baseline pipeline also compiles cleanly and matches.
+    let base_art = compile_v2_baseline(&m).expect("trap fixture passes baseline pipeline");
+    let (base_trap_off, base_trap_mem, _) =
+        run_v2_trap_on_rrs(&m, &base_art, 0, &[0, 41], &init_mem);
+    assert_eq!(
+        read_word_le(&base_art.code_bytes, base_trap_off as usize),
+        JAL_ZERO_SELF_WORD
+    );
+    assert_eq!(base_trap_mem, expected_trap_mem);
+}
+
+#[test]
+fn v2_trap_mni2_cli_roundtrip_and_missing_flag_rejected() {
+    use magnetite_cli::cert_v2::DEFAULT_BOOT_IMAGE_CONFIG;
+    use magnetite_ir_v2::{
+        decode_module_v2, encode_module_v2, validate_v2_module, MINI_IR_V2_FEATURE_TRAP,
+    };
+    use magnetite_v2_validator::build_rv32i_v2_boot_image;
+
+    let m = build_trap_with_store_fixture(MINI_IR_V2_FEATURE_TRAP);
+    let art = compile_v2_verified(&m).unwrap();
+    let boot = build_rv32i_v2_boot_image(
+        &m,
+        &art.opt_module,
+        &art.opt_cert,
+        &art.plan,
+        &art.code_bytes,
+        DEFAULT_BOOT_IMAGE_CONFIG,
+    )
+    .unwrap();
+
+    let ir_bytes = encode_module_v2(&m);
+    assert_eq!(decode_module_v2(&ir_bytes), Some(m.clone()));
+
+    let uid = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let tmp_dir = std::env::temp_dir().join(format!("magnetite-v2-trap-cli-{pid}-{uid}"));
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+    let in_ir = tmp_dir.join("trap.mni2");
+    let out_dump = tmp_dir.join("trap_out.mni2");
+    let out_bin = tmp_dir.join("trap.bin");
+    let out_boot = tmp_dir.join("trap.boot.bin");
+    std::fs::write(&in_ir, &ir_bytes).unwrap();
+
+    let out = Command::new("cargo")
+        .current_dir(repo_root())
+        .args([
+            "run",
+            "--quiet",
+            "-p",
+            "magnetite-cli",
+            "--",
+            "compile-rv32i-v2",
+            "--in-ir",
+            in_ir.to_str().unwrap(),
+            "--dump-ir",
+            out_dump.to_str().unwrap(),
+            "--out-bin",
+            out_bin.to_str().unwrap(),
+            "--out-boot-img",
+            out_boot.to_str().unwrap(),
+        ])
+        .output()
+        .expect("invoke magnetite-cli on trap .mni2");
+    assert!(
+        out.status.success(),
+        "CLI --in-ir failed on valid trap .mni2:\nstdout={}\nstderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(std::fs::read(&out_dump).unwrap(), ir_bytes);
+    assert_eq!(std::fs::read(&out_bin).unwrap(), art.code_bytes);
+    assert_eq!(std::fs::read(&out_boot).unwrap(), boot.image_bytes);
+
+    // Same trap-bearing module with `feature_flags = 0` must decode structurally but fail
+    // `validate_v2_module` and fail closed in CLI `--in-ir` without writing outputs.
+    let unflagged = build_trap_with_store_fixture(0);
+    let unflagged_bytes = encode_module_v2(&unflagged);
+    assert_eq!(decode_module_v2(&unflagged_bytes), Some(unflagged.clone()));
+    assert!(!validate_v2_module(&unflagged));
+
+    let bad_ir = tmp_dir.join("trap_no_flag.mni2");
+    let forbidden_bin = tmp_dir.join("forbidden.bin");
+    let forbidden_dump = tmp_dir.join("forbidden.mni2");
+    std::fs::write(&bad_ir, &unflagged_bytes).unwrap();
+    let bad_out = Command::new("cargo")
+        .current_dir(repo_root())
+        .args([
+            "run",
+            "--quiet",
+            "-p",
+            "magnetite-cli",
+            "--",
+            "compile-rv32i-v2",
+            "--in-ir",
+            bad_ir.to_str().unwrap(),
+            "--dump-ir",
+            forbidden_dump.to_str().unwrap(),
+            "--out-bin",
+            forbidden_bin.to_str().unwrap(),
+        ])
+        .output()
+        .expect("invoke magnetite-cli on unflagged trap .mni2");
+    assert!(
+        !bad_out.status.success(),
+        "CLI --in-ir must reject trap-bearing module with feature_flags = 0"
+    );
+    assert!(!forbidden_bin.exists());
+    assert!(!forbidden_dump.exists());
+
+    let _ = std::fs::remove_dir_all(&tmp_dir);
 }
