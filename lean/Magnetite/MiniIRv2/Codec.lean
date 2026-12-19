@@ -12,8 +12,11 @@ namespace Magnetite.MiniIRv2.Codec
 
 open Magnetite.MiniIRv2
 
+/-- Feature-flag bit enabling the `trap` terminator (mirrors `MINI_IR_V2_FEATURE_TRAP`). -/
+def miniIrV2FeatureTrap : UInt32 := 1
+
 /-- Bitmask of `ModuleV2.featureFlags` bits accepted by MiniIR v2. -/
-def miniIrV2KnownFeatureFlags : UInt32 := 0
+def miniIrV2KnownFeatureFlags : UInt32 := miniIrV2FeatureTrap
 
 /-- Magic header bytes `"MAGNETITE-MINIIR-V2"` (19 bytes). -/
 def miniIrV2Magic : List UInt8 :=
@@ -168,6 +171,7 @@ def encodeTermV2 : TermV2 → List UInt8
       encodeNat32LE et ++ encodeNat32LE ea.length ++ encodeNat32List ea
   | .ret val =>
       [0x12] ++ encodeNat32LE val
+  | .trap => [0x13]
 
 def encodeBlockV2 (b : BlockV2) : List UInt8 :=
   encodeNat32LE b.params.length ++ encodeNat32List b.params ++
@@ -421,6 +425,8 @@ def readTermV2Body (tag : UInt8) (bytes : List UInt8) (p0 : Nat) : Option (TermV
       match readNat32LE bytes p0 with
       | some (val, p1) => some (.ret val, p1)
       | none => none
+  -- Structurally valid; `validateModuleV2` enforces the trap feature flag.
+  | 0x13 => some (.trap, p0)
   | _ => none
 
 def readTermV2 (bytes : List UInt8) (pos : Nat) : Option (TermV2 × Nat) :=
@@ -541,6 +547,7 @@ def termWireBounded : TermV2 → Prop
       cond < 2^32 ∧ tt < 2^32 ∧ ta.length < 2^32 ∧ (∀ a ∈ ta, a < 2^32) ∧
       et < 2^32 ∧ ea.length < 2^32 ∧ (∀ a ∈ ea, a < 2^32)
   | .ret val => val < 2^32
+  | .trap => True
 
 def blockWireBounded (b : BlockV2) : Prop :=
   b.params.length < 2^32 ∧ (∀ p ∈ b.params, p < 2^32) ∧
@@ -556,7 +563,8 @@ def functionWireBounded (f : FunctionV2) : Prop :=
 
 def moduleWireBounded (m : ModuleV2) : Prop :=
   m.version = miniIrV2Version ∧
-  m.featureFlags = 0 ∧
+  -- Only allocated flag bits may be set (bit 0 is the trap flag).
+  m.featureFlags ≤ 1 ∧
   m.memSize < 2^32 ∧
   m.entryFunc < 2^32 ∧
   m.functions.length < 2^32 ∧

@@ -1237,6 +1237,10 @@ fn sym_exec_block_body(
         return None;
     }
     let term = match &block.term {
+        // The verified Gate 1 spec has no trap case yet, so a trapping block cannot be
+        // certified: reject rather than certify a partially modelled abort. Modelling
+        // `Trap` in the spec is the pending half of the MiniIR v2 trap extension.
+        TermV2::Trap => return None,
         TermV2::Jump { target, args } => {
             let sargs = match map_sym_ids_at(&st.val_map, &st.val_defined, args, 0, Vec::new()) {
                 Some(v) => v,
@@ -1821,6 +1825,8 @@ fn is_brif_term(term: &TermV2) -> bool {
         TermV2::BrIf { .. } => true,
         TermV2::Jump { .. } => false,
         TermV2::Return { .. } => false,
+        // A trap has no successors, so it is never a conditional branch.
+        TermV2::Trap => false,
     }
 }
 

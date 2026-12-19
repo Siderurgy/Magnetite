@@ -420,6 +420,7 @@ fn alloc_block_values(
                 last_use.insert(a, term_idx);
             }
         }
+        TermV2::Trap => {}
         TermV2::Return { val } => {
             last_use.insert(*val, term_idx);
         }
@@ -2094,6 +2095,14 @@ pub fn codegen_rv32i_v2(m: &ModuleV2, opts: CodegenOpts) -> Result<(Rv32iPlan, V
             let mut br_idx = 0u32;
             let mut else_stub_idx = 0u32;
             match &block.term {
+                // No RV32I abort convention is modelled yet, so emitting bytes for a trap
+                // would be unverified: refuse. Gate 2 rejects trap IR as well, so these
+                // bytes could never be certified anyway.
+                TermV2::Trap => {
+                    return Err(
+                        "MiniIR v2 trap terminator is not yet supported by RV32I codegen".into(),
+                    )
+                }
                 TermV2::Return { val } => {
                     let (vlo, vhi) = val_atom_srcs(alloc, *val);
                     let mut ret_moves = vec![(vlo, AtomLoc::Reg(REG_A0))];

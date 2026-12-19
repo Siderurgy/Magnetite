@@ -9,7 +9,8 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 pub use codec::{
-    decode_module_v2, encode_module_v2, MINI_IR_V2_KNOWN_FEATURE_FLAGS, MINI_IR_V2_MAGIC_LEN,
+    decode_module_v2, encode_module_v2, MINI_IR_V2_FEATURE_TRAP, MINI_IR_V2_KNOWN_FEATURE_FLAGS,
+    MINI_IR_V2_MAGIC_LEN,
 };
 
 /// Version tag for MiniIR v2 modules (CFG/SSA + calls + loops + linear memory + i*/u8..u64).
@@ -245,6 +246,18 @@ pub enum TermV2 {
     },
     /// Return `val` from the current function.
     Return { val: u32 },
+    /// Abort execution immediately with an observable trap.
+    ///
+    /// This is a defined abort, not an undefined result: `Trap` has no successors, no
+    /// operands, no memory effect, and never yields a value. Evaluation reaching it stops
+    /// with [`EvalErrorV2::Trapped`]. It exists so that a lowered checked operation
+    /// (division/remainder by zero, overflow checks, `unreachable`) can express "abort
+    /// here" instead of fabricating a return value.
+    ///
+    /// Gated by [`MINI_IR_V2_FEATURE_TRAP`] in [`ModuleV2::feature_flags`]: a module that
+    /// contains `Trap` without that flag is rejected by [`validate_v2_module`] and by the
+    /// binary decoder.
+    Trap,
 }
 
 /// Closed-scope SSA basic block.
@@ -292,6 +305,8 @@ pub enum EvalErrorV2 {
     MemoryOutOfBounds,
     MemoryMisaligned,
     InternalInvariant,
+    /// Execution reached a [`TermV2::Trap`] terminator and aborted.
+    Trapped,
 }
 
 /// Successful evaluation result of a MiniIR v2 module invocation.
@@ -764,6 +779,9 @@ fn validate_single_block_v2(
             let v = *val as usize;
             v < num_vals && defined_in_block[v] && f.value_types[v] == f.ret_ty
         }
+        // A trap is only valid in a module that declares trap support, so a backend or
+        // decoder that does not understand traps can never be handed one by accident.
+        TermV2::Trap => (m.feature_flags & MINI_IR_V2_FEATURE_TRAP) != 0,
     }
 }
 
@@ -806,7 +824,10 @@ fn validate_functions_at(m: &ModuleV2, fi: usize) -> bool {
 
 /// Validate static typing, closed-scope SSA unique-definition, CFG targets, and call signatures.
 pub fn validate_v2_module(m: &ModuleV2) -> bool {
-    if m.version != MINI_IR_V2_VERSION || m.feature_flags != 0 || m.functions.is_empty() {
+    if m.version != MINI_IR_V2_VERSION
+        || (m.feature_flags & !MINI_IR_V2_KNOWN_FEATURE_FLAGS) != 0
+        || m.functions.is_empty()
+    {
         return false;
     }
     if (m.entry_func as usize) >= m.functions.len() {
@@ -1085,6 +1106,8 @@ fn eval_block_v2(
                 eval_jump_v2(m, f, *else_target, else_args, &env2, mem2, rem_fuel)
             }
         }
+        // The abort is observable and immediate: no value, no memory write, no successor.
+        TermV2::Trap => Err(EvalErrorV2::Trapped),
     }
 }
 
@@ -1399,6 +1422,96 @@ mod tests {
         assert_eq!(eval_cast_v2(CastOp::SExt, IntTy::I8, IntTy::I32, 0x80), 0xFFFF_FF80);
     }
 
+    /// Two-entry-block module whose first block traps when the argument is nonzero.
+    fn trap_module(feature_flags: u32) -> ModuleV2 {
+        let f = FunctionV2 {
+            name: b"trap_probe".to_vec(),
+            value_types: vec![IntTy::U32, IntTy::U32, IntTy::U32, IntTy::U32],
+            param_count: 1,
+            ret_ty: IntTy::U32,
+            blocks: vec![
+                BlockV2 {
+                    params: vec![0],
+                    instrs: vec![InstrV2::Const {
+                        dst: 1,
+                        ty: IntTy::U32,
+                        val: 0,
+                    }],
+                    term: TermV2::BrIf {
+                        cond: 0,
+                        then_target: 1,
+                        then_args: vec![1],
+                        else_target: 2,
+                        else_args: vec![1],
+                    },
+                },
+                BlockV2 {
+                    params: vec![2],
+                    instrs: Vec::new(),
+                    term: TermV2::Trap,
+                },
+                BlockV2 {
+                    params: vec![3],
+                    instrs: Vec::new(),
+                    term: TermV2::Return { val: 3 },
+                },
+            ],
+        };
+        ModuleV2 {
+            version: MINI_IR_V2_VERSION,
+            feature_flags,
+            mem_size: 0,
+            entry_func: 0,
+            functions: vec![f],
+        }
+    }
+
+    #[test]
+    fn trap_terminator_requires_its_feature_flag_and_aborts_evaluation() {
+        // A trap in a module that does not declare trap support is invalid, so a backend
+        // that never opted in can never be handed an unmodelled abort.
+        assert!(!validate_v2_module(&trap_module(0)));
+
+        let m = trap_module(MINI_IR_V2_FEATURE_TRAP);
+        assert!(validate_v2_module(&m));
+
+        // Nonzero argument takes the trapping edge: the abort is observable and immediate.
+        assert_eq!(
+            eval_v2_module(&m, 0, &[1], &[], 64),
+            Err(EvalErrorV2::Trapped)
+        );
+        // Zero argument takes the returning edge, so traps are not unconditional.
+        assert_eq!(
+            eval_v2_module(&m, 0, &[0], &[], 64).map(|o| o.value),
+            Ok(0)
+        );
+
+        // Unknown feature-flag bits stay fail-closed.
+        assert!(!validate_v2_module(&trap_module(
+            MINI_IR_V2_FEATURE_TRAP | (1 << 31)
+        )));
+
+        // Wire round-trip preserves the trap terminator exactly when the flag is declared.
+        let encoded = encode_module_v2(&m);
+        assert_eq!(decode_module_v2(&encoded), Some(m));
+
+        // Decoding is structural; the trap flag gate is a validation rule that every entry
+        // point (`eval_v2_module`, the verified pipeline, both gates) runs before use.
+        let unflagged = trap_module(0);
+        assert_eq!(
+            decode_module_v2(&encode_module_v2(&unflagged)),
+            Some(unflagged.clone())
+        );
+        assert!(!validate_v2_module(&unflagged));
+        assert_eq!(
+            decode_module_v2(&encode_module_v2(&trap_module(
+                MINI_IR_V2_FEATURE_TRAP | (1 << 7)
+            ))),
+            None,
+            "an unknown feature flag bit must not decode even alongside the trap bit"
+        );
+    }
+
     #[test]
     fn codec_round_trip_and_fail_closed_rejections() {
         let f0 = FunctionV2 {
@@ -1467,9 +1580,9 @@ mod tests {
         bad_ver[MINI_IR_V2_MAGIC_LEN] = 99;
         assert_eq!(decode_module_v2(&bad_ver), None);
 
-        // Unknown feature_flags bit must fail closed
+        // Unknown feature_flags bit must fail closed (bit 0 is the allocated trap flag).
         let mut bad_flags = encoded.clone();
-        bad_flags[MINI_IR_V2_MAGIC_LEN + 4] = 0x01;
+        bad_flags[MINI_IR_V2_MAGIC_LEN + 4] = 0x80;
         assert_eq!(decode_module_v2(&bad_flags), None);
         let mut m_flag = m.clone();
         m_flag.feature_flags = 1 << 7;

@@ -958,6 +958,50 @@ mod ref_rust {
         mem[o1..o1 + 8].copy_from_slice(&a.to_le_bytes());
         a ^ b
     }
+    // Multiplication oracles use `wrapping_mul` because the fixtures are compiled with
+    // `-C overflow-checks=off`, where `*` wraps, while this test crate panics on overflow.
+    pub fn mul_u32(a: u32, b: u32) -> u32 {
+        a.wrapping_mul(b)
+    }
+    pub fn mul_i32(a: i32, b: i32) -> i32 {
+        a.wrapping_mul(b)
+    }
+    pub fn mul_usize(a: u32, b: u32) -> u32 {
+        a.wrapping_mul(b)
+    }
+    pub fn mul_add_mix_u32(a: u32, b: u32, c: u32) -> u32 {
+        a.wrapping_mul(b).wrapping_add(c) ^ b.wrapping_mul(3)
+    }
+    pub fn div_u8_by_5(a: u8) -> u8 {
+        a / 5
+    }
+    pub fn rem_u8_by_5(a: u8) -> u8 {
+        a % 5
+    }
+    pub fn div_u32_by_3(a: u32) -> u32 {
+        a / 3
+    }
+    pub fn rem_u32_by_7(a: u32) -> u32 {
+        a % 7
+    }
+    pub fn rem_u64_by_big(a: u64) -> u64 {
+        a % 1_000_000_007
+    }
+    pub fn div_i32_by_neg3(a: i32) -> i32 {
+        a / -3
+    }
+    pub fn rem_i32_by_neg3(a: i32) -> i32 {
+        a % -3
+    }
+    pub fn div_i64_by_7(a: i64) -> i64 {
+        a / 7
+    }
+    pub fn rem_i64_by_7(a: i64) -> i64 {
+        a % 7
+    }
+    pub fn div_rem_chain_i32(a: i32) -> i32 {
+        (a / 3) % 11
+    }
 }
 
 #[test]
@@ -1121,6 +1165,266 @@ fn rustc_bridge_linear_mem_verified_on_sail_and_rrs() {
 }
 
 #[test]
+fn rustc_bridge_arith_mul_verified_on_sail_and_rrs() {
+    for opt_level in ["0", "2"] {
+        let fixture = compile_rust_fixture("arith_mul.rs", opt_level);
+        assert_eq!(fixture.mem_size, 0);
+
+        // wrapping_mul_u8 (8-bit modular product)
+        for (a, b) in [(0u8, 0u8), (2, 3), (200, 100), (255, 255), (127, 129)] {
+            assert_dual_engine_eq(
+                &fixture,
+                "wrapping_mul_u8",
+                &[a as u64, b as u64],
+                &[],
+                a.wrapping_mul(b) as u64,
+                &[],
+            );
+        }
+
+        // wrapping_mul_u16 (16-bit modular product)
+        for (a, b) in [(0u16, 0u16), (300, 400), (65535, 65535), (513, 1027)] {
+            assert_dual_engine_eq(
+                &fixture,
+                "wrapping_mul_u16",
+                &[a as u64, b as u64],
+                &[],
+                a.wrapping_mul(b) as u64,
+                &[],
+            );
+        }
+
+        // wrapping_mul_u32 / mul_u32 (MulUnchecked and `Mul` with overflow checks off)
+        for (a, b) in [
+            (0u32, 0u32),
+            (1, 0xDEAD_BEEF),
+            (0x1_0000, 0x1_0000),
+            (u32::MAX, u32::MAX),
+            (123_456_789, 987_654_321),
+            (7, 0),
+        ] {
+            assert_dual_engine_eq(
+                &fixture,
+                "wrapping_mul_u32",
+                &[a as u64, b as u64],
+                &[],
+                a.wrapping_mul(b) as u64,
+                &[],
+            );
+            assert_dual_engine_eq(
+                &fixture,
+                "mul_u32",
+                &[a as u64, b as u64],
+                &[],
+                ref_rust::mul_u32(a, b) as u64,
+                &[],
+            );
+        }
+
+        // wrapping_mul_i32 / mul_i32 (signed operands share the unsigned helper)
+        for (a, b) in [
+            (0i32, i32::MIN),
+            (-7, 9),
+            (2, -3),
+            (i32::MIN, -1),
+            (i32::MAX, i32::MAX),
+            (-1, -1),
+        ] {
+            assert_dual_engine_eq(
+                &fixture,
+                "wrapping_mul_i32",
+                &[a as u32 as u64, b as u32 as u64],
+                &[],
+                a.wrapping_mul(b) as u32 as u64,
+                &[],
+            );
+            assert_dual_engine_eq(
+                &fixture,
+                "mul_i32",
+                &[a as u32 as u64, b as u32 as u64],
+                &[],
+                ref_rust::mul_i32(a, b) as u32 as u64,
+                &[],
+            );
+        }
+
+        // wrapping_mul_i64 (64-bit modular product)
+        for (a, b) in [
+            (0i64, 0i64),
+            (1i64 << 40, -(1i64 << 20)),
+            (i64::MIN, -1),
+            (i64::MAX, i64::MAX),
+            (-3, 0x7FFF_FFFF_FFFF_FFFF),
+        ] {
+            assert_dual_engine_eq(
+                &fixture,
+                "wrapping_mul_i64",
+                &[a as u64, b as u64],
+                &[],
+                a.wrapping_mul(b) as u64,
+                &[],
+            );
+        }
+
+        // mul_usize (32-bit RV32I usize width)
+        for (a, b) in [(0u32, 5u32), (4096, 4096), (0xFFFF_FFFF, 0xFFFF_FFFF)] {
+            assert_dual_engine_eq(
+                &fixture,
+                "mul_usize",
+                &[a as u64, b as u64],
+                &[],
+                ref_rust::mul_usize(a, b) as u64,
+                &[],
+            );
+        }
+
+        // mul_add_mix_u32 (two helper calls feeding a wrapping add and an xor)
+        for (a, b, c) in [
+            (0u32, 0u32, 0u32),
+            (7, 11, 13),
+            (u32::MAX, 3, 1),
+            (0x1234_5678, 0x9ABC_DEF0, 0x0F0F_0F0F),
+        ] {
+            assert_dual_engine_eq(
+                &fixture,
+                "mul_add_mix_u32",
+                &[a as u64, b as u64, c as u64],
+                &[],
+                ref_rust::mul_add_mix_u32(a, b, c) as u64,
+                &[],
+            );
+        }
+    }
+}
+
+#[test]
+fn rustc_bridge_arith_div_rem_verified_on_sail_and_rrs() {
+    // Division only lowers once MIR optimization has elided Rust's division-by-zero
+    // `Assert`, i.e. for a provably nonzero constant divisor at `-C opt-level=2`.
+    let fixture = compile_rust_fixture("arith_div_rem.rs", "2");
+    assert_eq!(fixture.mem_size, 0);
+
+    for a in [0u8, 1, 4, 5, 6, 31, 200, 254, 255] {
+        assert_dual_engine_eq(
+            &fixture,
+            "div_u8_by_5",
+            &[a as u64],
+            &[],
+            ref_rust::div_u8_by_5(a) as u64,
+            &[],
+        );
+        assert_dual_engine_eq(
+            &fixture,
+            "rem_u8_by_5",
+            &[a as u64],
+            &[],
+            ref_rust::rem_u8_by_5(a) as u64,
+            &[],
+        );
+    }
+
+    for a in [
+        0u32,
+        1,
+        2,
+        3,
+        4,
+        0x7FFF_FFFF,
+        0x8000_0000,
+        0xFFFF_FFFE,
+        0xFFFF_FFFF,
+    ] {
+        assert_dual_engine_eq(
+            &fixture,
+            "div_u32_by_3",
+            &[a as u64],
+            &[],
+            ref_rust::div_u32_by_3(a) as u64,
+            &[],
+        );
+        assert_dual_engine_eq(
+            &fixture,
+            "rem_u32_by_7",
+            &[a as u64],
+            &[],
+            ref_rust::rem_u32_by_7(a) as u64,
+            &[],
+        );
+    }
+
+    for a in [0u64, 1, 1_000_000_006, 1_000_000_007, u64::MAX - 1, u64::MAX] {
+        assert_dual_engine_eq(
+            &fixture,
+            "rem_u64_by_big",
+            &[a],
+            &[],
+            ref_rust::rem_u64_by_big(a),
+            &[],
+        );
+    }
+
+    // Signed truncating division/remainder, including negative dividends and INT_MIN.
+    for a in [
+        0i32,
+        1,
+        -1,
+        2,
+        -2,
+        3,
+        -3,
+        7,
+        -7,
+        i32::MIN,
+        i32::MIN + 1,
+        i32::MAX,
+    ] {
+        assert_dual_engine_eq(
+            &fixture,
+            "div_i32_by_neg3",
+            &[a as u32 as u64],
+            &[],
+            ref_rust::div_i32_by_neg3(a) as u32 as u64,
+            &[],
+        );
+        assert_dual_engine_eq(
+            &fixture,
+            "rem_i32_by_neg3",
+            &[a as u32 as u64],
+            &[],
+            ref_rust::rem_i32_by_neg3(a) as u32 as u64,
+            &[],
+        );
+        assert_dual_engine_eq(
+            &fixture,
+            "div_rem_chain_i32",
+            &[a as u32 as u64],
+            &[],
+            ref_rust::div_rem_chain_i32(a) as u32 as u64,
+            &[],
+        );
+    }
+
+    for a in [0i64, 1, -1, 7, -7, -8, i64::MIN, i64::MIN + 1, i64::MAX] {
+        assert_dual_engine_eq(
+            &fixture,
+            "div_i64_by_7",
+            &[a as u64],
+            &[],
+            ref_rust::div_i64_by_7(a) as u64,
+            &[],
+        );
+        assert_dual_engine_eq(
+            &fixture,
+            "rem_i64_by_7",
+            &[a as u64],
+            &[],
+            ref_rust::rem_i64_by_7(a) as u64,
+            &[],
+        );
+    }
+}
+
+#[test]
 fn rustc_bridge_rejects_unsupported_float_cleanly() {
     let dylib = backend_dylib_path();
     let src = repo_root().join("crates/rustc_codegen_magnetite/fixtures/unsupported_float.rs");
@@ -1170,6 +1474,9 @@ fn rustc_bridge_rejects_mir_assert_cleanly() {
         ("unsupported_assert.rs", "0"),
         ("unsupported_assert.rs", "2"),
         ("pure_arith_loops.rs", "0"),
+        // `-C opt-level=0` keeps Rust's division-by-zero `Assert`, so division must fail
+        // closed here instead of emitting a division helper with an unchecked divisor.
+        ("arith_div_rem.rs", "0"),
     ] {
         let src = repo_root()
             .join("crates/rustc_codegen_magnetite/fixtures")

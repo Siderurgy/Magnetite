@@ -1264,6 +1264,9 @@ fn lower_ir_block_sym(
     }
     let zero = c32(arena, 0);
     match &block.term {
+        // The verified Gate 2 spec has no trap case yet (and no RV32I abort convention is
+        // modelled), so trap IR cannot be certified from bytes: reject, never certify.
+        TermV2::Trap => return None,
         TermV2::Return { val } => {
             let v = *val as usize;
             if v >= n || !st.val_def[v] {
@@ -2392,6 +2395,9 @@ fn validate_single_rv32i_block(
     }
 
     match &block.term {
+        // No RV32I abort convention is modelled yet, so a trap block's bytes cannot be
+        // certified: fail closed until the trap extension reaches this spec.
+        TermV2::Trap => return false,
         TermV2::Return { .. } => {
             let ep_len = fplan.saved_regs.len() + 3;
             if end < start + ep_len {

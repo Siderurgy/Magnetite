@@ -1991,6 +1991,7 @@ def evalV2CoreVisits (m : ModuleV2) (targetFi targetBi : Nat) (fuel : Nat) (mem 
           | some b =>
               match b.term with
               | .ret _ => false
+              | .trap => false
               | .jump target args =>
                   match fuel with
                   | 0 => false
@@ -2218,6 +2219,7 @@ private theorem evalV2Core_result_masked (m : ModuleV2) :
             | some b =>
                 simp only [hb] at hev
                 cases hterm : b.term with
+                | trap => simp only [hterm] at hev; cases hev
                 | ret val =>
                     simp only [hterm] at hev
                     cases hval : env[val]? with
@@ -2770,16 +2772,20 @@ private theorem symExecInstrs_ext (m : ModuleV2) :
           rw [h1] at h
           exact ArenaExt.trans (symExecOneInstr_ext h1) (symExecInstrs_ext m rest n1 vm1 vd1 e1 nodes' vm' vd' effs' h)
 
-private def checkBlockTerm (f : FunctionV2) (defB : List Bool) (t : TermV2) : Bool :=
+private def checkBlockTerm (m : ModuleV2) (f : FunctionV2) (defB : List Bool) (t : TermV2) : Bool :=
   match t with
   | .jump target args => checkEdgeArgs f defB target args
   | .brIf c tt ta et ea =>
       defB[c]? == some true && checkEdgeArgs f defB tt ta && checkEdgeArgs f defB et ea
   | .ret v => defB[v]? == some true && f.valueTypes[v]? == some f.retTy
+  -- A trap terminator is only valid in a module that declares trap support.
+  | .trap => m.featureFlags &&& 1 != 0
 
 private def symExecTerm (nodes : List SymNode) (vm : List Nat) (vd : List Bool) (t : TermV2) :
     Option CanonTerm :=
   match t with
+  -- The verified Gate 1 spec has no trap case: reject rather than canonicalise an abort.
+  | .trap => none
   | .jump target args =>
       match mapSymIds vm vd args with
       | some sargs => some (.jump target sargs)
@@ -2812,7 +2818,7 @@ private theorem evalInstrs_eq_runSymBlock (w : Nat → Nat) (tFi tBi : Nat) (m :
       (remEffs ≠ [] → effsDone.length = effVals.length) →
       (∀ (k : Nat) (e : SymEffect), (effsDone ++ remEffs)[k]? = some e → effTys[k]? = some (symEffectResultTy m e)) →
       validateBlockInstrs m f remInstrs defG defB = some (defG2, defB2) →
-      checkBlockTerm f defB2 b.term = true →
+      checkBlockTerm m f defB2 b.term = true →
       symExecInstrs m nodes remInstrs vm vd effsDone = some (nodes2, vm2, vd2, effsDone ++ remEffs) →
       symExecTerm nodes2 vm2 vd2 b.term = some term →
       SymEnvRel f paramTys effTys nodes params effVals vm vd env defB →
@@ -2837,6 +2843,9 @@ private theorem evalInstrs_eq_runSymBlock (w : Nat → Nat) (tFi tBi : Nat) (m :
       unfold evalV2Core evalV2CorePeak evalV2CoreVisits
       simp only [hf, hb]
       cases hbt : b.term with
+      | trap =>
+          simp only [checkBlockTerm, symExecTerm, hbt] at hTermOk hTermSym
+          cases hTermSym
       | ret val =>
           simp only [checkBlockTerm, symExecTerm, hbt] at hTermOk hTermSym
           simp only [Bool.and_eq_true, beq_iff_eq] at hTermOk
@@ -4295,15 +4304,18 @@ private theorem edgeSargsWF_of_checkEdgeArgs {f : FunctionV2} {nds : List SymNod
                       subst hteq
                       exact ⟨hlt, ty, nd, rfl, hnd, htynd⟩
 
-private theorem canonTermWF_of_symExecTerm {f : FunctionV2} {nds : List SymNode}
+private theorem canonTermWF_of_symExecTerm {m : ModuleV2} {f : FunctionV2} {nds : List SymNode}
     {vm : List Nat} {vd db : List Bool} {t : TermV2} {term : CanonTerm}
-    (hTermOk : checkBlockTerm f db t = true)
+    (hTermOk : checkBlockTerm m f db t = true)
     (hTermSym : symExecTerm nds vm vd t = some term)
     (hTyMap : ∀ (v : Nat), db[v]? = some true → vd[v]? = some true ∧
       ∃ (sid : Nat) (ty : IntTy) (nd : SymNode), vm[v]? = some sid ∧ sid < nds.length ∧
         f.valueTypes[v]? = some ty ∧ nds[sid]? = some nd ∧ symNodeTy nd = ty) :
     CanonTermWF f nds term := by
   cases t with
+  | trap =>
+      simp only [symExecTerm] at hTermSym
+      cases hTermSym
   | ret val =>
       simp only [checkBlockTerm, Bool.and_eq_true, beq_iff_eq] at hTermOk
       simp only [symExecTerm] at hTermSym
@@ -4356,6 +4368,9 @@ private theorem symExecBlockBody_split {m : ModuleV2} {b : BlockV2} {nodes nodes
       rw [hsi] at h
       refine ⟨vm2, vd2, ?_⟩
       cases hbt : b.term with
+      | trap =>
+          simp only [hbt, symExecTerm] at h
+          cases h
       | jump target args =>
           simp only [hbt, symExecTerm] at h ⊢
           cases hma : mapSymIds vm2 vd2 args with
@@ -4759,7 +4774,7 @@ private theorem symExecBlock_wf_ext {m : ModuleV2} {f : FunctionV2} {b : BlockV2
       | none => simp only [hvi] at hValB; cases hValB
       | some p2 =>
           rcases p2 with ⟨dg2, db2⟩; simp only [hvi] at hValB
-          have hTermOk : checkBlockTerm f db2 b.term = true := (ite_some_eq_some hValB).1
+          have hTermOk : checkBlockTerm m f db2 b.term = true := (ite_some_eq_some hValB).1
           cases hsp : bindBlockSymParams f nodes0 b.params 0 (List.replicate f.valueTypes.length 0) (List.replicate f.valueTypes.length false) with
           | none => simp only [hsp] at hSymB; cases hSymB
           | some s1 =>
@@ -4897,7 +4912,7 @@ private theorem symExecBlockWithArgs_wf_ext {m : ModuleV2} {f : FunctionV2} {b :
       | none => simp only [hvi] at hValB; cases hValB
       | some p2 =>
           rcases p2 with ⟨dg2, db2⟩; simp only [hvi] at hValB
-          have hTermOk : checkBlockTerm f db2 b.term = true := (ite_some_eq_some hValB).1
+          have hTermOk : checkBlockTerm m f db2 b.term = true := (ite_some_eq_some hValB).1
           unfold symExecBlockWithArgs at hSym
           split at hSym
           · cases hSym
@@ -5045,7 +5060,7 @@ private theorem evalBlock_eq_runSymBlock (w : Nat → Nat) (tFi tBi : Nat) {m : 
       | none => simp only [hvi] at hValB; cases hValB
       | some p2 =>
           rcases p2 with ⟨dg2, db2⟩; simp only [hvi] at hValB
-          have hTermOk : checkBlockTerm f db2 b.term = true := (ite_some_eq_some hValB).1
+          have hTermOk : checkBlockTerm m f db2 b.term = true := (ite_some_eq_some hValB).1
           cases hsp : bindBlockSymParams f nodes0 b.params 0 (List.replicate f.valueTypes.length 0) (List.replicate f.valueTypes.length false) with
           | none => simp only [hsp] at hSymB; cases hSymB
           | some s1 =>
@@ -5162,7 +5177,7 @@ private theorem evalBlockWithArgs_eq_runSymBlock (w : Nat → Nat) (tFi tBi : Na
       | none => simp only [hvi] at hValB; cases hValB
       | some p2 =>
           rcases p2 with ⟨dg2, db2⟩; simp only [hvi] at hValB
-          have hTermOk : checkBlockTerm f db2 b.term = true := (ite_some_eq_some hValB).1
+          have hTermOk : checkBlockTerm m f db2 b.term = true := (ite_some_eq_some hValB).1
           unfold symExecBlockWithArgs at hSymB
           split at hSymB
           · cases hSymB
@@ -6828,7 +6843,10 @@ private theorem replaceBlockTerm_validateModuleV2 {m : ModuleV2} {fi bi : Nat}
       validateSingleBlockV2 m' fn blk dg = validateSingleBlockV2 m fn blk dg := by
     intro fn blk dg
     unfold validateSingleBlockV2
-    simp only [hValInstrs]
+    have hFlagsEq : m'.featureFlags = m.featureFlags := by
+      have hval : m' = replaceBlockTerm m fi bi newTerm := rfl
+      rw [hval, hDef]
+    simp only [hValInstrs, hFlagsEq]
   have hValSingleF' : ∀ blk dg,
       validateSingleBlockV2 m' f' blk dg = validateSingleBlockV2 m f blk dg := by
     intro blk dg
@@ -6864,6 +6882,11 @@ private theorem replaceBlockTerm_validateModuleV2 {m : ModuleV2} {fi bi : Nat}
             | jump t a => simp [hCheckEdgeF']
             | brIf c t ta' e ea' => simp [hCheckEdgeF']
             | ret v => simp [hRTeq]
+            | trap =>
+                have hFlagsEq : m'.featureFlags = m.featureFlags := by
+                  have hval : m' = replaceBlockTerm m fi bi newTerm := rfl
+                  rw [hval, hDef]
+                simp [hFlagsEq]
   have hValSingleBi : ∀ dg dg',
       validateSingleBlockV2 m f b dg = some dg' →
       validateSingleBlockV2 m' f' { b with term := newTerm } dg = some dg' := by
@@ -7345,6 +7368,7 @@ private theorem replaceBlockTerm_equiv_of_symExec {orig : ModuleV2} {fi bi : Nat
                     simp only [hfk, hfk', hbk, hbk', hRT]
                     cases blk'.term with
                     | ret _ => rfl
+                    | trap => rfl
                     | jump tgt args =>
                         dsimp only
                         cases fl with
@@ -7773,6 +7797,9 @@ private theorem symExecBlock_nonBrIf_ne_brIf {m : ModuleV2} {f : FunctionV2} {b 
               cases hvm : vm2[v]? <;> cases hvd : vd2[v]? <;> simp only [hvm, hvd] at hSym <;>
                 try cases hSym
               rename_i bv; cases bv <;> cases hSym
+          | trap =>
+              simp only [ht] at hSym
+              cases hSym
 
 private theorem validateOptLiveBlock_unpack {origM optM : ModuleV2} {origF optF : FunctionV2}
     {origB optB : BlockV2} {fcert : OptFuncCert} {ob : Nat} {h1 h2 : List Nat}
@@ -7934,7 +7961,7 @@ private theorem extractIrBranchesBlocksAux_spec {orig opt : ModuleV2} {cert : Op
                     have hTermEx : ∃ cond tt ta et ea, origB.term = .brIf cond tt ta et ea := by
                       cases ht : origB.term with
                       | brIf c t ta e ea => exact ⟨c, t, ta, e, ea, rfl⟩
-                      | jump _ _ | ret _ => simp [ht, isBrIfTerm] at hbr
+                      | jump _ _ | ret _ | trap => simp [ht, isBrIfTerm] at hbr
                     rcases hTermEx with ⟨cond, tt, ta, et, ea, hTerm⟩
                     rcases hRel.funcRel fi origF optF fcert hof hopf hcf with ⟨_, _, _, _, _, _, hRuleAll⟩
                     have hRuleOk := hRuleAll base rule hrl

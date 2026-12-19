@@ -13,6 +13,9 @@ pub use rv32i_regalloc::{codegen_rv32i_v2, CodegenOpts};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CompileV2Error {
     InvalidInputModule,
+    /// The module contains a MiniIR v2 trap terminator, which neither verified gate nor the
+    /// RV32I code generator model yet (pending trap-semantics extension).
+    TrapUnsupported,
     Gate1IrOptRejected,
     CodegenFailed(String),
     Gate2Rv32iBytesRejected,
@@ -51,6 +54,16 @@ fn count_ir_blocks(m: &ModuleV2) -> usize {
     m.functions.iter().map(|f| f.blocks.len()).sum()
 }
 
+/// True when any block terminator is an explicit trap.
+///
+/// Declaring `MINI_IR_V2_FEATURE_TRAP` alone stays compilable: the flag is a capability of
+/// the module format, and a module that never traps needs no abort convention.
+fn module_contains_trap(m: &ModuleV2) -> bool {
+    m.functions
+        .iter()
+        .any(|f| f.blocks.iter().any(|b| matches!(b.term, magnetite_ir_v2::TermV2::Trap)))
+}
+
 /// Verified MiniIR v2 -> RV32I compilation pipeline:
 ///   1. Validate input `MiniIR v2` module.
 ///   2. Run untrusted IR + CFG optimization passes (`optimize_v2_module_with_cert`).
@@ -64,6 +77,12 @@ fn count_ir_blocks(m: &ModuleV2) -> usize {
 pub fn compile_v2_verified(orig: &ModuleV2) -> Result<VerifiedRv32iV2Artifact, CompileV2Error> {
     if !validate_v2_module(orig) {
         return Err(CompileV2Error::InvalidInputModule);
+    }
+    // Trap-bearing IR is valid at the IR layer but not yet modelled by either verified gate
+    // or by the RV32I code generator. Refuse it up front so the failure is a precise,
+    // fail-closed diagnostic instead of a misleading gate rejection.
+    if module_contains_trap(orig) {
+        return Err(CompileV2Error::TrapUnsupported);
     }
     let (opt, opt_cert) = optimize_v2_module_with_cert(orig);
     if !validate_ir_opt(orig, &opt, &opt_cert) {
@@ -101,6 +120,9 @@ pub fn compile_v2_verified(orig: &ModuleV2) -> Result<VerifiedRv32iV2Artifact, C
 pub fn compile_v2_baseline(orig: &ModuleV2) -> Result<VerifiedRv32iV2Artifact, CompileV2Error> {
     if !validate_v2_module(orig) {
         return Err(CompileV2Error::InvalidInputModule);
+    }
+    if module_contains_trap(orig) {
+        return Err(CompileV2Error::TrapUnsupported);
     }
     let opt_cert = identity_opt_cert(orig);
     let (plan, code_bytes) = codegen_rv32i_v2(
@@ -876,5 +898,67 @@ mod tests {
         let mut bad_cert = art.opt_cert.clone();
         bad_cert.funcs[0].blocks[1] = OptBlockRule::FoldedTrampoline;
         assert!(!validate_ir_opt(&orig, &art.opt_module, &bad_cert));
+    }
+
+    /// A trap terminator is valid MiniIR v2, but neither verified gate nor the RV32I code
+    /// generator models an abort yet: the verified entry points must refuse it up front
+    /// instead of emitting bytes no validator could certify.
+    #[test]
+    fn verified_pipeline_fails_closed_on_trap_ir() {
+        let trap_fn = FunctionV2 {
+            name: b"trap_probe".to_vec(),
+            value_types: vec![IntTy::U32, IntTy::U32, IntTy::U32, IntTy::U32],
+            param_count: 1,
+            ret_ty: IntTy::U32,
+            blocks: vec![
+                BlockV2 {
+                    params: vec![0],
+                    instrs: vec![InstrV2::Const {
+                        dst: 1,
+                        ty: IntTy::U32,
+                        val: 0,
+                    }],
+                    term: TermV2::BrIf {
+                        cond: 0,
+                        then_target: 1,
+                        then_args: vec![1],
+                        else_target: 2,
+                        else_args: vec![1],
+                    },
+                },
+                BlockV2 {
+                    params: vec![2],
+                    instrs: Vec::new(),
+                    term: TermV2::Trap,
+                },
+                BlockV2 {
+                    params: vec![3],
+                    instrs: Vec::new(),
+                    term: TermV2::Return { val: 3 },
+                },
+            ],
+        };
+        let trap_module = ModuleV2 {
+            version: MINI_IR_V2_VERSION,
+            feature_flags: magnetite_ir_v2::MINI_IR_V2_FEATURE_TRAP,
+            mem_size: 0,
+            entry_func: 0,
+            functions: vec![trap_fn],
+        };
+        assert!(magnetite_ir_v2::validate_v2_module(&trap_module));
+        assert_eq!(
+            compile_v2_verified(&trap_module).unwrap_err(),
+            CompileV2Error::TrapUnsupported
+        );
+        assert_eq!(
+            compile_v2_baseline(&trap_module).unwrap_err(),
+            CompileV2Error::TrapUnsupported
+        );
+
+        // Declaring trap capability without using a trap is not a poison pill: the module
+        // still compiles, because nothing in it needs an abort convention.
+        let mut flag_only = sample_gcd_module();
+        flag_only.feature_flags = magnetite_ir_v2::MINI_IR_V2_FEATURE_TRAP;
+        assert!(compile_v2_verified(&flag_only).is_ok());
     }
 }

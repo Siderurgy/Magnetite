@@ -16,6 +16,10 @@ namespace Magnetite.MiniIRv2
 
 def miniIrV2Version : Nat := 2
 
+-- The only allocated `featureFlags` bit is the trap flag (bit 0, mirroring
+-- `magnetite_ir_v2::MINI_IR_V2_FEATURE_TRAP`); the wire-level `UInt32` mask lives in
+-- `Magnetite.MiniIRv2.Codec` as `miniIrV2KnownFeatureFlags`.
+
 inductive IntTy where
   | u8 | i8 | u16 | i16 | u32 | i32 | u64 | i64
   deriving Repr, DecidableEq
@@ -105,6 +109,9 @@ inductive TermV2 where
   | brIf   (cond : Nat) (thenTarget : Nat) (thenArgs : List Nat)
            (elseTarget : Nat) (elseArgs : List Nat)
   | ret    (val : Nat)
+  /-- Immediate observable abort: no operands, no successors, no value, no memory effect.
+      Requires the `miniIrV2FeatureTrap` flag to be declared by the module. -/
+  | trap
   deriving Repr, DecidableEq
 
 structure BlockV2 where
@@ -138,6 +145,8 @@ inductive EvalErrorV2 where
   | memoryOutOfBounds
   | memoryMisaligned
   | internalInvariant
+  /-- Execution reached a `trap` terminator and aborted. -/
+  | trapped
   deriving Repr, DecidableEq
 
 /-- Mask `val` to the canonical bit-width of `ty`. -/
@@ -387,6 +396,9 @@ def validateSingleBlockV2 (m : ModuleV2) (f : FunctionV2) (b : BlockV2) (defG : 
                 defB2[c]? == some true && checkEdgeArgs f defB2 tt ta && checkEdgeArgs f defB2 et ea
             | .ret v =>
                 defB2[v]? == some true && f.valueTypes[v]? == some f.retTy
+            -- Bit 0 is the trap flag, matching the Rust `flags & FEATURE_TRAP != 0`.
+            | .trap =>
+                m.featureFlags &&& 1 != 0
           if ok then some defG2 else none
 
 def validateFunctionV2 (m : ModuleV2) (f : FunctionV2) : Bool :=
@@ -406,7 +418,9 @@ def validateFunctionV2 (m : ModuleV2) (f : FunctionV2) : Bool :=
 
 def validateModuleV2 (m : ModuleV2) : Bool :=
   m.version == miniIrV2Version &&
-  m.featureFlags == 0 &&
+  -- No flag bit outside the single allocated one (bit 0) may be set, which is the
+  -- Rust `(feature_flags & !KNOWN_FEATURE_FLAGS) != 0` rejection, spelled in `Nat`.
+  m.featureFlags &&& 4294967294 == 0 &&
   !m.functions.isEmpty &&
   m.entryFunc < m.functions.length &&
   m.functions.all (validateFunctionV2 m)
@@ -440,6 +454,7 @@ def evalV2Core (m : ModuleV2) (fuel : Nat) (mem : List UInt8) :
                   match env[val]? with
                   | some v => .ok (maskVal f.retTy v, mem, fuel)
                   | none => .error .internalInvariant
+              | .trap => .error .trapped
               | .jump target args =>
                   match fuel with
                   | 0 => .error .outOfFuel
@@ -604,6 +619,7 @@ def evalV2CorePeak (frameWeight : Nat → Nat) (m : ModuleV2) (fuel : Nat) (mem 
           | some b =>
               match b.term with
               | .ret _ => 0
+              | .trap => 0
               | .jump target args =>
                   match fuel with
                   | 0 => 0
@@ -762,6 +778,7 @@ private theorem evalV2CorePeak_mono_aux {w1 w2 : Nat → Nat} (m : ModuleV2)
                     dsimp only
                     cases b.term with
                     | ret _ => exact Nat.le_refl 0
+                    | trap => exact Nat.le_refl 0
                     | jump target args =>
                         cases fuel with
                         | zero => exact Nat.le_refl 0
@@ -954,6 +971,7 @@ private theorem evalV2CorePeak_mul_aux (w : Nat → Nat) (c : Nat) (m : ModuleV2
                     dsimp only
                     cases b.term with
                     | ret _ => simp
+                    | trap => simp
                     | jump target args =>
                         cases fuel with
                         | zero => simp
@@ -1235,6 +1253,7 @@ private theorem evalV2CorePeak_le_of_callees_bounded (w : Nat → Nat) (m : Modu
             dsimp only
             cases b.term with
             | ret _ => exact Nat.zero_le sub
+            | trap => exact Nat.zero_le sub
             | jump target args =>
                 cases fuel with
                 | zero => exact Nat.zero_le sub
@@ -1526,6 +1545,7 @@ private theorem evalV2CorePeak_const1_le_fuel (m : ModuleV2) :
                     dsimp only
                     cases b.term with
                     | ret _ => exact Nat.zero_le _
+                    | trap => exact Nat.zero_le _
                     | jump target args =>
                         cases fuel with
                         | zero => exact Nat.zero_le _

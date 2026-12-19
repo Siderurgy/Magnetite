@@ -23,6 +23,7 @@ extern crate rustc_session;
 extern crate rustc_span;
 extern crate rustc_target;
 
+mod arith_helpers;
 mod elf;
 mod mir_lower;
 
@@ -259,6 +260,11 @@ impl CodegenBackend for MagnetiteCodegenBackend {
             Err(CompileV2Error::InvalidInputModule) => {
                 tcx.dcx().fatal(format!(
                     "rustc_codegen_magnetite: lowered MiniIR v2 for `{crate_name}` failed validate_v2_module"
+                ));
+            }
+            Err(CompileV2Error::TrapUnsupported) => {
+                tcx.dcx().fatal(format!(
+                    "rustc_codegen_magnetite: `{crate_name}` needs MiniIR v2 trap semantics, which the verified RV32I pipeline does not model yet"
                 ));
             }
             Err(CompileV2Error::Gate1IrOptRejected) => {

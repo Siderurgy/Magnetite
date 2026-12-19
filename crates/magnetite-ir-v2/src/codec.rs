@@ -9,8 +9,11 @@
 //! 1. 19-byte ASCII magic: `"MAGNETITE-MINIIR-V2"`
 //! 2. `version: u32` — must equal `MINI_IR_V2_VERSION` (`2`)
 //! 3. `feature_flags: u32` — bitmask; unknown bits outside `MINI_IR_V2_KNOWN_FEATURE_FLAGS`
-//!    fail closed at decode time (`None`), reserving clean opt-in for future IR extensions
-//!    (e.g., `Trap`/`Assert`, stack allocas, `Mul`/`Div`/`Rem`).
+//!    fail closed at decode time (`None`). Bit 0 (`MINI_IR_V2_FEATURE_TRAP`) declares the
+//!    `Trap` terminator as a supported construct; `validate_v2_module` rejects a module that
+//!    uses `Trap` without it, so every entry point (`eval_v2_module`, the verified compile
+//!    pipeline, both gates) fails closed on trap-bearing input the module did not opt into.
+//!    The remaining bits stay reserved for future IR extensions.
 //! 4. `mem_size: u32`, `entry_func: u32`
 //! 5. `functions: len(u32) ++ [FunctionV2]`
 //!    - `name: len(u32) ++ [u8]`
@@ -19,7 +22,7 @@
 //!    - `blocks: len(u32) ++ [BlockV2]`
 //!      - `params: len(u32) ++ [u32]`
 //!      - `instrs: len(u32) ++ [InstrV2]` (`0x01`..=`0x07`)
-//!      - `term: TermV2` (`0x10`..=`0x12`)
+//!      - `term: TermV2` (`0x10`..=`0x13`)
 //! 6. No trailing bytes (`cursor == bytes.len()`).
 
 use alloc::vec::Vec;
@@ -29,11 +32,14 @@ use crate::{
     MINI_IR_V2_VERSION,
 };
 
+/// Feature-flag bit enabling the [`TermV2::Trap`] terminator (explicit abort-on-failure).
+pub const MINI_IR_V2_FEATURE_TRAP: u32 = 1;
+
 /// Bitmask of `ModuleV2::feature_flags` bits currently accepted by MiniIR v2.
 ///
-/// Future IR extensions (such as `TermV2::Trap`/`Assert`, stack allocas, or `Mul`/`Div`/`Rem`)
-/// will allocate explicit bit positions here so older backends fail closed on unknown flags.
-pub const MINI_IR_V2_KNOWN_FEATURE_FLAGS: u32 = 0;
+/// Future IR extensions (such as stack allocas or `Mul`/`Div`/`Rem` instructions) allocate
+/// further bit positions here so older backends fail closed on unknown flags.
+pub const MINI_IR_V2_KNOWN_FEATURE_FLAGS: u32 = MINI_IR_V2_FEATURE_TRAP;
 
 /// Length in bytes of the canonical MiniIR v2 wire header magic (`"MAGNETITE-MINIIR-V2"`).
 pub const MINI_IR_V2_MAGIC_LEN: usize = 19;
@@ -352,6 +358,8 @@ fn write_term_v2(out: &mut Vec<u8>, term: &TermV2) {
             out.push(0x12);
             write_u32_le(out, *val);
         }
+        // The tag alone denotes the abort: a trap carries no payload.
+        TermV2::Trap => out.push(0x13),
     }
 }
 
@@ -784,6 +792,8 @@ fn read_term_v2(bytes: &[u8], pos: usize) -> Option<(TermV2, usize)> {
             };
             Some((TermV2::Return { val }, p1))
         }
+        // Structurally valid; `validate_v2_module` enforces the trap feature flag.
+        0x13 => Some((TermV2::Trap, p0)),
         _ => None,
     }
 }

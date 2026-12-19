@@ -84,6 +84,7 @@ def liftTermV2 : magnetite_ir_v2.TermV2 → TermV2
   | .Jump target args => .jump target.val (u32sToNatList args.val)
   | .BrIf cond tt ta et ea => .brIf cond.val tt.val (u32sToNatList ta.val) et.val (u32sToNatList ea.val)
   | .Return val => .ret val.val
+  | .Trap => .trap
 
 def liftBlockV2 (b : magnetite_ir_v2.BlockV2) : BlockV2 :=
   { params := u32sToNatList b.params.val
@@ -1889,6 +1890,8 @@ private theorem validate_single_block_v2_spec (m : magnetite_ir_v2.ModuleV2)
                         | false => simp [hg] at hv; exact ih _ _ _ _ hv (by simpa using hbl)
             exact hinv _ _ _ _ _ hVbi (hinvP _ _ _ _ _ hVbp (by simp [hdb0v]))
           cases htm : blk.term with
+          | Trap =>
+              rw [htm] at h3; dsimp only at h3
           | Jump target args =>
               rw [htm] at h3; simp only [liftBlockV2, htm, liftTermV2]
               rcases ok_bind_elim h3 with ⟨b2', hb2', h4⟩
@@ -2986,6 +2989,9 @@ private theorem block_eval_refines_step (m : magnetite_ir_v2.ModuleV2) (F : Nat)
                 ⟨fuel', tb, nextArgs, nextEnv, hrf2, htb, hga, hbp, hEvNext⟩
               simp only [vec_slice_val] at hga
               rw [hrf2]; simp only [hgcL, hF'', Bool.false_eq_true, ↓reduceIte, htb, hga, hbp, hEvNext]
+      | Trap =>
+          rw [htm] at h2; dsimp only at h2
+          simp at h2
       | Return val =>
           rw [htm] at h2; dsimp only at h2; simp only [liftBlockV2, htm, liftTermV2]
           have hvv : (UScalar.cast .Usize val).val = val.val := u32_cast_usize_val val

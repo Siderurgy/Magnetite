@@ -8,6 +8,10 @@
 //!   `ptr::write`, `ptr.wrapping_add`/`offset`).
 //! - Wrapping & standard integer ops: `+`, `-`, `&`, `|`, `^`, `<<`, `>>`, `!`, unary `-`,
 //!   comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`), and `as` casts between integers/bool/pointers.
+//! - Multiplication (`wrapping_mul`, `unchecked_mul`, and `*` with overflow checks off) and
+//!   division/remainder by a provably nonzero constant divisor are lowered to generated
+//!   `MiniIR v2` helper functions (`arith_helpers`), so they stay inside both verified gates.
+//!   Division whose `Assert` panic check survives MIR optimization still fails closed.
 //! - Control flow: `if`/`else`, `while`, `loop`, `match` (`SwitchInt`), `break`, `continue`, `return`.
 //! - Intra-crate function calls and recursion (up to RV32I register-argument capacity).
 //! - Any unsupported construct (floats, heap allocation, panics, FFI calls, aggregates, etc.)
@@ -15,6 +19,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
+use crate::arith_helpers::{unsigned_for, ArithHelpers, ArithKind};
 use magnetite_ir_v2::{
     validate_v2_module, BinOpV2, BlockV2, CastOp, FunctionV2, InstrV2, IntTy, MemWidth, ModuleV2,
     TermV2, MINI_IR_V2_VERSION,
@@ -223,11 +228,14 @@ pub fn lower_crate_to_miniir_v2<'tcx>(tcx: TyCtxt<'tcx>) -> Result<LoweredCrate,
     let mut func_param_types = Vec::with_capacity(fn_defs.len());
     let mut func_ret_types = Vec::with_capacity(fn_defs.len());
     let mut uses_linear_mem = false;
+    // Helper indices start after every user function, so the MIR `DefId`-to-function-index
+    // mapping and `entry_func: 0` stay unchanged.
+    let mut helpers = ArithHelpers::new(fn_defs.len() as u32);
 
     for (local_def_id, name) in &fn_defs {
         let body = tcx.optimized_mir(local_def_id.to_def_id());
         let (func, param_tys, ret_ty, fn_uses_mem) =
-            lower_function_mir(tcx, name, body, &def_to_idx)
+            lower_function_mir(tcx, name, body, &def_to_idx, &mut helpers)
                 .map_err(|e| format!("in function `{name}`: {e}"))?;
         uses_linear_mem |= fn_uses_mem;
         functions.push(func);
@@ -235,6 +243,12 @@ pub fn lower_crate_to_miniir_v2<'tcx>(tcx: TyCtxt<'tcx>) -> Result<LoweredCrate,
         func_param_types.push(param_tys);
         func_ret_types.push(ret_ty);
     }
+
+    let (helper_functions, helper_names, helper_params, helper_rets) = helpers.finish();
+    functions.extend(helper_functions);
+    func_names.extend(helper_names);
+    func_param_types.extend(helper_params);
+    func_ret_types.extend(helper_rets);
 
     let mem_size = if let Ok(v) = std::env::var("MAGNETITE_MEM_SIZE") {
         v.parse::<u32>()
@@ -273,6 +287,7 @@ pub fn lower_crate_to_miniir_v2<'tcx>(tcx: TyCtxt<'tcx>) -> Result<LoweredCrate,
 enum RecognizedIntrinsic {
     WrappingAdd,
     WrappingSub,
+    WrappingMul,
     WrappingShl,
     WrappingShr,
     WrappingNeg,
@@ -298,6 +313,9 @@ fn recognize_core_call<'tcx>(tcx: TyCtxt<'tcx>, def_id: DefId) -> Option<Recogni
             return Some(RecognizedIntrinsic::PtrWrappingSub);
         }
         return Some(RecognizedIntrinsic::WrappingSub);
+    }
+    if path.ends_with("::wrapping_mul") {
+        return Some(RecognizedIntrinsic::WrappingMul);
     }
     if path.ends_with("::wrapping_shl") {
         return Some(RecognizedIntrinsic::WrappingShl);
@@ -420,6 +438,7 @@ fn record_rvalue_uses<'tcx>(
 struct FnLowerCtx<'a, 'tcx> {
     tcx: TyCtxt<'tcx>,
     def_to_idx: &'a HashMap<DefId, u32>,
+    helpers: &'a mut ArithHelpers,
     scalar_locals: HashMap<Local, ScalarInfo>,
     value_types: Vec<IntTy>,
     uses_linear_mem: bool,
@@ -473,6 +492,100 @@ impl<'a, 'tcx> FnLowerCtx<'a, 'tcx> {
             src,
         });
         dst
+    }
+
+    fn emit_binary(
+        &mut self,
+        instrs: &mut Vec<InstrV2>,
+        op: BinOpV2,
+        op_ty: IntTy,
+        lhs: u32,
+        rhs: u32,
+    ) -> u32 {
+        let dst = self.alloc_val(op.result_ty(op_ty));
+        instrs.push(InstrV2::Binary {
+            dst,
+            op,
+            op_ty,
+            lhs,
+            rhs,
+        });
+        dst
+    }
+
+    /// Emit a call to a generated unsigned helper, reinterpreting both operands at
+    /// the unsigned type of the same width first.
+    fn emit_unsigned_arith(
+        &mut self,
+        kind: ArithKind,
+        op_ty: IntTy,
+        lhs: u32,
+        rhs: u32,
+        instrs: &mut Vec<InstrV2>,
+    ) -> u32 {
+        let unsigned_ty = unsigned_for(op_ty);
+        let lhs = self.emit_cast(instrs, lhs, op_ty, unsigned_ty, false);
+        let rhs = self.emit_cast(instrs, rhs, op_ty, unsigned_ty, false);
+        let callee = self.helpers.get_or_insert(kind, op_ty.bit_width());
+        let dst = self.alloc_val(unsigned_ty);
+        instrs.push(InstrV2::Call {
+            dst,
+            callee,
+            args: vec![lhs, rhs],
+        });
+        dst
+    }
+
+    fn emit_mul(
+        &mut self,
+        op_ty: IntTy,
+        lhs: u32,
+        rhs: u32,
+        instrs: &mut Vec<InstrV2>,
+    ) -> u32 {
+        // Multiplication modulo 2^N has identical bit patterns for signed and
+        // unsigned operands, so one unsigned helper serves both.
+        let result = self.emit_unsigned_arith(ArithKind::Mul, op_ty, lhs, rhs, instrs);
+        self.emit_cast(instrs, result, unsigned_for(op_ty), op_ty, false)
+    }
+
+    fn emit_div_rem(
+        &mut self,
+        remainder: bool,
+        op_ty: IntTy,
+        lhs: u32,
+        rhs: u32,
+        instrs: &mut Vec<InstrV2>,
+    ) -> u32 {
+        let kind = if remainder {
+            ArithKind::URem
+        } else {
+            ArithKind::UDiv
+        };
+        if !op_ty.is_signed() {
+            return self.emit_unsigned_arith(kind, op_ty, lhs, rhs, instrs);
+        }
+        // `neg_x` is either zero or all-one bits at `op_ty`.
+        let top_shift = self.emit_const(instrs, op_ty, op_ty.bit_width() as u64 - 1);
+        let neg_lhs = self.emit_binary(instrs, BinOpV2::ShrS, op_ty, lhs, top_shift);
+        let neg_rhs = self.emit_binary(instrs, BinOpV2::ShrS, op_ty, rhs, top_shift);
+        // `abs(x) = (x ^ neg_x) - neg_x`, including `INT_MIN`.
+        let abs_lhs = self.emit_binary(instrs, BinOpV2::Xor, op_ty, lhs, neg_lhs);
+        let abs_lhs = self.emit_binary(instrs, BinOpV2::Sub, op_ty, abs_lhs, neg_lhs);
+        let abs_rhs = self.emit_binary(instrs, BinOpV2::Xor, op_ty, rhs, neg_rhs);
+        let abs_rhs = self.emit_binary(instrs, BinOpV2::Sub, op_ty, abs_rhs, neg_rhs);
+        let unsigned_result = self.emit_unsigned_arith(kind, op_ty, abs_lhs, abs_rhs, instrs);
+        let signed_result =
+            self.emit_cast(instrs, unsigned_result, unsigned_for(op_ty), op_ty, false);
+        // Truncating division truncates toward zero, so the quotient is negative iff
+        // the operand signs differ; the remainder sign follows the dividend.
+        let mask = if remainder {
+            neg_lhs
+        } else {
+            self.emit_binary(instrs, BinOpV2::Xor, op_ty, neg_lhs, neg_rhs)
+        };
+        let flipped = self.emit_binary(instrs, BinOpV2::Xor, op_ty, signed_result, mask);
+        self.emit_binary(instrs, BinOpV2::Sub, op_ty, flipped, mask)
     }
 
     fn emit_mem_load(
@@ -660,6 +773,41 @@ impl<'a, 'tcx> FnLowerCtx<'a, 'tcx> {
             return Ok((dst, linfo));
         }
 
+        // `Mul`/`MulUnchecked` and `Div`/`Rem` are lowered into generated MiniIR v2
+        // helper functions, so they pass through both verified gates unchanged.
+        if matches!(op, BinOp::Mul | BinOp::MulUnchecked) {
+            let op_ty = linfo.ir_ty;
+            let rhs = if rinfo.ir_ty != op_ty {
+                self.emit_cast(
+                    instrs,
+                    rhs,
+                    rinfo.ir_ty,
+                    op_ty,
+                    !rinfo.is_bool && rinfo.ir_ty.is_signed(),
+                )
+            } else {
+                rhs
+            };
+            let dst = self.emit_mul(op_ty, lhs, rhs, instrs);
+            return Ok((dst, linfo));
+        }
+        if matches!(op, BinOp::Div | BinOp::Rem) {
+            let op_ty = linfo.ir_ty;
+            let rhs = if rinfo.ir_ty != op_ty {
+                self.emit_cast(
+                    instrs,
+                    rhs,
+                    rinfo.ir_ty,
+                    op_ty,
+                    !rinfo.is_bool && rinfo.ir_ty.is_signed(),
+                )
+            } else {
+                rhs
+            };
+            let dst = self.emit_div_rem(op == BinOp::Rem, op_ty, lhs, rhs, instrs);
+            return Ok((dst, linfo));
+        }
+
         let op_ty = linfo.ir_ty;
         let signed = op_ty.is_signed();
         let (ir_op, rhs_val) = match op {
@@ -783,6 +931,7 @@ fn lower_function_mir<'a, 'tcx>(
     name: &str,
     body: &'tcx Body<'tcx>,
     def_to_idx: &'a HashMap<DefId, u32>,
+    helpers: &'a mut ArithHelpers,
 ) -> Result<(FunctionV2, Vec<IntTy>, IntTy, bool), String> {
     let mut scalar_locals: HashMap<Local, ScalarInfo> = HashMap::new();
     for (local, decl) in body.local_decls.iter_enumerated() {
@@ -907,6 +1056,7 @@ fn lower_function_mir<'a, 'tcx>(
     let mut ctx = FnLowerCtx {
         tcx,
         def_to_idx,
+        helpers,
         scalar_locals,
         value_types: Vec::new(),
         uses_linear_mem: false,
@@ -1264,6 +1414,16 @@ fn lower_function_mir<'a, 'tcx>(
                         RecognizedIntrinsic::WrappingSub => {
                             let (v, _) = ctx.eval_binop(
                                 BinOp::Sub,
+                                &args[0].node,
+                                &args[1].node,
+                                &env,
+                                &mut instrs,
+                            )?;
+                            env.insert(destination.local, v);
+                        }
+                        RecognizedIntrinsic::WrappingMul => {
+                            let (v, _) = ctx.eval_binop(
+                                BinOp::MulUnchecked,
                                 &args[0].node,
                                 &args[1].node,
                                 &env,

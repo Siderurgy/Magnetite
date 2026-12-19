@@ -725,6 +725,8 @@ fn optimize_block(value_types: &mut Vec<IntTy>, block: &BlockV2) -> BlockV2 {
                 }
             }
         }
+        // A trap has no operands and no successors, so there is nothing to rewrite or fold.
+        TermV2::Trap => TermV2::Trap,
         TermV2::Return { val } => TermV2::Return {
             val: resolve(&alias, *val),
         },
@@ -752,6 +754,7 @@ fn optimize_block(value_types: &mut Vec<IntTy>, block: &BlockV2) -> BlockV2 {
                 live.insert(a);
             }
         }
+        TermV2::Trap => {}
         TermV2::Return { val } => {
             live.insert(*val);
         }
@@ -911,6 +914,8 @@ fn thread_edge(
                 target = chosen_t;
                 args = mapped;
             }
+            // Nothing to thread through: a trap block never continues to a successor.
+            TermV2::Trap => break,
             TermV2::Return { .. } => break,
         }
     }
@@ -940,6 +945,7 @@ fn optimize_function_with_cert(orig_f: &FunctionV2) -> (FunctionV2, OptFuncCert)
     for (bi, b) in pre_blocks.iter().enumerate() {
         let src_consts = collect_block_consts(b);
         let new_term = match &b.term {
+            TermV2::Trap => TermV2::Trap,
             TermV2::Return { val } => TermV2::Return { val: *val },
             TermV2::Jump { target, args } => {
                 let (dest, dargs, hops) = thread_edge(&pre_blocks, &src_consts, *target, args.clone());
@@ -1026,6 +1032,7 @@ fn optimize_function_with_cert(orig_f: &FunctionV2) -> (FunctionV2, OptFuncCert)
                     queue.push_back(t2);
                 }
             }
+            TermV2::Trap => {}
             TermV2::Return { .. } => {}
         }
     }
@@ -1064,6 +1071,7 @@ fn optimize_function_with_cert(orig_f: &FunctionV2) -> (FunctionV2, OptFuncCert)
         if let Some(opt_idx) = orig_to_opt[bi] {
             let tb = &threaded_blocks[bi];
             let remapped_term = match &tb.term {
+                TermV2::Trap => TermV2::Trap,
                 TermV2::Return { val } => TermV2::Return { val: *val },
                 TermV2::Jump { target, args } => TermV2::Jump {
                     target: orig_to_opt[*target as usize].unwrap_or(0),

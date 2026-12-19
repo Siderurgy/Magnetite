@@ -4465,6 +4465,8 @@ private theorem execBlock_sim {ctx : ProgCtx} (fc : FrameCtx ctx)
                     ⟨heInit, hEff1Nil, hRel1⟩
                   have he13 := sym32ArenaExt_trans hiMb.1 heInit
                   cases hTerm : block.term with
+                  | trap =>
+                      rw [hTerm] at hvb hTermSpec; dsimp only at hvb hTermSpec
                   | ret rv =>
                       rw [hTerm] at hvb hTermSpec; dsimp only at hvb hTermSpec
                       rcases hTermSpec with ⟨hMemEq, _, _, hRetLoLt, hRetHiLt, hRetLoEv, hRetHiEv⟩

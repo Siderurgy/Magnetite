@@ -2652,6 +2652,7 @@ private theorem evalV2Core_props_aux (m : ModuleV2) :
                 | some b =>
                     simp only [hb] at hev
                     cases ht : b.term with
+                    | trap => simp [ht] at hev
                     | ret val =>
                         simp only [ht] at hev
                         cases hv : env[val]? with
@@ -4157,7 +4158,9 @@ theorem lowerIrBlockSym_sim {fw : Nat → Nat} {peakBound : Nat} {m : ModuleV2} 
               evalSym32 nodesEnd mb paramVals allEffs hi = hi32 v) ∧
             bindParams f.valueTypes.length f.valueTypes tb.params nextArgs = .ok nextEnv ∧
             evalV2Core m fuelNext memEnd (.block fi (if taken then tt else et) nextEnv) = .ok (retVal, finalMem, finalFuel) ∧
-            evalV2CorePeak fw m fuelNext memEnd (.block fi (if taken then tt else et) nextEnv) ≤ peakBound := by
+            evalV2CorePeak fw m fuelNext memEnd (.block fi (if taken then tt else et) nextEnv) ≤ peakBound
+      -- `lowerIrBlockSym` has no trap case, so `hLower` is unsatisfiable there.
+      | .trap => False := by
   rw [evalV2Core, hf] at hEv; dsimp only at hEv; rw [hb] at hEv; dsimp only at hEv
   rw [evalV2CorePeak, hf] at hPeak; dsimp only at hPeak; rw [hb] at hPeak; dsimp only at hPeak
   unfold validateSingleBlockV2 at hVal; dsimp only at hVal
@@ -4192,6 +4195,7 @@ theorem lowerIrBlockSym_sim {fw : Nat → Nat} {peakBound : Nat} {m : ModuleV2} 
                   rw [evalV2Core, hf] at hEvTerm; dsimp only at hEvTerm; rw [hb] at hEvTerm; dsimp only at hEvTerm
                   rw [evalV2CorePeak, hf] at hPeakTerm; dsimp only at hPeakTerm; rw [hb] at hPeakTerm; dsimp only at hPeakTerm
                   cases hTerm : block.term with
+                  | trap => simp [hTerm] at hLower
                   | ret val =>
                       simp only [hTerm] at hVal hLower hEvTerm
                       split at hVal

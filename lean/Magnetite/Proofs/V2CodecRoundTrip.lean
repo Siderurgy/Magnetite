@@ -5,11 +5,13 @@ import Magnetite.MiniIRv2.Codec
 
 Proves:
 1. `decodeModuleV2_encodeModuleV2`: exact round-trip for every wire-bounded `ModuleV2`
-   (`version = miniIrV2Version`, `featureFlags = 0`, all `u32` fields and list lengths `< 2^32`).
+   (`version = miniIrV2Version`, `featureFlags ≤ 1` — only the trap bit is allocated —
+   and all `u32` fields and list lengths `< 2^32`).
 2. `decodeModuleV2_rejects_unknown_version`: any encoded module with `version ≠ miniIrV2Version`
    fails closed (`none`).
-3. `decodeModuleV2_rejects_unknown_feature_flags`: any encoded module with non-zero
-   `featureFlags` outside `miniIrV2KnownFeatureFlags` fails closed (`none`).
+3. `decodeModuleV2_rejects_unknown_feature_flags`: any encoded module with a `featureFlags`
+   bit outside `miniIrV2KnownFeatureFlags` fails closed (`none`). The trap-implies-flag rule
+   is enforced by `validateModuleV2`, not by the wire decoder.
 
 Zero `sorry`, zero custom axioms.
 -/
@@ -619,6 +621,9 @@ private theorem readInstrListN_at :
           (fun x hx => hb x (by simp [hx]))]
       simp only [encodeInstrList, List.length_append, Option.some.injEq, Prod.mk.injEq, true_and]; omega
 
+private theorem readTermV2Body_13 (bs : List UInt8) (p0 : Nat) :
+    readTermV2Body 0x13 bs p0 = some (.trap, p0) := rfl
+
 private theorem readTermV2_at {bs pre suf : List UInt8} {pos : Nat} (term : TermV2)
     (hbs : bs = pre ++ encodeTermV2 term ++ suf) (hp : pos = pre.length)
     (hb : termWireBounded term) :
@@ -685,6 +690,12 @@ private theorem readTermV2_at {bs pre suf : List UInt8} {pos : Nat} (term : Term
           (by rw [hbs]; simp [encodeTermV2, List.append_assoc]) (by simp [hp]) hb]; dsimp only
       simp only [encodeTermV2, List.length_append, List.length_cons, List.length_nil,
         len_encodeNat32LE]
+  | trap =>
+      unfold readTermV2
+      rw [readU8_at (pre := pre) (b := 0x13) (suf := suf)
+          (by rw [hbs]; simp [encodeTermV2, List.append_assoc]) hp]; dsimp only
+      rw [readTermV2Body_13]
+      simp only [encodeTermV2, List.length_cons, List.length_nil]
 
 private theorem readBlockV2_at {bs pre suf : List UInt8} {pos : Nat} (b : BlockV2)
     (hbs : bs = pre ++ encodeBlockV2 b ++ suf) (hp : pos = pre.length)
@@ -821,48 +832,60 @@ theorem decodeModuleV2_encodeModuleV2 (m : ModuleV2) (hm : moduleWireBounded m) 
     decodeModuleV2 (encodeModuleV2 m) = some m := by
   rcases m with ⟨version, featureFlags, memSize, entryFunc, functions⟩
   rcases hm with ⟨hver, hflg, hmem, hent, hflen, hfs⟩
-  subst hver; subst hflg
+  subst hver
+  dsimp only at hflg
+  have hFlagLt : featureFlags < 2 ^ 32 := Nat.lt_of_le_of_lt hflg (by decide)
+  have hFlagToNat : (UInt32.ofNat featureFlags).toNat = featureFlags := u32_ofNat_toNat_lt hFlagLt
   unfold decodeModuleV2
   rw [checkMagic_encodeModuleV2]
   simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   rw [readU32LE_at (pos := 19) (pre := miniIrV2Magic) (v := UInt32.ofNat miniIrV2Version)
-      (suf := encodeNat32LE 0 ++ encodeNat32LE memSize ++ encodeNat32LE entryFunc ++
+      (suf := encodeNat32LE featureFlags ++ encodeNat32LE memSize ++ encodeNat32LE entryFunc ++
         encodeNat32LE functions.length ++ encodeFunctionList functions)
       (by unfold encodeModuleV2; simp [encodeNat32LE, List.append_assoc]) rfl]; dsimp only
   have hVerOk : ((UInt32.ofNat miniIrV2Version).toNat != miniIrV2Version) = false := by decide
   simp only [hVerOk, Bool.false_eq_true, ↓reduceIte]
-  rw [readU32LE_at (pre := miniIrV2Magic ++ encodeNat32LE miniIrV2Version) (v := UInt32.ofNat 0)
+  rw [readU32LE_at (pre := miniIrV2Magic ++ encodeNat32LE miniIrV2Version)
+      (v := UInt32.ofNat featureFlags)
       (suf := encodeNat32LE memSize ++ encodeNat32LE entryFunc ++
         encodeNat32LE functions.length ++ encodeFunctionList functions)
       (by unfold encodeModuleV2; simp [encodeNat32LE, List.append_assoc])
       (by simp [miniIrV2Magic, len_encodeNat32LE])]; dsimp only
-  have hFlgOk : ((UInt32.ofNat 0 &&& ~~~miniIrV2KnownFeatureFlags) != 0) = false := by decide
+  -- Bit 0 (the trap flag) is the only allocated flag bit, so `featureFlags ≤ 1` clears the
+  -- unknown-flag guard.
+  have hFlgOk : ((UInt32.ofNat featureFlags &&& ~~~miniIrV2KnownFeatureFlags) != 0) = false := by
+    match featureFlags, hflg with
+    | 0, _ => decide
+    | 1, _ => decide
+    | _ + 2, h => omega
   simp only [hFlgOk, Bool.false_eq_true, ↓reduceIte]
-  rw [readNat32LE_at (pre := miniIrV2Magic ++ encodeNat32LE miniIrV2Version ++ encodeNat32LE 0)
+  rw [readNat32LE_at
+      (pre := miniIrV2Magic ++ encodeNat32LE miniIrV2Version ++ encodeNat32LE featureFlags)
       (n := memSize)
       (suf := encodeNat32LE entryFunc ++ encodeNat32LE functions.length ++ encodeFunctionList functions)
       (by unfold encodeModuleV2; simp [List.append_assoc])
       (by simp [miniIrV2Magic, len_encodeNat32LE]) hmem]; dsimp only
   rw [readNat32LE_at
-      (pre := miniIrV2Magic ++ encodeNat32LE miniIrV2Version ++ encodeNat32LE 0 ++ encodeNat32LE memSize)
+      (pre := miniIrV2Magic ++ encodeNat32LE miniIrV2Version ++ encodeNat32LE featureFlags ++
+        encodeNat32LE memSize)
       (n := entryFunc)
       (suf := encodeNat32LE functions.length ++ encodeFunctionList functions)
       (by unfold encodeModuleV2; simp [List.append_assoc])
       (by simp [miniIrV2Magic, len_encodeNat32LE]) hent]; dsimp only
   rw [readNat32LE_at
-      (pre := miniIrV2Magic ++ encodeNat32LE miniIrV2Version ++ encodeNat32LE 0 ++
+      (pre := miniIrV2Magic ++ encodeNat32LE miniIrV2Version ++ encodeNat32LE featureFlags ++
         encodeNat32LE memSize ++ encodeNat32LE entryFunc)
       (n := functions.length) (suf := encodeFunctionList functions)
       (by unfold encodeModuleV2; simp [List.append_assoc])
       (by simp [miniIrV2Magic, len_encodeNat32LE]) hflen]; dsimp only
   rw [readFunctionListN_at functions
-      (pre := miniIrV2Magic ++ encodeNat32LE miniIrV2Version ++ encodeNat32LE 0 ++
+      (pre := miniIrV2Magic ++ encodeNat32LE miniIrV2Version ++ encodeNat32LE featureFlags ++
         encodeNat32LE memSize ++ encodeNat32LE entryFunc ++ encodeNat32LE functions.length)
       (suf := [])
       (by unfold encodeModuleV2; simp [List.append_assoc])
       (by simp [miniIrV2Magic, len_encodeNat32LE]) hfs]; dsimp only
   have hEnd : (19 + 4 + 4 + 4 + 4 + 4 + (encodeFunctionList functions).length !=
-      (encodeModuleV2 { version := miniIrV2Version, featureFlags := 0, memSize, entryFunc, functions }).length) = false := by
+      (encodeModuleV2 { version := miniIrV2Version, featureFlags := featureFlags, memSize, entryFunc, functions }).length) = false := by
     apply bne_eq_false_iff_eq.mpr
     unfold encodeModuleV2
     simp only [List.length_append, len_encodeNat32LE]
@@ -870,8 +893,7 @@ theorem decodeModuleV2_encodeModuleV2 (m : ModuleV2) (hm : moduleWireBounded m) 
     rw [h19]
   simp only [hEnd, Bool.false_eq_true, ↓reduceIte]
   have hv2 : (UInt32.ofNat miniIrV2Version).toNat = miniIrV2Version := by decide
-  have hf0 : (UInt32.ofNat 0).toNat = 0 := by decide
-  rw [hv2, hf0]
+  rw [hv2, hFlagToNat]
 
 /-- **Fail-Closed Version Check:** any encoded module whose `version` differs from
     `miniIrV2Version` is rejected (`none`) by `decodeModuleV2`. -/
@@ -890,10 +912,11 @@ theorem decodeModuleV2_rejects_unknown_version (m : ModuleV2)
     exact bne_iff_ne.mpr hBad
   simp only [hNe, ↓reduceIte]
 
-/-- **Fail-Closed Feature-Flag Check:** any encoded module with non-zero `featureFlags`
-    outside `miniIrV2KnownFeatureFlags` is rejected (`none`) by `decodeModuleV2`. -/
+/-- **Fail-Closed Feature-Flag Check:** any encoded module whose `featureFlags` set a bit
+    outside `miniIrV2KnownFeatureFlags` (only bit 0, the trap flag, is allocated) is
+    rejected (`none`) by `decodeModuleV2`. -/
 theorem decodeModuleV2_rejects_unknown_feature_flags (m : ModuleV2)
-    (hBound : m.featureFlags < 2^32) (hBad : m.featureFlags ≠ 0) :
+    (hBound : m.featureFlags < 2^32) (hBad : 1 < m.featureFlags) :
     decodeModuleV2 (encodeModuleV2 m) = none := by
   unfold decodeModuleV2
   rw [checkMagic_encodeModuleV2]
@@ -912,26 +935,46 @@ theorem decodeModuleV2_rejects_unknown_feature_flags (m : ModuleV2)
             encodeNat32LE m.functions.length ++ encodeFunctionList m.functions)
           (by unfold encodeModuleV2; simp [encodeNat32LE, List.append_assoc])
           (by simp [miniIrV2Magic, len_encodeNat32LE])]; dsimp only
-      have hMask : (UInt32.ofNat m.featureFlags &&& ~~~miniIrV2KnownFeatureFlags) =
-          UInt32.ofNat m.featureFlags := by
-        unfold miniIrV2KnownFeatureFlags
-        apply uint32_eq_of_testBit
-        intro i hi
-        have h1 : (UInt32.ofNat m.featureFlags &&& ~~~(0 : UInt32)).toNat.testBit i =
-            ((UInt32.ofNat m.featureFlags).toNat.testBit i && (~~~(0 : UInt32)).toNat.testBit i) :=
+      -- Normalise the mask so the guard and the arithmetic below talk about `~~~1`.
+      simp only [miniIrV2KnownFeatureFlags, miniIrV2FeatureTrap]
+      -- `featureFlags ≥ 2` keeps a set bit at some index `i ≥ 1`, and bit `i` survives the
+      -- `~~~1` mask, so the masked value cannot be zero: the guard must fire.
+      obtain ⟨i, hi1, hibit⟩ :=
+        Nat.exists_ge_and_testBit_of_ge_two_pow (n := 1) (x := m.featureFlags) (by omega)
+      have hi32 : i < 32 := by
+        rcases Nat.lt_or_ge i 32 with h | h
+        · exact h
+        · have hle : 2 ^ 32 ≤ 2 ^ i := Nat.pow_le_pow_right (by decide : 0 < 2) h
+          have hge : 2 ^ i ≤ m.featureFlags := Nat.ge_two_pow_of_testBit hibit
+          omega
+      have hmask : (UInt32.ofNat m.featureFlags &&& ~~~(1 : UInt32)).toNat.testBit i = true := by
+        have h1 : (UInt32.ofNat m.featureFlags &&& ~~~(1 : UInt32)).toNat.testBit i =
+            ((UInt32.ofNat m.featureFlags).toNat.testBit i && (~~~(1 : UInt32)).toNat.testBit i) :=
           Nat.testBit_and _ _ i
         rw [h1]
-        have hall : (~~~(0 : UInt32)).toNat.testBit i = true := by
-          change (2 ^ 32 - 1).testBit i = true
-          rw [Nat.testBit_two_pow_sub_one]; exact decide_eq_true hi
-        rw [hall, Bool.and_true]
-      rw [hMask]
-      have hNe : (UInt32.ofNat m.featureFlags != 0) = true := by
+        have hf : (UInt32.ofNat m.featureFlags).toNat.testBit i = true := by
+          rw [u32_ofNat_toNat_lt hBound]; exact hibit
+        have hm : (~~~(1 : UInt32)).toNat.testBit i = true := by
+          change (2 ^ 32 - 2).testBit i = true
+          rw [Nat.testBit_two_pow_sub_succ (x := 1) (n := 32) (by decide)]
+          have hlt : decide (i < 32) = true := decide_eq_true hi32
+          have hone : (1 : Nat).testBit i = false := by
+            have hne : i ≠ 0 := by omega
+            cases hb1 : (1 : Nat).testBit i with
+            | false => rfl
+            | true => exact absurd (Nat.testBit_one_eq_true_iff_self_eq_zero.mp hb1) hne
+          rw [hlt, hone]
+          rfl
+        rw [hf, hm]
+        rfl
+      have hNe : ((UInt32.ofNat m.featureFlags &&& ~~~(1 : UInt32)) != 0) = true := by
         apply bne_iff_ne.mpr
         intro heq
-        have := congrArg UInt32.toNat heq
-        rw [u32_ofNat_toNat_lt hBound] at this
-        exact hBad this
+        have hzero :
+            (UInt32.ofNat m.featureFlags &&& ~~~(1 : UInt32)).toNat.testBit i = false := by
+          rw [heq]; simp
+        rw [hzero] at hmask
+        cases hmask
       simp only [hNe, ↓reduceIte]
 
 end Magnetite.Proofs.V2CodecRoundTrip

@@ -508,6 +508,9 @@ def symExecBlockBody (m : ModuleV2) (b : BlockV2) (nodes : List SymNode)
           match vm2[val]?, vd2[val]? with
           | some sv, some true => some (nodes2, effs, .ret sv)
           | _, _ => none
+      -- Gate 1 has no trap case in the verified spec yet: reject rather than certify a
+      -- partially modelled abort (mirrors `sym_exec_block_body` in the extracted validator).
+      | .trap => none
 
 def symExecBlock (m : ModuleV2) (f : FunctionV2) (b : BlockV2) (nodes : List SymNode) :
     Option (List SymNode × List SymEffect × CanonTerm) :=
