@@ -95,15 +95,161 @@ fn expect_i64_const(body: &[WasmV2Instr], pos: usize, expected: u64) -> Option<u
     }
 }
 
+fn expect_i64_ne(body: &[WasmV2Instr], pos: usize) -> Option<usize> {
+    match expect_instr(body, pos) {
+        Some((WasmV2Instr::I64Ne, np)) => Some(np),
+        _ => None,
+    }
+}
+
+fn expect_if_empty(body: &[WasmV2Instr], pos: usize) -> Option<usize> {
+    match expect_instr(body, pos) {
+        Some((WasmV2Instr::If(WasmV2BlockType::Empty), np)) => Some(np),
+        _ => None,
+    }
+}
+
+fn expect_else(body: &[WasmV2Instr], pos: usize) -> Option<usize> {
+    match expect_instr(body, pos) {
+        Some((WasmV2Instr::Else, np)) => Some(np),
+        _ => None,
+    }
+}
+
+fn expect_end(body: &[WasmV2Instr], pos: usize) -> Option<usize> {
+    match expect_instr(body, pos) {
+        Some((WasmV2Instr::End, np)) => Some(np),
+        _ => None,
+    }
+}
+
+fn expect_return(body: &[WasmV2Instr], pos: usize) -> Option<usize> {
+    match expect_instr(body, pos) {
+        Some((WasmV2Instr::Return, np)) => Some(np),
+        _ => None,
+    }
+}
+
+fn expect_unreachable(body: &[WasmV2Instr], pos: usize) -> Option<usize> {
+    match expect_instr(body, pos) {
+        Some((WasmV2Instr::Unreachable, np)) => Some(np),
+        _ => None,
+    }
+}
+
+fn expect_loop_empty(body: &[WasmV2Instr], pos: usize) -> Option<usize> {
+    match expect_instr(body, pos) {
+        Some((WasmV2Instr::Loop(WasmV2BlockType::Empty), np)) => Some(np),
+        _ => None,
+    }
+}
+
+fn expect_br_depth(body: &[WasmV2Instr], pos: usize, expected_depth: u32) -> Option<usize> {
+    match expect_instr(body, pos) {
+        Some((WasmV2Instr::Br(d), np)) if *d == expected_depth => Some(np),
+        _ => None,
+    }
+}
+
+fn expect_br_table_dispatch(body: &[WasmV2Instr], pos: usize, num_blocks: usize) -> Option<usize> {
+    if num_blocks == 0 {
+        return None;
+    }
+    match expect_instr(body, pos) {
+        Some((
+            WasmV2Instr::BrTable {
+                labels,
+                default_label,
+            },
+            np,
+        )) if labels.len() == num_blocks
+            && *default_label == (num_blocks - 1) as u32
+            && check_br_table_labels_at(labels, 0) =>
+        {
+            Some(np)
+        }
+        _ => None,
+    }
+}
+
+fn expect_br_if_cond(body: &[WasmV2Instr], pos: usize, is_64: bool, c_loc: u32) -> Option<usize> {
+    let p1 = match expect_local_get(body, pos, c_loc) {
+        Some(p) => p,
+        None => return None,
+    };
+    if is_64 {
+        let p2 = match expect_i64_const(body, p1, 0) {
+            Some(p) => p,
+            None => return None,
+        };
+        expect_i64_ne(body, p2)
+    } else {
+        Some(p1)
+    }
+}
+
+fn expect_i32_and(body: &[WasmV2Instr], pos: usize) -> Option<usize> {
+    match expect_instr(body, pos) {
+        Some((WasmV2Instr::I32And, np)) => Some(np),
+        _ => None,
+    }
+}
+
+fn expect_i32_shl(body: &[WasmV2Instr], pos: usize) -> Option<usize> {
+    match expect_instr(body, pos) {
+        Some((WasmV2Instr::I32Shl, np)) => Some(np),
+        _ => None,
+    }
+}
+
+fn expect_i32_shr_u(body: &[WasmV2Instr], pos: usize) -> Option<usize> {
+    match expect_instr(body, pos) {
+        Some((WasmV2Instr::I32ShrU, np)) => Some(np),
+        _ => None,
+    }
+}
+
+fn expect_i32_shr_s(body: &[WasmV2Instr], pos: usize) -> Option<usize> {
+    match expect_instr(body, pos) {
+        Some((WasmV2Instr::I32ShrS, np)) => Some(np),
+        _ => None,
+    }
+}
+
+fn expect_i32_wrap_i64(body: &[WasmV2Instr], pos: usize) -> Option<usize> {
+    match expect_instr(body, pos) {
+        Some((WasmV2Instr::I32WrapI64, np)) => Some(np),
+        _ => None,
+    }
+}
+
+fn expect_i64_extend_i32_u(body: &[WasmV2Instr], pos: usize) -> Option<usize> {
+    match expect_instr(body, pos) {
+        Some((WasmV2Instr::I64ExtendI32U, np)) => Some(np),
+        _ => None,
+    }
+}
+
+fn expect_i64_extend_i32_s(body: &[WasmV2Instr], pos: usize) -> Option<usize> {
+    match expect_instr(body, pos) {
+        Some((WasmV2Instr::I64ExtendI32S, np)) => Some(np),
+        _ => None,
+    }
+}
+
+fn expect_call(body: &[WasmV2Instr], pos: usize, callee: u32) -> Option<usize> {
+    match expect_instr(body, pos) {
+        Some((WasmV2Instr::Call(c), np)) if *c == callee => Some(np),
+        _ => None,
+    }
+}
+
 fn expect_i32_mask(body: &[WasmV2Instr], pos: usize, mask: u32) -> Option<usize> {
     let p1 = match expect_i32_const(body, pos, mask) {
         Some(p) => p,
         None => return None,
     };
-    match expect_instr(body, p1) {
-        Some((WasmV2Instr::I32And, p2)) => Some(p2),
-        _ => None,
-    }
+    expect_i32_and(body, p1)
 }
 
 fn expect_i32_sext_from_bits(body: &[WasmV2Instr], pos: usize, width_bits: u32) -> Option<usize> {
@@ -115,66 +261,150 @@ fn expect_i32_sext_from_bits(body: &[WasmV2Instr], pos: usize, width_bits: u32) 
             Some(p) => p,
             None => return None,
         };
-        let p2 = match expect_instr(body, p1) {
-            Some((WasmV2Instr::I32Shl, np)) => np,
-            _ => return None,
+        let p2 = match expect_i32_shl(body, p1) {
+            Some(p) => p,
+            None => return None,
         };
         let p3 = match expect_i32_const(body, p2, sh) {
             Some(p) => p,
             None => return None,
         };
-        match expect_instr(body, p3) {
-            Some((WasmV2Instr::I32ShrS, p4)) => Some(p4),
-            _ => None,
-        }
+        expect_i32_shr_s(body, p3)
     } else {
         None
     }
 }
 
-fn matches_i32_binop(instr: &WasmV2Instr, op: BinOpV2) -> bool {
+fn binop_tag(op: BinOpV2) -> u8 {
     match op {
-        BinOpV2::Add => matches!(instr, WasmV2Instr::I32Add),
-        BinOpV2::Sub => matches!(instr, WasmV2Instr::I32Sub),
-        BinOpV2::And => matches!(instr, WasmV2Instr::I32And),
-        BinOpV2::Or => matches!(instr, WasmV2Instr::I32Or),
-        BinOpV2::Xor => matches!(instr, WasmV2Instr::I32Xor),
-        BinOpV2::Shl => matches!(instr, WasmV2Instr::I32Shl),
-        BinOpV2::ShrU => matches!(instr, WasmV2Instr::I32ShrU),
-        BinOpV2::ShrS => matches!(instr, WasmV2Instr::I32ShrS),
-        BinOpV2::Eq => matches!(instr, WasmV2Instr::I32Eq),
-        BinOpV2::Ne => matches!(instr, WasmV2Instr::I32Ne),
-        BinOpV2::LtU => matches!(instr, WasmV2Instr::I32LtU),
-        BinOpV2::LeU => matches!(instr, WasmV2Instr::I32LeU),
-        BinOpV2::GtU => matches!(instr, WasmV2Instr::I32GtU),
-        BinOpV2::GeU => matches!(instr, WasmV2Instr::I32GeU),
-        BinOpV2::LtS => matches!(instr, WasmV2Instr::I32LtS),
-        BinOpV2::LeS => matches!(instr, WasmV2Instr::I32LeS),
-        BinOpV2::GtS => matches!(instr, WasmV2Instr::I32GtS),
-        BinOpV2::GeS => matches!(instr, WasmV2Instr::I32GeS),
+        BinOpV2::Add => 1,
+        BinOpV2::Sub => 2,
+        BinOpV2::And => 3,
+        BinOpV2::Or => 4,
+        BinOpV2::Xor => 5,
+        BinOpV2::Shl => 6,
+        BinOpV2::ShrU => 7,
+        BinOpV2::ShrS => 8,
+        BinOpV2::Eq => 9,
+        BinOpV2::Ne => 10,
+        BinOpV2::LtU => 11,
+        BinOpV2::LeU => 12,
+        BinOpV2::GtU => 13,
+        BinOpV2::GeU => 14,
+        BinOpV2::LtS => 15,
+        BinOpV2::LeS => 16,
+        BinOpV2::GtS => 17,
+        BinOpV2::GeS => 18,
     }
 }
 
+fn i32_binop_instr_tag(instr: &WasmV2Instr) -> u8 {
+    match instr {
+        WasmV2Instr::I32Add => 1,
+        WasmV2Instr::I32Sub => 2,
+        WasmV2Instr::I32And => 3,
+        WasmV2Instr::I32Or => 4,
+        WasmV2Instr::I32Xor => 5,
+        WasmV2Instr::I32Shl => 6,
+        WasmV2Instr::I32ShrU => 7,
+        WasmV2Instr::I32ShrS => 8,
+        WasmV2Instr::I32Eq => 9,
+        WasmV2Instr::I32Ne => 10,
+        WasmV2Instr::I32LtU => 11,
+        WasmV2Instr::I32LeU => 12,
+        WasmV2Instr::I32GtU => 13,
+        WasmV2Instr::I32GeU => 14,
+        WasmV2Instr::I32LtS => 15,
+        WasmV2Instr::I32LeS => 16,
+        WasmV2Instr::I32GtS => 17,
+        WasmV2Instr::I32GeS => 18,
+        _ => 0,
+    }
+}
+
+fn i64_binop_instr_tag(instr: &WasmV2Instr) -> u8 {
+    match instr {
+        WasmV2Instr::I64Add => 1,
+        WasmV2Instr::I64Sub => 2,
+        WasmV2Instr::I64And => 3,
+        WasmV2Instr::I64Or => 4,
+        WasmV2Instr::I64Xor => 5,
+        WasmV2Instr::I64Shl => 6,
+        WasmV2Instr::I64ShrU => 7,
+        WasmV2Instr::I64ShrS => 8,
+        WasmV2Instr::I64Eq => 9,
+        WasmV2Instr::I64Ne => 10,
+        WasmV2Instr::I64LtU => 11,
+        WasmV2Instr::I64LeU => 12,
+        WasmV2Instr::I64GtU => 13,
+        WasmV2Instr::I64GeU => 14,
+        WasmV2Instr::I64LtS => 15,
+        WasmV2Instr::I64LeS => 16,
+        WasmV2Instr::I64GtS => 17,
+        WasmV2Instr::I64GeS => 18,
+        _ => 0,
+    }
+}
+
+fn matches_i32_binop(instr: &WasmV2Instr, op: BinOpV2) -> bool {
+    i32_binop_instr_tag(instr) == binop_tag(op)
+}
+
 fn matches_i64_binop(instr: &WasmV2Instr, op: BinOpV2) -> bool {
-    match op {
-        BinOpV2::Add => matches!(instr, WasmV2Instr::I64Add),
-        BinOpV2::Sub => matches!(instr, WasmV2Instr::I64Sub),
-        BinOpV2::And => matches!(instr, WasmV2Instr::I64And),
-        BinOpV2::Or => matches!(instr, WasmV2Instr::I64Or),
-        BinOpV2::Xor => matches!(instr, WasmV2Instr::I64Xor),
-        BinOpV2::Shl => matches!(instr, WasmV2Instr::I64Shl),
-        BinOpV2::ShrU => matches!(instr, WasmV2Instr::I64ShrU),
-        BinOpV2::ShrS => matches!(instr, WasmV2Instr::I64ShrS),
-        BinOpV2::Eq => matches!(instr, WasmV2Instr::I64Eq),
-        BinOpV2::Ne => matches!(instr, WasmV2Instr::I64Ne),
-        BinOpV2::LtU => matches!(instr, WasmV2Instr::I64LtU),
-        BinOpV2::LeU => matches!(instr, WasmV2Instr::I64LeU),
-        BinOpV2::GtU => matches!(instr, WasmV2Instr::I64GtU),
-        BinOpV2::GeU => matches!(instr, WasmV2Instr::I64GeU),
-        BinOpV2::LtS => matches!(instr, WasmV2Instr::I64LtS),
-        BinOpV2::LeS => matches!(instr, WasmV2Instr::I64LeS),
-        BinOpV2::GtS => matches!(instr, WasmV2Instr::I64GtS),
-        BinOpV2::GeS => matches!(instr, WasmV2Instr::I64GeS),
+    i64_binop_instr_tag(instr) == binop_tag(op)
+}
+
+fn expect_i32_binop(body: &[WasmV2Instr], pos: usize, op: BinOpV2) -> Option<usize> {
+    match expect_instr(body, pos) {
+        Some((ins, np)) if matches_i32_binop(ins, op) => Some(np),
+        _ => None,
+    }
+}
+
+fn expect_i64_binop(body: &[WasmV2Instr], pos: usize, op: BinOpV2) -> Option<usize> {
+    match expect_instr(body, pos) {
+        Some((ins, np)) if matches_i64_binop(ins, op) => Some(np),
+        _ => None,
+    }
+}
+
+fn mem_width_tag(width: MemWidth) -> u8 {
+    match width {
+        MemWidth::Byte => 1,
+        MemWidth::Half => 2,
+        MemWidth::Word => 3,
+        MemWidth::DWord => 4,
+    }
+}
+
+fn load_instr_info(instr: &WasmV2Instr) -> Option<(u8, bool, bool, bool, WasmV2MemArg)> {
+    match instr {
+        WasmV2Instr::I64Load8U(m) => Some((1, false, true, false, *m)),
+        WasmV2Instr::I64Load8S(m) => Some((1, true, true, false, *m)),
+        WasmV2Instr::I64Load16U(m) => Some((2, false, true, false, *m)),
+        WasmV2Instr::I64Load16S(m) => Some((2, true, true, false, *m)),
+        WasmV2Instr::I64Load32U(m) => Some((3, false, true, false, *m)),
+        WasmV2Instr::I64Load32S(m) => Some((3, true, true, false, *m)),
+        WasmV2Instr::I64Load(m) => Some((4, false, true, true, *m)),
+        WasmV2Instr::I32Load8U(m) => Some((1, false, false, false, *m)),
+        WasmV2Instr::I32Load8S(m) => Some((1, true, false, false, *m)),
+        WasmV2Instr::I32Load16U(m) => Some((2, false, false, false, *m)),
+        WasmV2Instr::I32Load16S(m) => Some((2, true, false, false, *m)),
+        WasmV2Instr::I32Load(m) => Some((3, false, false, true, *m)),
+        _ => None,
+    }
+}
+
+fn store_instr_info(instr: &WasmV2Instr) -> Option<(u8, bool, WasmV2MemArg)> {
+    match instr {
+        WasmV2Instr::I64Store8(m) => Some((1, true, *m)),
+        WasmV2Instr::I64Store16(m) => Some((2, true, *m)),
+        WasmV2Instr::I64Store32(m) => Some((3, true, *m)),
+        WasmV2Instr::I64Store(m) => Some((4, true, *m)),
+        WasmV2Instr::I32Store8(m) => Some((1, false, *m)),
+        WasmV2Instr::I32Store16(m) => Some((2, false, *m)),
+        WasmV2Instr::I32Store(m) => Some((3, false, *m)),
+        _ => None,
     }
 }
 
@@ -184,45 +414,48 @@ fn matches_load_instr(
     signed: bool,
     dst_is_64: bool,
 ) -> bool {
-    if dst_is_64 {
-        match (width, signed, instr) {
-            (MemWidth::Byte, false, WasmV2Instr::I64Load8U(m)) => memarg_matches(*m, width),
-            (MemWidth::Byte, true, WasmV2Instr::I64Load8S(m)) => memarg_matches(*m, width),
-            (MemWidth::Half, false, WasmV2Instr::I64Load16U(m)) => memarg_matches(*m, width),
-            (MemWidth::Half, true, WasmV2Instr::I64Load16S(m)) => memarg_matches(*m, width),
-            (MemWidth::Word, false, WasmV2Instr::I64Load32U(m)) => memarg_matches(*m, width),
-            (MemWidth::Word, true, WasmV2Instr::I64Load32S(m)) => memarg_matches(*m, width),
-            (MemWidth::DWord, _, WasmV2Instr::I64Load(m)) => memarg_matches(*m, width),
-            _ => false,
+    match load_instr_info(instr) {
+        Some((iw, isig, i64d, any_sign, m)) => {
+            iw == mem_width_tag(width)
+                && (any_sign || isig == signed)
+                && i64d == dst_is_64
+                && memarg_matches(m, width)
         }
-    } else {
-        match (width, signed, instr) {
-            (MemWidth::Byte, false, WasmV2Instr::I32Load8U(m)) => memarg_matches(*m, width),
-            (MemWidth::Byte, true, WasmV2Instr::I32Load8S(m)) => memarg_matches(*m, width),
-            (MemWidth::Half, false, WasmV2Instr::I32Load16U(m)) => memarg_matches(*m, width),
-            (MemWidth::Half, true, WasmV2Instr::I32Load16S(m)) => memarg_matches(*m, width),
-            (MemWidth::Word, _, WasmV2Instr::I32Load(m)) => memarg_matches(*m, width),
-            _ => false,
-        }
+        None => false,
     }
 }
 
 fn matches_store_instr(instr: &WasmV2Instr, width: MemWidth, val_is_64: bool) -> bool {
-    if val_is_64 {
-        match (width, instr) {
-            (MemWidth::Byte, WasmV2Instr::I64Store8(m)) => memarg_matches(*m, width),
-            (MemWidth::Half, WasmV2Instr::I64Store16(m)) => memarg_matches(*m, width),
-            (MemWidth::Word, WasmV2Instr::I64Store32(m)) => memarg_matches(*m, width),
-            (MemWidth::DWord, WasmV2Instr::I64Store(m)) => memarg_matches(*m, width),
-            _ => false,
+    match store_instr_info(instr) {
+        Some((iw, i64v, m)) => {
+            iw == mem_width_tag(width) && i64v == val_is_64 && memarg_matches(m, width)
         }
-    } else {
-        match (width, instr) {
-            (MemWidth::Byte, WasmV2Instr::I32Store8(m)) => memarg_matches(*m, width),
-            (MemWidth::Half, WasmV2Instr::I32Store16(m)) => memarg_matches(*m, width),
-            (MemWidth::Word, WasmV2Instr::I32Store(m)) => memarg_matches(*m, width),
-            _ => false,
-        }
+        None => false,
+    }
+}
+
+fn expect_load_instr(
+    body: &[WasmV2Instr],
+    pos: usize,
+    width: MemWidth,
+    signed: bool,
+    dst_is_64: bool,
+) -> Option<usize> {
+    match expect_instr(body, pos) {
+        Some((w_ins, np)) if matches_load_instr(w_ins, width, signed, dst_is_64) => Some(np),
+        _ => None,
+    }
+}
+
+fn expect_store_instr(
+    body: &[WasmV2Instr],
+    pos: usize,
+    width: MemWidth,
+    val_is_64: bool,
+) -> Option<usize> {
+    match expect_instr(body, pos) {
+        Some((w_ins, np)) if matches_store_instr(w_ins, width, val_is_64) => Some(np),
+        _ => None,
     }
 }
 
@@ -279,9 +512,9 @@ fn check_narrow_binary_ops(
                 Some(p) => p,
                 None => return None,
             };
-            let p3 = match expect_instr(body, p2) {
-                Some((ins, np)) if matches_i32_binop(ins, op) => np,
-                _ => return None,
+            let p3 = match expect_i32_binop(body, p2, op) {
+                Some(p) => p,
+                None => return None,
             };
             expect_i32_mask(body, p3, mask)
         }
@@ -302,10 +535,7 @@ fn check_narrow_binary_ops(
                 Some(p) => p,
                 None => return None,
             };
-            match expect_instr(body, p2) {
-                Some((ins, p3)) if matches_i32_binop(ins, op) => Some(p3),
-                _ => None,
-            }
+            expect_i32_binop(body, p2, op)
         }
         BinOpV2::Shl => {
             let p1 = match expect_local_get(body, pos, l_loc) {
@@ -320,9 +550,9 @@ fn check_narrow_binary_ops(
                 Some(p) => p,
                 None => return None,
             };
-            let p4 = match expect_instr(body, p3) {
-                Some((WasmV2Instr::I32Shl, np)) => np,
-                _ => return None,
+            let p4 = match expect_i32_shl(body, p3) {
+                Some(p) => p,
+                None => return None,
             };
             expect_i32_mask(body, p4, mask)
         }
@@ -339,10 +569,7 @@ fn check_narrow_binary_ops(
                 Some(p) => p,
                 None => return None,
             };
-            match expect_instr(body, p3) {
-                Some((WasmV2Instr::I32ShrU, p4)) => Some(p4),
-                _ => None,
-            }
+            expect_i32_shr_u(body, p3)
         }
         BinOpV2::ShrS => {
             let p1 = match expect_local_get(body, pos, l_loc) {
@@ -361,9 +588,9 @@ fn check_narrow_binary_ops(
                 Some(p) => p,
                 None => return None,
             };
-            let p5 = match expect_instr(body, p4) {
-                Some((WasmV2Instr::I32ShrS, np)) => np,
-                _ => return None,
+            let p5 = match expect_i32_shr_s(body, p4) {
+                Some(p) => p,
+                None => return None,
             };
             expect_i32_mask(body, p5, mask)
         }
@@ -384,10 +611,7 @@ fn check_narrow_binary_ops(
                 Some(p) => p,
                 None => return None,
             };
-            match expect_instr(body, p4) {
-                Some((ins, p5)) if matches_i32_binop(ins, op) => Some(p5),
-                _ => None,
-            }
+            expect_i32_binop(body, p4, op)
         }
     }
 }
@@ -409,10 +633,7 @@ fn check_binary_ops(
             Some(p) => p,
             None => return None,
         };
-        match expect_instr(body, p2) {
-            Some((ins, p3)) if matches_i64_binop(ins, op) => Some(p3),
-            _ => None,
-        }
+        expect_i64_binop(body, p2, op)
     } else if op_ty.bit_width() == 32 {
         let p1 = match expect_local_get(body, pos, l_loc) {
             Some(p) => p,
@@ -422,10 +643,7 @@ fn check_binary_ops(
             Some(p) => p,
             None => return None,
         };
-        match expect_instr(body, p2) {
-            Some((ins, p3)) if matches_i32_binop(ins, op) => Some(p3),
-            _ => None,
-        }
+        expect_i32_binop(body, p2, op)
     } else {
         check_narrow_binary_ops(body, pos, l_loc, r_loc, op, op_ty)
     }
@@ -458,9 +676,9 @@ fn check_cast_ops(
                 return None;
             }
             let p2 = if sw == 64 {
-                match expect_instr(body, p1) {
-                    Some((WasmV2Instr::I32WrapI64, np)) => np,
-                    _ => return None,
+                match expect_i32_wrap_i64(body, p1) {
+                    Some(p) => p,
+                    None => return None,
                 }
             } else {
                 p1
@@ -475,10 +693,7 @@ fn check_cast_ops(
             if sw >= dw {
                 None
             } else if dw == 64 {
-                match expect_instr(body, p1) {
-                    Some((WasmV2Instr::I64ExtendI32U, np)) => Some(np),
-                    _ => None,
-                }
+                expect_i64_extend_i32_u(body, p1)
             } else {
                 Some(p1)
             }
@@ -496,10 +711,7 @@ fn check_cast_ops(
                 p1
             };
             if dw == 64 {
-                match expect_instr(body, p2) {
-                    Some((WasmV2Instr::I64ExtendI32S, np)) => Some(np),
-                    _ => None,
-                }
+                expect_i64_extend_i32_s(body, p2)
             } else if dw < 32 {
                 expect_i32_mask(body, p2, dst_ty.mask() as u32)
             } else {
@@ -672,11 +884,9 @@ fn check_one_ir_instr(
                 Some(p) => p,
                 None => return None,
             };
-            let p2 = match expect_instr(body, p1) {
-                Some((w_ins, np)) if matches_load_instr(w_ins, *width, *signed, dst_ty.is_64()) => {
-                    np
-                }
-                _ => return None,
+            let p2 = match expect_load_instr(body, p1, *width, *signed, dst_ty.is_64()) {
+                Some(p) => p,
+                None => return None,
             };
             let p3 = if *signed && !dst_ty.is_64() && dst_ty.bit_width() < 32 {
                 match expect_i32_mask(body, p2, dst_ty.mask() as u32) {
@@ -719,13 +929,9 @@ fn check_one_ir_instr(
                 Some(p) => p,
                 None => return None,
             };
-            match expect_instr(body, p2) {
-                Some((w_ins, p3))
-                    if matches_store_instr(w_ins, *width, f.value_types[v_idx].is_64()) =>
-                {
-                    Some((p3, local_holding))
-                }
-                _ => None,
+            match expect_store_instr(body, p2, *width, f.value_types[v_idx].is_64()) {
+                Some(p3) => Some((p3, local_holding)),
+                None => None,
             }
         }
         InstrV2::Call { dst, callee, args } => {
@@ -737,9 +943,9 @@ fn check_one_ir_instr(
                 Some(p) => p,
                 None => return None,
             };
-            let p2 = match expect_instr(body, p1) {
-                Some((WasmV2Instr::Call(c), np)) if *c == *callee => np,
-                _ => return None,
+            let p2 = match expect_call(body, p1, *callee) {
+                Some(p) => p,
+                None => return None,
             };
             let p3 = match expect_local_set(body, p2, d_loc) {
                 Some(p) => p,
@@ -860,10 +1066,7 @@ fn check_edge_transfer(
         Some(p) => p,
         None => return None,
     };
-    match expect_instr(body, p4) {
-        Some((WasmV2Instr::Br(d), p5)) if *d == expected_br_depth => Some(p5),
-        _ => None,
-    }
+    expect_br_depth(body, p4, expected_br_depth)
 }
 
 fn init_block_holding_at(
@@ -938,25 +1141,13 @@ fn check_block(
                 None => return None,
             };
             let depth = (num_blocks - blk_idx) as u32;
-            let p2a = match expect_local_get(body, p1, c_loc) {
+            let p2 = match expect_br_if_cond(body, p1, f.value_types[c_idx].is_64(), c_loc) {
                 Some(p) => p,
                 None => return None,
             };
-            let p2 = if f.value_types[c_idx].is_64() {
-                let p_c0 = match expect_i64_const(body, p2a, 0) {
-                    Some(p) => p,
-                    None => return None,
-                };
-                match expect_instr(body, p_c0) {
-                    Some((WasmV2Instr::I64Ne, np)) => np,
-                    _ => return None,
-                }
-            } else {
-                p2a
-            };
-            let p3 = match expect_instr(body, p2) {
-                Some((WasmV2Instr::If(WasmV2BlockType::Empty), np)) => np,
-                _ => return None,
+            let p3 = match expect_if_empty(body, p2) {
+                Some(p) => p,
+                None => return None,
             };
             let p4 =
                 match check_edge_transfer(f, fp, &holding1, body, p3, *then_target, then_args, depth)
@@ -964,9 +1155,9 @@ fn check_block(
                     Some(p) => p,
                     None => return None,
                 };
-            let p5 = match expect_instr(body, p4) {
-                Some((WasmV2Instr::Else, np)) => np,
-                _ => return None,
+            let p5 = match expect_else(body, p4) {
+                Some(p) => p,
+                None => return None,
             };
             let p6 =
                 match check_edge_transfer(f, fp, &holding1, body, p5, *else_target, else_args, depth)
@@ -974,10 +1165,7 @@ fn check_block(
                     Some(p) => p,
                     None => return None,
                 };
-            match expect_instr(body, p6) {
-                Some((WasmV2Instr::End, p7)) => Some(p7),
-                _ => None,
-            }
+            expect_end(body, p6)
         }
         TermV2::Return { val } => {
             let v_loc = match check_holding(&holding1, fp, *val) {
@@ -988,15 +1176,9 @@ fn check_block(
                 Some(p) => p,
                 None => return None,
             };
-            match expect_instr(body, p2) {
-                Some((WasmV2Instr::Return, p3)) => Some(p3),
-                _ => None,
-            }
+            expect_return(body, p2)
         }
-        TermV2::Trap => match expect_instr(body, p1) {
-            Some((WasmV2Instr::Unreachable, p2)) => Some(p2),
-            _ => None,
-        },
+        TermV2::Trap => expect_unreachable(body, p1),
     }
 }
 
@@ -1012,9 +1194,9 @@ fn check_blocks_at(
     if bk >= num_blocks {
         Some(pos)
     } else {
-        let p1 = match expect_instr(body, pos) {
-            Some((WasmV2Instr::End, np)) => np,
-            _ => return None,
+        let p1 = match expect_end(body, pos) {
+            Some(p) => p,
+            None => return None,
         };
         let p2 = match check_block(opt, f, fp, body, p1, bk, &f.blocks[bk], num_blocks) {
             Some(p) => p,
@@ -1232,9 +1414,9 @@ fn check_function_bool(
         None => return false,
     };
     // 2. Structured CFG dispatcher header.
-    let p2 = match expect_instr(body, p1) {
-        Some((WasmV2Instr::Loop(WasmV2BlockType::Empty), np)) => np,
-        _ => return false,
+    let p2 = match expect_loop_empty(body, p1) {
+        Some(p) => p,
+        None => return false,
     };
     let p3 = match check_open_blocks_at(body, p2, num_blocks) {
         Some(p) => p,
@@ -1244,20 +1426,9 @@ fn check_function_bool(
         Some(p) => p,
         None => return false,
     };
-    let p5 = match expect_instr(body, p4) {
-        Some((
-            WasmV2Instr::BrTable {
-                labels,
-                default_label,
-            },
-            np,
-        )) if labels.len() == num_blocks
-            && *default_label == (num_blocks - 1) as u32
-            && check_br_table_labels_at(labels, 0) =>
-        {
-            np
-        }
-        _ => return false,
+    let p5 = match expect_br_table_dispatch(body, p4, num_blocks) {
+        Some(p) => p,
+        None => return false,
     };
     // 3. Individual block bodies.
     let p6 = match check_blocks_at(opt, f, fp, body, p5, 0, num_blocks) {
@@ -1265,21 +1436,21 @@ fn check_function_bool(
         None => return false,
     };
     // 4. Dispatcher footer: unreachable; end (loop); unreachable; end (func).
-    let p7 = match expect_instr(body, p6) {
-        Some((WasmV2Instr::Unreachable, np)) => np,
-        _ => return false,
+    let p7 = match expect_unreachable(body, p6) {
+        Some(p) => p,
+        None => return false,
     };
-    let p8 = match expect_instr(body, p7) {
-        Some((WasmV2Instr::End, np)) => np,
-        _ => return false,
+    let p8 = match expect_end(body, p7) {
+        Some(p) => p,
+        None => return false,
     };
-    let p9 = match expect_instr(body, p8) {
-        Some((WasmV2Instr::Unreachable, np)) => np,
-        _ => return false,
+    let p9 = match expect_unreachable(body, p8) {
+        Some(p) => p,
+        None => return false,
     };
-    let p10 = match expect_instr(body, p9) {
-        Some((WasmV2Instr::End, np)) => np,
-        _ => return false,
+    let p10 = match expect_end(body, p9) {
+        Some(p) => p,
+        None => return false,
     };
     p10 == body.len()
 }

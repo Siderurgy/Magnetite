@@ -2369,18 +2369,179 @@ private theorem expect_i64_const_refines (body : Slice RWInstr) (pos np : Std.Us
     simp [expectI64Const, hex, liftWasmV2Instr, heq]
   · simp at h
 
+private theorem expect_i64_ne_refines (body : Slice RWInstr) (pos np : Std.Usize)
+    (h : magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_i64_ne body pos = ok (some np)) :
+    expectInstr (body.val.map liftWasmV2Instr) pos.val = some (.i64Ne, np.val) := by
+  unfold magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_i64_ne at h
+  rcases ok_bind_elim h with ⟨o, ho, h⟩; cases o with | none => simp at h | some p =>
+  rcases p with ⟨ins, p1⟩; cases ins <;> simp at h; subst h
+  exact expect_instr_refines body pos p1 .I64Ne ho
+
+private theorem expect_if_empty_refines (body : Slice RWInstr) (pos np : Std.Usize)
+    (h : magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_if_empty body pos = ok (some np)) :
+    expectInstr (body.val.map liftWasmV2Instr) pos.val = some (.if_ .empty, np.val) := by
+  unfold magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_if_empty at h
+  rcases ok_bind_elim h with ⟨o, ho, h⟩; cases o with | none => simp at h | some p =>
+  rcases p with ⟨ins, p1⟩; cases ins <;> simp at h
+  rename_i bt; cases bt <;> simp at h; subst h
+  exact expect_instr_refines body pos p1 (.If .Empty) ho
+
+private theorem expect_else_refines (body : Slice RWInstr) (pos np : Std.Usize)
+    (h : magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_else body pos = ok (some np)) :
+    expectInstr (body.val.map liftWasmV2Instr) pos.val = some (.else_, np.val) := by
+  unfold magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_else at h
+  rcases ok_bind_elim h with ⟨o, ho, h⟩; cases o with | none => simp at h | some p =>
+  rcases p with ⟨ins, p1⟩; cases ins <;> simp at h; subst h
+  exact expect_instr_refines body pos p1 .Else ho
+
+private theorem expect_end_refines (body : Slice RWInstr) (pos np : Std.Usize)
+    (h : magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_end body pos = ok (some np)) :
+    expectInstr (body.val.map liftWasmV2Instr) pos.val = some (.end, np.val) := by
+  unfold magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_end at h
+  rcases ok_bind_elim h with ⟨o, ho, h⟩; cases o with | none => simp at h | some p =>
+  rcases p with ⟨ins, p1⟩; cases ins <;> simp at h; subst h
+  exact expect_instr_refines body pos p1 .End ho
+
+private theorem expect_return_refines (body : Slice RWInstr) (pos np : Std.Usize)
+    (h : magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_return body pos = ok (some np)) :
+    expectInstr (body.val.map liftWasmV2Instr) pos.val = some (.ret, np.val) := by
+  unfold magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_return at h
+  rcases ok_bind_elim h with ⟨o, ho, h⟩; cases o with | none => simp at h | some p =>
+  rcases p with ⟨ins, p1⟩; cases ins <;> simp at h; subst h
+  exact expect_instr_refines body pos p1 .Return ho
+
+private theorem expect_unreachable_refines (body : Slice RWInstr) (pos np : Std.Usize)
+    (h : magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_unreachable body pos = ok (some np)) :
+    expectInstr (body.val.map liftWasmV2Instr) pos.val = some (.unreachable, np.val) := by
+  unfold magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_unreachable at h
+  rcases ok_bind_elim h with ⟨o, ho, h⟩; cases o with | none => simp at h | some p =>
+  rcases p with ⟨ins, p1⟩; cases ins <;> simp at h; subst h
+  exact expect_instr_refines body pos p1 .Unreachable ho
+
+private theorem expect_loop_empty_refines (body : Slice RWInstr) (pos np : Std.Usize)
+    (h : magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_loop_empty body pos = ok (some np)) :
+    expectInstr (body.val.map liftWasmV2Instr) pos.val = some (.loop .empty, np.val) := by
+  unfold magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_loop_empty at h
+  rcases ok_bind_elim h with ⟨o, ho, h⟩; cases o with | none => simp at h | some p =>
+  rcases p with ⟨ins, p1⟩; cases ins <;> simp at h
+  rename_i bt; cases bt <;> simp at h; subst h
+  exact expect_instr_refines body pos p1 (.Loop .Empty) ho
+
+private theorem expect_br_depth_refines (body : Slice RWInstr) (pos np : Std.Usize) (expected : Std.U32)
+    (h : magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_br_depth body pos expected = ok (some np)) :
+    ∃ d, expectInstr (body.val.map liftWasmV2Instr) pos.val = some (.br d, np.val) ∧ d = u32ToUInt32 expected := by
+  unfold magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_br_depth at h
+  rcases ok_bind_elim h with ⟨o, ho, h⟩; cases o with | none => simp at h | some p =>
+  rcases p with ⟨ins, p1⟩; cases ins <;> simp at h
+  rename_i d
+  split at h
+  · rename_i hdEq; have hnp := ok_some_eq h; subst hnp
+    exact ⟨u32ToUInt32 d, expect_instr_refines body pos p1 (.Br d) ho, congrArg u32ToUInt32 hdEq⟩
+  · simp at h
+
+private theorem expect_br_if_cond_refines (body : Slice RWInstr) (pos np : Std.Usize) (is64 : Bool) (cLoc : Std.U32)
+    (h : magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_br_if_cond body pos is64 cLoc = ok (some np)) :
+    (match expectLocalGet (body.val.map liftWasmV2Instr) pos.val (u32ToUInt32 cLoc) with
+     | none => none
+     | some p2a =>
+       if is64 then
+         match expectI64Const (body.val.map liftWasmV2Instr) p2a 0 with
+         | none => none
+         | some pc0 =>
+           match expectInstr (body.val.map liftWasmV2Instr) pc0 with
+           | some (.i64Ne, p2) => some p2
+           | _ => none
+       else some p2a) = some np.val := by
+  unfold magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_br_if_cond at h
+  rcases ok_bind_elim h with ⟨o, ho, h⟩; cases o with | none => simp at h | some p2a =>
+  rw [expect_local_get_refines body pos p2a cLoc ho]
+  cases is64 with
+  | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte, ok.injEq, Option.some.injEq] at h ⊢
+      subst h; rfl
+  | true =>
+      simp only [↓reduceIte] at h ⊢
+      rcases ok_bind_elim h with ⟨o1, ho1, h⟩; cases o1 with | none => simp at h | some pc0 =>
+      have hz : u64ToUInt64 0#u64 = 0 := rfl
+      rw [← hz, expect_i64_const_refines body p2a pc0 0#u64 ho1]; dsimp only
+      rw [expect_i64_ne_refines body pc0 np h]
+
+private theorem expect_i32_and_refines (body : Slice RWInstr) (pos np : Std.Usize)
+    (h : magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_i32_and body pos = ok (some np)) :
+    expectInstr (body.val.map liftWasmV2Instr) pos.val = some (.i32And, np.val) := by
+  unfold magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_i32_and at h
+  rcases ok_bind_elim h with ⟨o, ho, h⟩; cases o with | none => simp at h | some p =>
+  rcases p with ⟨ins, p1⟩; cases ins <;> simp at h; subst h
+  exact expect_instr_refines body pos p1 .I32And ho
+
+private theorem expect_i32_shl_refines (body : Slice RWInstr) (pos np : Std.Usize)
+    (h : magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_i32_shl body pos = ok (some np)) :
+    expectInstr (body.val.map liftWasmV2Instr) pos.val = some (.i32Shl, np.val) := by
+  unfold magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_i32_shl at h
+  rcases ok_bind_elim h with ⟨o, ho, h⟩; cases o with | none => simp at h | some p =>
+  rcases p with ⟨ins, p1⟩; cases ins <;> simp at h; subst h
+  exact expect_instr_refines body pos p1 .I32Shl ho
+
+private theorem expect_i32_shr_u_refines (body : Slice RWInstr) (pos np : Std.Usize)
+    (h : magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_i32_shr_u body pos = ok (some np)) :
+    expectInstr (body.val.map liftWasmV2Instr) pos.val = some (.i32ShrU, np.val) := by
+  unfold magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_i32_shr_u at h
+  rcases ok_bind_elim h with ⟨o, ho, h⟩; cases o with | none => simp at h | some p =>
+  rcases p with ⟨ins, p1⟩; cases ins <;> simp at h; subst h
+  exact expect_instr_refines body pos p1 .I32ShrU ho
+
+private theorem expect_i32_shr_s_refines (body : Slice RWInstr) (pos np : Std.Usize)
+    (h : magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_i32_shr_s body pos = ok (some np)) :
+    expectInstr (body.val.map liftWasmV2Instr) pos.val = some (.i32ShrS, np.val) := by
+  unfold magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_i32_shr_s at h
+  rcases ok_bind_elim h with ⟨o, ho, h⟩; cases o with | none => simp at h | some p =>
+  rcases p with ⟨ins, p1⟩; cases ins <;> simp at h; subst h
+  exact expect_instr_refines body pos p1 .I32ShrS ho
+
+private theorem expect_i32_wrap_i64_refines (body : Slice RWInstr) (pos np : Std.Usize)
+    (h : magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_i32_wrap_i64 body pos = ok (some np)) :
+    expectInstr (body.val.map liftWasmV2Instr) pos.val = some (.i32WrapI64, np.val) := by
+  unfold magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_i32_wrap_i64 at h
+  rcases ok_bind_elim h with ⟨o, ho, h⟩; cases o with | none => simp at h | some p =>
+  rcases p with ⟨ins, p1⟩; cases ins <;> simp at h; subst h
+  exact expect_instr_refines body pos p1 .I32WrapI64 ho
+
+private theorem expect_i64_extend_i32_u_refines (body : Slice RWInstr) (pos np : Std.Usize)
+    (h : magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_i64_extend_i32_u body pos = ok (some np)) :
+    expectInstr (body.val.map liftWasmV2Instr) pos.val = some (.i64ExtendI32U, np.val) := by
+  unfold magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_i64_extend_i32_u at h
+  rcases ok_bind_elim h with ⟨o, ho, h⟩; cases o with | none => simp at h | some p =>
+  rcases p with ⟨ins, p1⟩; cases ins <;> simp at h; subst h
+  exact expect_instr_refines body pos p1 .I64ExtendI32U ho
+
+private theorem expect_i64_extend_i32_s_refines (body : Slice RWInstr) (pos np : Std.Usize)
+    (h : magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_i64_extend_i32_s body pos = ok (some np)) :
+    expectInstr (body.val.map liftWasmV2Instr) pos.val = some (.i64ExtendI32S, np.val) := by
+  unfold magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_i64_extend_i32_s at h
+  rcases ok_bind_elim h with ⟨o, ho, h⟩; cases o with | none => simp at h | some p =>
+  rcases p with ⟨ins, p1⟩; cases ins <;> simp at h; subst h
+  exact expect_instr_refines body pos p1 .I64ExtendI32S ho
+
+private theorem expect_call_refines (body : Slice RWInstr) (pos np : Std.Usize) (callee : Std.U32)
+    (h : magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_call body pos callee = ok (some np)) :
+    ∃ c, expectInstr (body.val.map liftWasmV2Instr) pos.val = some (.call c, np.val) ∧ c.toNat = callee.val := by
+  unfold magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_call at h
+  rcases ok_bind_elim h with ⟨o, ho, h⟩; cases o with | none => simp at h | some p =>
+  rcases p with ⟨ins, p1⟩; cases ins <;> simp at h
+  rename_i c
+  split at h
+  · rename_i hcEq; have hnp := ok_some_eq h; subst hnp
+    exact ⟨u32ToUInt32 c, expect_instr_refines body pos p1 (.Call c) ho, congrArg UScalar.val hcEq⟩
+  · simp at h
+
 private theorem expect_i32_mask_refines (body : Slice RWInstr) (pos np : Std.Usize) (mask : Std.U32)
     (h : magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_i32_mask body pos mask = ok (some np)) :
     expectI32Mask (body.val.map liftWasmV2Instr) pos.val (u32ToUInt32 mask) = some np.val := by
   unfold magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_i32_mask at h
   rcases ok_bind_elim h with ⟨o1, ho1, h⟩; cases o1 with | none => simp at h | some p1 =>
-  rcases ok_bind_elim h with ⟨o2, ho2, h⟩; cases o2 with | none => simp at h | some pair =>
-  rcases pair with ⟨ins, p2⟩; simp only [uncurry_apply_pair] at h
-  cases ins <;> simp at h
-  subst h
   unfold expectI32Mask
-  simp only [expect_i32_const_refines body pos p1 mask ho1,
-    expect_instr_refines body p1 p2 _ ho2, liftWasmV2Instr]
+  rw [expect_i32_const_refines body pos p1 mask ho1]; dsimp only
+  rw [expect_i32_and_refines body p1 np h]
 
 private theorem expect_i32_sext_from_bits_refines (body : Slice RWInstr) (pos np : Std.Usize) (wb : Std.U32)
     (h : magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_i32_sext_from_bits body pos wb = ok (some np)) :
@@ -2397,21 +2558,15 @@ private theorem expect_i32_sext_from_bits_refines (body : Slice RWInstr) (pos np
       simp only [h16v, beq_self_eq_true, show (16 == 32) = false from by decide,
         Bool.true_or, ↓reduceIte]
       rcases ok_bind_elim h with ⟨o1, ho1, h⟩; cases o1 with | none => simp at h | some p1 =>
-      rcases ok_bind_elim h with ⟨o2, ho2, h⟩; cases o2 with | none => simp at h | some pr2 =>
-      rcases pr2 with ⟨ins1, p2⟩; simp only [uncurry_apply_pair] at h
-      cases ins1 <;> simp at h
+      rcases ok_bind_elim h with ⟨o2, ho2, h⟩; cases o2 with | none => simp at h | some p2 =>
       rcases ok_bind_elim h with ⟨o3, ho3, h⟩; cases o3 with | none => simp at h | some p3 =>
-      rcases ok_bind_elim h with ⟨o4, ho4, h⟩; cases o4 with | none => simp at h | some pr4 =>
-      rcases pr4 with ⟨ins2, p4⟩; simp only [uncurry_apply_pair] at h
-      cases ins2 <;> simp at h
-      subst h
       simp only [Bool.false_eq_true, ↓reduceIte]
       have h16e : (16 : UInt32) = u32ToUInt32 16#u32 := by decide
       simp only [h16e,
         expect_i32_const_refines body pos p1 16#u32 ho1,
-        expect_instr_refines body p1 p2 _ ho2,
+        expect_i32_shl_refines body p1 p2 ho2,
         expect_i32_const_refines body p2 p3 16#u32 ho3,
-        expect_instr_refines body p3 p4 _ ho4, liftWasmV2Instr]
+        expect_i32_shr_s_refines body p3 np h]
     · by_cases h8 : wb = 8#u32
       · have h8v : wb.val = 8 := congrArg UScalar.val h8
         simp only [h8, show ¬(8#u32 = 32#u32) by decide,
@@ -2419,50 +2574,276 @@ private theorem expect_i32_sext_from_bits_refines (body : Slice RWInstr) (pos np
         simp only [h8v, beq_self_eq_true, show (8 == 32) = false from by decide,
           show (8 == 16) = false from by decide, Bool.or_true, Bool.false_eq_true, ↓reduceIte]
         rcases ok_bind_elim h with ⟨o1, ho1, h⟩; cases o1 with | none => simp at h | some p1 =>
-        rcases ok_bind_elim h with ⟨o2, ho2, h⟩; cases o2 with | none => simp at h | some pr2 =>
-        rcases pr2 with ⟨ins1, p2⟩; simp only [uncurry_apply_pair] at h
-        cases ins1 <;> simp at h
+        rcases ok_bind_elim h with ⟨o2, ho2, h⟩; cases o2 with | none => simp at h | some p2 =>
         rcases ok_bind_elim h with ⟨o3, ho3, h⟩; cases o3 with | none => simp at h | some p3 =>
-        rcases ok_bind_elim h with ⟨o4, ho4, h⟩; cases o4 with | none => simp at h | some pr4 =>
-        rcases pr4 with ⟨ins2, p4⟩; simp only [uncurry_apply_pair] at h
-        cases ins2 <;> simp at h
-        subst h
         simp only [show (24 : UInt32) = u32ToUInt32 24#u32 from by decide,
           expect_i32_const_refines body pos p1 24#u32 ho1,
-          expect_instr_refines body p1 p2 _ ho2,
+          expect_i32_shl_refines body p1 p2 ho2,
           expect_i32_const_refines body p2 p3 24#u32 ho3,
-          expect_instr_refines body p3 p4 _ ho4, liftWasmV2Instr]
+          expect_i32_shr_s_refines body p3 np h]
       · simp only [h32, h16, h8, ↓reduceIte] at h; simp at h
+
+private def specBinOpTag : BinOpV2 → Nat
+  | .add => 1 | .sub => 2 | .and => 3 | .or => 4 | .xor => 5
+  | .shl => 6 | .shrU => 7 | .shrS => 8 | .eq => 9 | .ne => 10
+  | .ltU => 11 | .leU => 12 | .gtU => 13 | .geU => 14
+  | .ltS => 15 | .leS => 16 | .gtS => 17 | .geS => 18
+
+private def specI32BinOpTag : Instr → Nat
+  | .i32Add => 1 | .i32Sub => 2 | .i32And => 3 | .i32Or => 4 | .i32Xor => 5
+  | .i32Shl => 6 | .i32ShrU => 7 | .i32ShrS => 8 | .i32Eq => 9 | .i32Ne => 10
+  | .i32LtU => 11 | .i32LeU => 12 | .i32GtU => 13 | .i32GeU => 14
+  | .i32LtS => 15 | .i32LeS => 16 | .i32GtS => 17 | .i32GeS => 18
+  | _ => 0
+
+private def specI64BinOpTag : Instr → Nat
+  | .i64Add => 1 | .i64Sub => 2 | .i64And => 3 | .i64Or => 4 | .i64Xor => 5
+  | .i64Shl => 6 | .i64ShrU => 7 | .i64ShrS => 8 | .i64Eq => 9 | .i64Ne => 10
+  | .i64LtU => 11 | .i64LeU => 12 | .i64GtU => 13 | .i64GeU => 14
+  | .i64LtS => 15 | .i64LeS => 16 | .i64GtS => 17 | .i64GeS => 18
+  | _ => 0
+
+private theorem matches_i32_binop_spec_tag (ins : Instr) (op : BinOpV2) :
+    matchesI32BinOp ins op = (specI32BinOpTag ins == specBinOpTag op) := by
+  cases op <;> cases ins <;> rfl
+
+private theorem matches_i64_binop_spec_tag (ins : Instr) (op : BinOpV2) :
+    matchesI64BinOp ins op = (specI64BinOpTag ins == specBinOpTag op) := by
+  cases op <;> cases ins <;> rfl
+
+private theorem binop_tag_val (op : magnetite_ir_v2.BinOpV2) :
+    ∃ t : Std.U8, magnetite_ir_v2.magnetite_v2_validator.wasm_val.binop_tag op = ok t ∧
+      t.val = specBinOpTag (liftBinOpV2 op) := by
+  cases op <;> exact ⟨_, rfl, rfl⟩
+
+private theorem i32_binop_instr_tag_val (ins : RWInstr) :
+    ∃ t : Std.U8, magnetite_ir_v2.magnetite_v2_validator.wasm_val.i32_binop_instr_tag ins = ok t ∧
+      t.val = specI32BinOpTag (liftWasmV2Instr ins) := by
+  cases ins <;> exact ⟨_, rfl, rfl⟩
+
+private theorem i64_binop_instr_tag_val (ins : RWInstr) :
+    ∃ t : Std.U8, magnetite_ir_v2.magnetite_v2_validator.wasm_val.i64_binop_instr_tag ins = ok t ∧
+      t.val = specI64BinOpTag (liftWasmV2Instr ins) := by
+  cases ins <;> exact ⟨_, rfl, rfl⟩
 
 private theorem matches_i32_binop_refines (ins : RWInstr) (op : magnetite_ir_v2.BinOpV2) :
     magnetite_ir_v2.magnetite_v2_validator.wasm_val.matches_i32_binop ins op =
       ok (matchesI32BinOp (liftWasmV2Instr ins) (liftBinOpV2 op)) := by
-  cases op <;> cases ins <;> rfl
+  unfold magnetite_ir_v2.magnetite_v2_validator.wasm_val.matches_i32_binop
+  rcases i32_binop_instr_tag_val ins with ⟨t1, ht1, hv1⟩
+  rcases binop_tag_val op with ⟨t2, ht2, hv2⟩
+  rw [ht1, bind_ok, ht2, bind_ok, matches_i32_binop_spec_tag, ← hv1, ← hv2]
+  congr 1
+  by_cases h : t1 = t2
+  · simp [h]
+  · have hv : t1.val ≠ t2.val := fun he => h (UScalar.eq_of_val_eq he)
+    simp [h, hv]
 
 private theorem matches_i64_binop_refines (ins : RWInstr) (op : magnetite_ir_v2.BinOpV2) :
     magnetite_ir_v2.magnetite_v2_validator.wasm_val.matches_i64_binop ins op =
       ok (matchesI64BinOp (liftWasmV2Instr ins) (liftBinOpV2 op)) := by
-  cases op <;> cases ins <;> rfl
+  unfold magnetite_ir_v2.magnetite_v2_validator.wasm_val.matches_i64_binop
+  rcases i64_binop_instr_tag_val ins with ⟨t1, ht1, hv1⟩
+  rcases binop_tag_val op with ⟨t2, ht2, hv2⟩
+  rw [ht1, bind_ok, ht2, bind_ok, matches_i64_binop_spec_tag, ← hv1, ← hv2]
+  congr 1
+  by_cases h : t1 = t2
+  · simp [h]
+  · have hv : t1.val ≠ t2.val := fun he => h (UScalar.eq_of_val_eq he)
+    simp [h, hv]
+
+private theorem expect_i32_binop_refines (body : Slice RWInstr) (pos np : Std.Usize) (op : magnetite_ir_v2.BinOpV2)
+    (h : magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_i32_binop body pos op = ok (some np)) :
+    ∃ ins, expectInstr (body.val.map liftWasmV2Instr) pos.val = some (ins, np.val) ∧
+      matchesI32BinOp ins (liftBinOpV2 op) = true := by
+  unfold magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_i32_binop at h
+  rcases ok_bind_elim h with ⟨o, ho, h⟩; cases o with | none => simp at h | some p =>
+  rcases p with ⟨ins, p1⟩; simp only [matches_i32_binop_refines, bind_ok] at h
+  change (if matchesI32BinOp (liftWasmV2Instr ins) (liftBinOpV2 op) = true then ok (some p1) else ok none) = ok (some np) at h
+  cases hm : matchesI32BinOp (liftWasmV2Instr ins) (liftBinOpV2 op) with
+  | false => rw [hm] at h; simp at h
+  | true =>
+      rw [hm] at h; simp only [↓reduceIte, ok.injEq, Option.some.injEq] at h; subst h
+      exact ⟨liftWasmV2Instr ins, expect_instr_refines body pos p1 ins ho, hm⟩
+
+private theorem expect_i64_binop_refines (body : Slice RWInstr) (pos np : Std.Usize) (op : magnetite_ir_v2.BinOpV2)
+    (h : magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_i64_binop body pos op = ok (some np)) :
+    ∃ ins, expectInstr (body.val.map liftWasmV2Instr) pos.val = some (ins, np.val) ∧
+      matchesI64BinOp ins (liftBinOpV2 op) = true := by
+  unfold magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_i64_binop at h
+  rcases ok_bind_elim h with ⟨o, ho, h⟩; cases o with | none => simp at h | some p =>
+  rcases p with ⟨ins, p1⟩; simp only [matches_i64_binop_refines, bind_ok] at h
+  change (if matchesI64BinOp (liftWasmV2Instr ins) (liftBinOpV2 op) = true then ok (some p1) else ok none) = ok (some np) at h
+  cases hm : matchesI64BinOp (liftWasmV2Instr ins) (liftBinOpV2 op) with
+  | false => rw [hm] at h; simp at h
+  | true =>
+      rw [hm] at h; simp only [↓reduceIte, ok.injEq, Option.some.injEq] at h; subst h
+      exact ⟨liftWasmV2Instr ins, expect_instr_refines body pos p1 ins ho, hm⟩
+
+private theorem load_instr_info_spec (ins : RWInstr) :
+    magnetite_ir_v2.magnetite_v2_validator.wasm_val.load_instr_info ins =
+      ok (match ins with
+        | .I64Load8U m => some (1#u8, false, true, false, m)
+        | .I64Load8S m => some (1#u8, true, true, false, m)
+        | .I64Load16U m => some (2#u8, false, true, false, m)
+        | .I64Load16S m => some (2#u8, true, true, false, m)
+        | .I64Load32U m => some (3#u8, false, true, false, m)
+        | .I64Load32S m => some (3#u8, true, true, false, m)
+        | .I64Load m => some (4#u8, false, true, true, m)
+        | .I32Load8U m => some (1#u8, false, false, false, m)
+        | .I32Load8S m => some (1#u8, true, false, false, m)
+        | .I32Load16U m => some (2#u8, false, false, false, m)
+        | .I32Load16S m => some (2#u8, true, false, false, m)
+        | .I32Load m => some (3#u8, false, false, true, m)
+        | _ => none) := by
+  cases ins <;> rfl
+
+private theorem store_instr_info_spec (ins : RWInstr) :
+    magnetite_ir_v2.magnetite_v2_validator.wasm_val.store_instr_info ins =
+      ok (match ins with
+        | .I64Store8 m => some (1#u8, true, m)
+        | .I64Store16 m => some (2#u8, true, m)
+        | .I64Store32 m => some (3#u8, true, m)
+        | .I64Store m => some (4#u8, true, m)
+        | .I32Store8 m => some (1#u8, false, m)
+        | .I32Store16 m => some (2#u8, false, m)
+        | .I32Store m => some (3#u8, false, m)
+        | _ => none) := by
+  cases ins <;> rfl
 
 private theorem matches_load_instr_refines (ins : RWInstr) (w : magnetite_ir_v2.MemWidth)
     (signed dstIs64 b : Bool)
     (h : magnetite_ir_v2.magnetite_v2_validator.wasm_val.matches_load_instr ins w signed dstIs64 = ok b) :
     b = matchesLoadInstr (liftWasmV2Instr ins) (liftMemWidth w) signed dstIs64 := by
   unfold magnetite_ir_v2.magnetite_v2_validator.wasm_val.matches_load_instr at h
-  cases dstIs64 <;> cases w <;> cases signed <;> cases ins <;>
-    simp only [matchesLoadInstr, liftMemWidth, liftWasmV2Instr, Bool.false_eq_true, ↓reduceIte, ok.injEq] at h ⊢
-  all_goals try (subst h; rfl)
-  all_goals exact memarg_matches_refines _ _ _ h
+  have hcheck : ∀ (t : Std.U8 × Bool × Bool × Bool × RWMemArg) (wt : Std.U8),
+      (let (iw, isig, i64d, anySign, m) := t
+       if iw = wt then if anySign = true then if i64d = dstIs64 then
+        magnetite_ir_v2.magnetite_v2_validator.wasm_val.memarg_matches m w else ok false
+       else if isig = signed then if i64d = dstIs64 then
+        magnetite_ir_v2.magnetite_v2_validator.wasm_val.memarg_matches m w else ok false
+       else ok false else ok false) = ok b →
+      b = (let (iw, isig, i64d, anySign, m) := t
+        if iw.val == wt.val && (anySign || isig == signed) && i64d == dstIs64 then
+          memargMatches (liftWasmV2MemArg m) (liftMemWidth w) else false) := by
+    intro ⟨iw, isig, i64d, anySign, m⟩ wt hh
+    dsimp only at hh ⊢
+    by_cases h1 : iw = wt
+    · have h1v : iw.val = wt.val := congrArg UScalar.val h1
+      simp only [h1, ↓reduceIte] at hh; simp only [h1v, beq_self_eq_true, Bool.true_and]
+      cases anySign with
+      | true =>
+          simp only [↓reduceIte, Bool.true_or, Bool.true_and] at hh ⊢
+          by_cases h3 : i64d = dstIs64
+          · simp only [h3, ↓reduceIte, beq_self_eq_true] at hh ⊢
+            exact memarg_matches_refines m w b hh
+          · simp only [h3, ↓reduceIte, ok.injEq] at hh
+            have h3b : (i64d == dstIs64) = false := beq_false_of_ne h3
+            simp [h3b, hh]
+      | false =>
+          simp only [Bool.false_eq_true, ↓reduceIte, Bool.false_or] at hh ⊢
+          by_cases h2 : isig = signed
+          · simp only [h2, ↓reduceIte, beq_self_eq_true, Bool.true_and] at hh ⊢
+            by_cases h3 : i64d = dstIs64
+            · simp only [h3, ↓reduceIte, beq_self_eq_true] at hh ⊢
+              exact memarg_matches_refines m w b hh
+            · simp only [h3, ↓reduceIte, ok.injEq] at hh
+              have h3b : (i64d == dstIs64) = false := beq_false_of_ne h3
+              simp [h3b, hh]
+          · simp only [h2, ↓reduceIte, ok.injEq] at hh
+            have h2b : (isig == signed) = false := beq_false_of_ne h2
+            simp [h2b, hh]
+    · simp only [h1, ↓reduceIte, ok.injEq] at hh
+      have h1b : (iw.val == wt.val) = false := beq_false_of_ne (fun he => h1 (UScalar.eq_of_val_eq he))
+      simp [h1b, hh]
+  rcases ok_bind_elim h with ⟨o, ho, h⟩
+  rw [load_instr_info_spec, ok.injEq] at ho
+  cases o with
+  | none =>
+      simp only [ok.injEq] at h; subst h
+      cases ins <;> simp at ho
+      all_goals (cases dstIs64 <;> cases w <;> cases signed <;> rfl)
+  | some t =>
+      dsimp only at h
+      rcases ok_bind_elim h with ⟨wt, hwt, h⟩
+      have hr := hcheck t wt h
+      subst hr
+      cases ins <;> simp at ho
+      all_goals (subst ho; cases w <;> simp only [magnetite_ir_v2.magnetite_v2_validator.wasm_val.mem_width_tag, ok.injEq] at hwt <;> subst hwt <;> cases signed <;> cases dstIs64 <;> rfl)
 
 private theorem matches_store_instr_refines (ins : RWInstr) (w : magnetite_ir_v2.MemWidth)
     (valIs64 b : Bool)
     (h : magnetite_ir_v2.magnetite_v2_validator.wasm_val.matches_store_instr ins w valIs64 = ok b) :
     b = matchesStoreInstr (liftWasmV2Instr ins) (liftMemWidth w) valIs64 := by
   unfold magnetite_ir_v2.magnetite_v2_validator.wasm_val.matches_store_instr at h
-  cases valIs64 <;> cases w <;> cases ins <;>
-    simp only [matchesStoreInstr, liftMemWidth, liftWasmV2Instr, Bool.false_eq_true, ↓reduceIte, ok.injEq] at h ⊢
-  all_goals try (subst h; rfl)
-  all_goals exact memarg_matches_refines _ _ _ h
+  have hcheck : ∀ (t : Std.U8 × Bool × RWMemArg) (wt : Std.U8),
+      (let (iw, i64v, m) := t
+       if iw = wt then if i64v = valIs64 then
+        magnetite_ir_v2.magnetite_v2_validator.wasm_val.memarg_matches m w else ok false
+       else ok false) = ok b →
+      b = (let (iw, i64v, m) := t
+        if iw.val == wt.val && i64v == valIs64 then
+          memargMatches (liftWasmV2MemArg m) (liftMemWidth w) else false) := by
+    intro ⟨iw, i64v, m⟩ wt hh
+    dsimp only at hh ⊢
+    by_cases h1 : iw = wt
+    · have h1v : iw.val = wt.val := congrArg UScalar.val h1
+      simp only [h1, ↓reduceIte] at hh; simp only [h1v, beq_self_eq_true, Bool.true_and]
+      by_cases h2 : i64v = valIs64
+      · simp only [h2, ↓reduceIte, beq_self_eq_true] at hh ⊢
+        exact memarg_matches_refines m w b hh
+      · simp only [h2, ↓reduceIte, ok.injEq] at hh
+        have h2b : (i64v == valIs64) = false := beq_false_of_ne h2
+        simp [h2b, hh]
+    · simp only [h1, ↓reduceIte, ok.injEq] at hh
+      have h1b : (iw.val == wt.val) = false := beq_false_of_ne (fun he => h1 (UScalar.eq_of_val_eq he))
+      simp [h1b, hh]
+  rcases ok_bind_elim h with ⟨o, ho, h⟩
+  rw [store_instr_info_spec, ok.injEq] at ho
+  cases o with
+  | none =>
+      simp only [ok.injEq] at h; subst h
+      cases ins <;> simp at ho
+      all_goals (cases valIs64 <;> cases w <;> rfl)
+  | some t =>
+      dsimp only at h
+      rcases ok_bind_elim h with ⟨wt, hwt, h⟩
+      have hr := hcheck t wt h
+      subst hr
+      cases ins <;> simp at ho
+      all_goals (subst ho; cases w <;> simp only [magnetite_ir_v2.magnetite_v2_validator.wasm_val.mem_width_tag, ok.injEq] at hwt <;> subst hwt <;> cases valIs64 <;> rfl)
+
+private theorem expect_load_instr_refines (body : Slice RWInstr) (pos np : Std.Usize)
+    (w : magnetite_ir_v2.MemWidth) (signed dstIs64 : Bool)
+    (h : magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_load_instr body pos w signed dstIs64 = ok (some np)) :
+    ∃ ins, expectInstr (body.val.map liftWasmV2Instr) pos.val = some (ins, np.val) ∧
+      matchesLoadInstr ins (liftMemWidth w) signed dstIs64 = true := by
+  unfold magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_load_instr at h
+  rcases ok_bind_elim h with ⟨o, ho, h⟩; cases o with | none => simp at h | some p =>
+  rcases p with ⟨wIns, p1⟩
+  rcases ok_bind_elim h with ⟨bL, hbL, h⟩
+  have hbLEq := matches_load_instr_refines wIns w signed dstIs64 bL hbL
+  cases bL with
+  | false => simp at h
+  | true =>
+      have hnp := ok_some_eq h; subst hnp
+      exact ⟨liftWasmV2Instr wIns, expect_instr_refines body pos p1 wIns ho, hbLEq.symm⟩
+
+private theorem expect_store_instr_refines (body : Slice RWInstr) (pos np : Std.Usize)
+    (w : magnetite_ir_v2.MemWidth) (valIs64 : Bool)
+    (h : magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_store_instr body pos w valIs64 = ok (some np)) :
+    ∃ ins, expectInstr (body.val.map liftWasmV2Instr) pos.val = some (ins, np.val) ∧
+      matchesStoreInstr ins (liftMemWidth w) valIs64 = true := by
+  unfold magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_store_instr at h
+  rcases ok_bind_elim h with ⟨o, ho, h⟩; cases o with | none => simp at h | some p =>
+  rcases p with ⟨wIns, p1⟩
+  rcases ok_bind_elim h with ⟨bS, hbS, h⟩
+  have hbSEq := matches_store_instr_refines wIns w valIs64 bS hbS
+  cases bS with
+  | false => simp at h
+  | true =>
+      have hnp := ok_some_eq h; subst hnp
+      exact ⟨liftWasmV2Instr wIns, expect_instr_refines body pos p1 wIns ho, hbSEq.symm⟩
 
 private theorem val_loc_refines (fp : RWFuncPlan) (ssaId loc : Std.U32)
     (h : magnetite_ir_v2.magnetite_v2_validator.wasm_val.val_loc fp ssaId = ok (some loc)) :
@@ -2670,101 +3051,71 @@ private theorem check_narrow_binary_ops_refines (body : Slice RWInstr) (pos np :
   | Add =>
     rcases ok_bind_elim h with ⟨o1, ho1, h⟩; cases o1 with | none => simp at h | some p1 =>
     rcases ok_bind_elim h with ⟨o2, ho2, h⟩; cases o2 with | none => simp at h | some p2 =>
-    rcases ok_bind_elim h with ⟨o3, ho3, h⟩; cases o3 with | none => simp at h | some pr3 =>
-    rcases pr3 with ⟨ins, p3⟩; simp only [uncurry_apply_pair] at h
-    rw [matches_i32_binop_refines, bind_ok] at h
-    split at h
-    · rename_i hm
-      simp only [liftBinOpV2] at hm
-      simp only [liftBinOpV2, expect_local_get_refines body pos p1 lLoc ho1,
-        expect_local_get_refines body p1 p2 rLoc ho2,
-        expect_instr_refines body p2 p3 ins ho3, hm, ↓reduceIte, ← hmEq]
-      exact expect_i32_mask_refines body p3 np _ h
-    · simp at h
+    rcases ok_bind_elim h with ⟨o3, ho3, h⟩; cases o3 with | none => simp at h | some p3 =>
+    rcases expect_i32_binop_refines body p2 p3 .Add ho3 with ⟨ins, hIns, hM⟩
+    simp only [liftBinOpV2, expect_local_get_refines body pos p1 lLoc ho1,
+      expect_local_get_refines body p1 p2 rLoc ho2, hIns]
+    simp only [liftBinOpV2] at hM; simp only [hM, ↓reduceIte, ← hmEq]
+    exact expect_i32_mask_refines body p3 np _ h
   | Sub =>
     rcases ok_bind_elim h with ⟨o1, ho1, h⟩; cases o1 with | none => simp at h | some p1 =>
     rcases ok_bind_elim h with ⟨o2, ho2, h⟩; cases o2 with | none => simp at h | some p2 =>
-    rcases ok_bind_elim h with ⟨o3, ho3, h⟩; cases o3 with | none => simp at h | some pr3 =>
-    rcases pr3 with ⟨ins, p3⟩; simp only [uncurry_apply_pair] at h
-    rw [matches_i32_binop_refines, bind_ok] at h
-    split at h
-    · rename_i hm
-      simp only [liftBinOpV2] at hm
-      simp only [liftBinOpV2, expect_local_get_refines body pos p1 lLoc ho1,
-        expect_local_get_refines body p1 p2 rLoc ho2,
-        expect_instr_refines body p2 p3 ins ho3, hm, ↓reduceIte, ← hmEq]
-      exact expect_i32_mask_refines body p3 np _ h
-    · simp at h
+    rcases ok_bind_elim h with ⟨o3, ho3, h⟩; cases o3 with | none => simp at h | some p3 =>
+    rcases expect_i32_binop_refines body p2 p3 .Sub ho3 with ⟨ins, hIns, hM⟩
+    simp only [liftBinOpV2, expect_local_get_refines body pos p1 lLoc ho1,
+      expect_local_get_refines body p1 p2 rLoc ho2, hIns]
+    simp only [liftBinOpV2] at hM; simp only [hM, ↓reduceIte, ← hmEq]
+    exact expect_i32_mask_refines body p3 np _ h
   | Shl =>
     rcases ok_bind_elim h with ⟨o1, ho1, h⟩; cases o1 with | none => simp at h | some p1 =>
     rcases ok_bind_elim h with ⟨o2, ho2, h⟩; cases o2 with | none => simp at h | some p2 =>
     rcases ok_bind_elim h with ⟨o3, ho3, h⟩; cases o3 with | none => simp at h | some p3 =>
-    rcases ok_bind_elim h with ⟨o4, ho4, h⟩; cases o4 with | none => simp at h | some pr4 =>
-    rcases pr4 with ⟨ins, p4⟩; simp only [uncurry_apply_pair] at h
-    cases ins <;> simp at h
+    rcases ok_bind_elim h with ⟨o4, ho4, h⟩; cases o4 with | none => simp at h | some p4 =>
     simp only [liftBinOpV2, expect_local_get_refines body pos p1 lLoc ho1,
       expect_local_get_refines body p1 p2 rLoc ho2,
       ← hsmEq, expect_i32_mask_refines body p2 p3 sm ho3,
-      expect_instr_refines body p3 p4 _ ho4, liftWasmV2Instr, ← hmEq]
+      expect_i32_shl_refines body p3 p4 ho4, ← hmEq]
     exact expect_i32_mask_refines body p4 np _ h
   | ShrU =>
     rcases ok_bind_elim h with ⟨o1, ho1, h⟩; cases o1 with | none => simp at h | some p1 =>
     rcases ok_bind_elim h with ⟨o2, ho2, h⟩; cases o2 with | none => simp at h | some p2 =>
     rcases ok_bind_elim h with ⟨o3, ho3, h⟩; cases o3 with | none => simp at h | some p3 =>
-    rcases ok_bind_elim h with ⟨o4, ho4, h⟩; cases o4 with | none => simp at h | some pr4 =>
-    rcases pr4 with ⟨ins, p4⟩; simp only [uncurry_apply_pair] at h
-    cases ins <;> simp at h
-    subst h
     simp only [liftBinOpV2, expect_local_get_refines body pos p1 lLoc ho1,
       expect_local_get_refines body p1 p2 rLoc ho2,
       ← hsmEq, expect_i32_mask_refines body p2 p3 sm ho3,
-      expect_instr_refines body p3 p4 _ ho4, liftWasmV2Instr]
+      expect_i32_shr_u_refines body p3 np h]
   | ShrS =>
     rcases ok_bind_elim h with ⟨o1, ho1, h⟩; cases o1 with | none => simp at h | some p1 =>
     rcases ok_bind_elim h with ⟨o2, ho2, h⟩; cases o2 with | none => simp at h | some p2 =>
     rcases ok_bind_elim h with ⟨o3, ho3, h⟩; cases o3 with | none => simp at h | some p3 =>
     rcases ok_bind_elim h with ⟨o4, ho4, h⟩; cases o4 with | none => simp at h | some p4 =>
-    rcases ok_bind_elim h with ⟨o5, ho5, h⟩; cases o5 with | none => simp at h | some pr5 =>
-    rcases pr5 with ⟨ins, p5⟩; simp only [uncurry_apply_pair] at h
-    cases ins <;> simp at h
+    rcases ok_bind_elim h with ⟨o5, ho5, h⟩; cases o5 with | none => simp at h | some p5 =>
     simp only [liftBinOpV2, expect_local_get_refines body pos p1 lLoc ho1,
       ← hwbEq, expect_i32_sext_from_bits_refines body p1 p2 wb ho2,
       expect_local_get_refines body p2 p3 rLoc ho3,
       ← hsmEq, expect_i32_mask_refines body p3 p4 sm ho4,
-      expect_instr_refines body p4 p5 _ ho5, liftWasmV2Instr, ← hmEq]
+      expect_i32_shr_s_refines body p4 p5 ho5, ← hmEq]
     exact expect_i32_mask_refines body p5 np _ h
   | LtS | LeS | GtS | GeS =>
     rcases ok_bind_elim h with ⟨o1, ho1, h⟩; cases o1 with | none => simp at h | some p1 =>
     rcases ok_bind_elim h with ⟨o2, ho2, h⟩; cases o2 with | none => simp at h | some p2 =>
     rcases ok_bind_elim h with ⟨o3, ho3, h⟩; cases o3 with | none => simp at h | some p3 =>
     rcases ok_bind_elim h with ⟨o4, ho4, h⟩; cases o4 with | none => simp at h | some p4 =>
-    rcases ok_bind_elim h with ⟨o5, ho5, h⟩; cases o5 with | none => simp at h | some pr5 =>
-    rcases pr5 with ⟨ins, p5⟩; simp only [uncurry_apply_pair] at h
-    rw [matches_i32_binop_refines, bind_ok] at h
-    split at h
-    · rename_i hm
-      simp only [liftBinOpV2] at hm
-      have hnp := ok_some_eq h; subst hnp
-      simp only [liftBinOpV2, expect_local_get_refines body pos p1 lLoc ho1,
-        ← hwbEq, expect_i32_sext_from_bits_refines body p1 p2 wb ho2,
-        expect_local_get_refines body p2 p3 rLoc ho3,
-        expect_i32_sext_from_bits_refines body p3 p4 wb ho4,
-        expect_instr_refines body p4 p5 ins ho5, hm, ↓reduceIte]
-    · simp at h
+    rcases expect_i32_binop_refines body p4 np _ h with ⟨ins, hIns, hM⟩
+    simp only [liftBinOpV2] at hM
+    simp only [liftBinOpV2, expect_local_get_refines body pos p1 lLoc ho1,
+      ← hwbEq, expect_i32_sext_from_bits_refines body p1 p2 wb ho2,
+      expect_local_get_refines body p2 p3 rLoc ho3,
+      expect_i32_sext_from_bits_refines body p3 p4 wb ho4,
+      hIns, hM, ↓reduceIte]
   | _ =>
     rcases ok_bind_elim h with ⟨o1, ho1, h⟩; cases o1 with | none => simp at h | some p1 =>
     rcases ok_bind_elim h with ⟨o2, ho2, h⟩; cases o2 with | none => simp at h | some p2 =>
-    rcases ok_bind_elim h with ⟨o3, ho3, h⟩; cases o3 with | none => simp at h | some pr3 =>
-    rcases pr3 with ⟨ins, p3⟩; simp only [uncurry_apply_pair] at h
-    rw [matches_i32_binop_refines, bind_ok] at h
-    split at h
-    · rename_i hm
-      simp only [liftBinOpV2] at hm
-      have hnp := ok_some_eq h; subst hnp
-      simp only [liftBinOpV2, expect_local_get_refines body pos p1 lLoc ho1,
-        expect_local_get_refines body p1 p2 rLoc ho2,
-        expect_instr_refines body p2 p3 ins ho3, hm, ↓reduceIte]
-    · simp at h
+    rcases expect_i32_binop_refines body p2 np _ h with ⟨ins, hIns, hM⟩
+    simp only [liftBinOpV2] at hM
+    simp only [liftBinOpV2, expect_local_get_refines body pos p1 lLoc ho1,
+      expect_local_get_refines body p1 p2 rLoc ho2,
+      hIns, hM, ↓reduceIte]
 
 private theorem check_binary_ops_refines (body : Slice RWInstr) (pos np : Std.Usize)
     (lLoc rLoc : Std.U32) (op : magnetite_ir_v2.BinOpV2) (opTy : magnetite_ir_v2.IntTy)
@@ -2780,17 +3131,10 @@ private theorem check_binary_ops_refines (body : Slice RWInstr) (pos np : Std.Us
       simp only [h64, ↓reduceIte] at h ⊢
       rcases ok_bind_elim h with ⟨o1, ho1, h⟩; cases o1 with | none => simp at h | some p1 =>
       rcases ok_bind_elim h with ⟨o2, ho2, h⟩; cases o2 with | none => simp at h | some p2 =>
-      rcases ok_bind_elim h with ⟨o3, ho3, h⟩; cases o3 with | none => simp at h | some pr3 =>
-      rcases pr3 with ⟨ins, p3⟩
-      simp only [uncurry_apply_pair] at h
-      rw [matches_i64_binop_refines, bind_ok] at h
-      split at h
-      · rename_i hm
-        have hnp := ok_some_eq h; subst hnp
-        simp only [expect_local_get_refines body pos p1 lLoc ho1,
-          expect_local_get_refines body p1 p2 rLoc ho2,
-          expect_instr_refines body p2 p3 ins ho3, hm, ↓reduceIte]
-      · simp at h
+      rcases expect_i64_binop_refines body p2 np op h with ⟨ins, hIns, hM⟩
+      simp only [expect_local_get_refines body pos p1 lLoc ho1,
+        expect_local_get_refines body p1 p2 rLoc ho2,
+        hIns, hM, ↓reduceIte]
   | false =>
       simp only [h64, Bool.false_eq_true, ↓reduceIte] at h ⊢
       rcases ok_bind_elim h with ⟨wb, hwb, h⟩
@@ -2800,17 +3144,10 @@ private theorem check_binary_ops_refines (body : Slice RWInstr) (pos np : Std.Us
         simp only [h32, ↓reduceIte, h32'] at h ⊢
         rcases ok_bind_elim h with ⟨o1, ho1, h⟩; cases o1 with | none => simp at h | some p1 =>
         rcases ok_bind_elim h with ⟨o2, ho2, h⟩; cases o2 with | none => simp at h | some p2 =>
-        rcases ok_bind_elim h with ⟨o3, ho3, h⟩; cases o3 with | none => simp at h | some pr3 =>
-        rcases pr3 with ⟨ins, p3⟩
-        simp only [uncurry_apply_pair] at h
-        rw [matches_i32_binop_refines, bind_ok] at h
-        split at h
-        · rename_i hm
-          have hnp := ok_some_eq h; subst hnp
-          simp only [expect_local_get_refines body pos p1 lLoc ho1,
-            expect_local_get_refines body p1 p2 rLoc ho2,
-            expect_instr_refines body p2 p3 ins ho3, hm, ↓reduceIte]
-        · simp at h
+        rcases expect_i32_binop_refines body p2 np op h with ⟨ins, hIns, hM⟩
+        simp only [expect_local_get_refines body pos p1 lLoc ho1,
+          expect_local_get_refines body p1 p2 rLoc ho2,
+          hIns, hM, ↓reduceIte]
       · have h32' : ((liftIntTy opTy).bitWidth == 32) = false := by
           rw [← hwbEq, beq_eq_false_iff_ne]; intro he; apply h32; exact UScalar.eq_of_val_eq he
         simp only [h32, ↓reduceIte, h32', Bool.false_eq_true] at h ⊢
@@ -2840,11 +3177,7 @@ private theorem check_cast_ops_refines (body : Slice RWInstr) (pos np : Std.Usiz
     · have hdw64v : dw.val = 64 := congrArg UScalar.val hdw64
       simp only [hdw64, ↓reduceIte] at h
       simp only [hdw64v, beq_self_eq_true, ↓reduceIte]
-      rcases ok_bind_elim h with ⟨o2, ho2, h⟩; cases o2 with | none => simp at h | some pr2 =>
-      rcases pr2 with ⟨ins, p2⟩; simp only [uncurry_apply_pair] at h
-      cases ins <;> simp at h
-      subst h
-      simp only [expect_instr_refines body p1 p2 _ ho2, liftWasmV2Instr]
+      rw [expect_i64_extend_i32_u_refines body p1 np h]
     · have h64' : (dw.val == 64) = false := by
         rw [beq_eq_false_iff_ne]; intro he; apply hdw64; exact UScalar.eq_of_val_eq he
       simp only [hdw64, ↓reduceIte, ok.injEq, Option.some.injEq] at h; subst h
@@ -2855,36 +3188,8 @@ private theorem check_cast_ops_refines (body : Slice RWInstr) (pos np : Std.Usiz
     have hlt' : ¬(sw.val ≥ dw.val) := hlt
     simp only [hlt', ↓reduceIte]
     have hTail : ∀ (p2 : Std.Usize),
-        (if dw = 64#u32 then do
-          let o2 ← magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_instr body p2
-          match o2 with
-          | none => ok none
-          | some p3 =>
-            let (wvi, np) := p3
-            match wvi with
-            | .Unreachable => ok none | .Block _ => ok none | .Loop _ => ok none
-            | .If _ => ok none | .Else => ok none | .End => ok none | .Br _ => ok none
-            | .BrTable _ _ => ok none | .Return => ok none | .Call _ => ok none
-            | .LocalGet _ => ok none | .LocalSet _ => ok none
-            | .I32Load _ => ok none | .I64Load _ => ok none | .I32Load8S _ => ok none
-            | .I32Load8U _ => ok none | .I32Load16S _ => ok none | .I32Load16U _ => ok none
-            | .I64Load8S _ => ok none | .I64Load8U _ => ok none | .I64Load16S _ => ok none
-            | .I64Load16U _ => ok none | .I64Load32S _ => ok none | .I64Load32U _ => ok none
-            | .I32Store _ => ok none | .I64Store _ => ok none | .I32Store8 _ => ok none
-            | .I32Store16 _ => ok none | .I64Store8 _ => ok none | .I64Store16 _ => ok none
-            | .I64Store32 _ => ok none | .I32Const _ => ok none | .I64Const _ => ok none
-            | .I32Eq => ok none | .I32Ne => ok none | .I32LtS => ok none | .I32LtU => ok none
-            | .I32GtS => ok none | .I32GtU => ok none | .I32LeS => ok none | .I32LeU => ok none
-            | .I32GeS => ok none | .I32GeU => ok none | .I64Eq => ok none | .I64Ne => ok none
-            | .I64LtS => ok none | .I64LtU => ok none | .I64GtS => ok none | .I64GtU => ok none
-            | .I64LeS => ok none | .I64LeU => ok none | .I64GeS => ok none | .I64GeU => ok none
-            | .I32Add => ok none | .I32Sub => ok none | .I32And => ok none | .I32Or => ok none
-            | .I32Xor => ok none | .I32Shl => ok none | .I32ShrS => ok none | .I32ShrU => ok none
-            | .I64Add => ok none | .I64Sub => ok none | .I64And => ok none | .I64Or => ok none
-            | .I64Xor => ok none | .I64Shl => ok none | .I64ShrS => ok none | .I64ShrU => ok none
-            | .I32WrapI64 => ok none
-            | .I64ExtendI32S => ok (some np)
-            | .I64ExtendI32U => ok none
+        (if dw = 64#u32 then
+          magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_i64_extend_i32_s body p2
         else if dw < 32#u32 then do
           let m64 ← magnetite_ir_v2.IntTy.mask dstTy
           let m32 ← lift (UScalar.cast .U32 m64)
@@ -2901,11 +3206,7 @@ private theorem check_cast_ops_refines (body : Slice RWInstr) (pos np : Std.Usiz
       · have hdw64v : dw.val = 64 := congrArg UScalar.val hdw64
         simp only [hdw64, ↓reduceIte] at hT
         simp only [hdw64v, beq_self_eq_true, ↓reduceIte]
-        rcases ok_bind_elim hT with ⟨o2, ho2, hT⟩; cases o2 with | none => simp at hT | some pr2 =>
-        rcases pr2 with ⟨ins, p3⟩; simp only [uncurry_apply_pair] at hT
-        cases ins <;> simp at hT
-        subst hT
-        simp only [expect_instr_refines body p2 p3 _ ho2, liftWasmV2Instr]
+        rw [expect_i64_extend_i32_s_refines body p2 np hT]
       · have h64' : (dw.val == 64) = false := by
           rw [beq_eq_false_iff_ne]; intro he; apply hdw64; exact UScalar.eq_of_val_eq he
         simp only [hdw64, ↓reduceIte] at hT
@@ -2954,10 +3255,8 @@ private theorem check_cast_ops_refines (body : Slice RWInstr) (pos np : Std.Usiz
     by_cases hsw64 : sw = 64#u32
     · have hsw64v : sw.val = 64 := congrArg UScalar.val hsw64
       simp only [hsw64, ↓reduceIte] at h
-      rcases ok_bind_elim h with ⟨o2, ho2, h⟩; cases o2 with | none => simp at h | some pr2 =>
-      rcases pr2 with ⟨ins, p2⟩; simp only [uncurry_apply_pair] at h
-      cases ins <;> simp at h
-      simp only [hsw64v, beq_self_eq_true, ↓reduceIte, expect_instr_refines body p1 p2 _ ho2, liftWasmV2Instr]
+      rcases ok_bind_elim h with ⟨o2, ho2, h⟩; cases o2 with | none => simp at h | some p2 =>
+      simp only [hsw64v, beq_self_eq_true, ↓reduceIte, expect_i32_wrap_i64_refines body p1 p2 ho2]
       exact hTail p2 h
     · have h64' : (sw.val == 64) = false := by
         rw [beq_eq_false_iff_ne]; intro he; apply hsw64; exact UScalar.eq_of_val_eq he
@@ -3100,66 +3399,59 @@ private theorem check_one_ir_instr_refines (opt : magnetite_ir_v2.ModuleV2)
     rcases ok_bind_elim h with ⟨o1, ho1, h⟩; cases o1 with | none => simp at h | some aLoc =>
     rcases ok_bind_elim h with ⟨o2, ho2, h⟩; cases o2 with | none => simp at h | some dLoc =>
     rcases ok_bind_elim h with ⟨o3, ho3, h⟩; cases o3 with | none => simp at h | some p1 =>
-    rcases ok_bind_elim h with ⟨o4, ho4, h⟩; cases o4 with | none => simp at h | some pr4 =>
-    rcases pr4 with ⟨wIns, p2⟩
     simp only [int_ty_is_64_refines, bind_ok] at h
-    rcases ok_bind_elim h with ⟨bL, hbL, h⟩
-    have hbLEq := matches_load_instr_refines wIns width signed (liftIntTy dstTy).is64 bL hbL
-    cases bL with
-    | false => simp at h
+    rcases ok_bind_elim h with ⟨o4, ho4, h⟩; cases o4 with | none => simp at h | some p2 =>
+    rcases expect_load_instr_refines body p1 p2 width signed (liftIntTy dstTy).is64 ho4 with ⟨wIns, hWIns, hML⟩
+    have hah := check_holding_refines holding.slice fp addr aLoc ho1; rw [vec_slice_val_eq] at hah
+    simp only [hah, val_loc_refines fp dst dLoc ho2,
+      expect_local_get_refines body pos p1 aLoc ho3,
+      hWIns, hML, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    have hTail : ∀ (p3 : Std.Usize),
+        (do
+          let o5 ← magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_local_set body p3 dLoc
+          match o5 with
+          | none => ok none
+          | some p4 => do
+            let o6 ← magnetite_ir_v2.magnetite_v2_validator.wasm_val.set_holding holding dLoc dst
+            match o6 with | none => ok none | some h1 => ok (some (p4, h1))) =
+        ok (some (np, nextHold)) →
+        (match expectLocalSet (body.val.map liftWasmV2Instr) p3.val (u32ToUInt32 dLoc) with
+         | none => none
+         | some p4 => match setHolding (u32sToUInt32List holding.val) (u32ToUInt32 dLoc) (UInt32.ofNat dst.val) with
+           | none => none | some h => some (p4, h)) = some (np.val, u32sToUInt32List nextHold.val) := by
+      intro p3 hT
+      rcases ok_bind_elim hT with ⟨o5, ho5, hT⟩; cases o5 with | none => simp at hT | some p4 =>
+      rcases ok_bind_elim hT with ⟨o6, ho6, hT⟩; cases o6 with | none => simp at hT | some h1 =>
+      simp only [ok.injEq, Option.some.injEq, Prod.mk.injEq] at hT; rcases hT with ⟨rfl, rfl⟩
+      simp only [expect_local_set_refines body p3 p4 dLoc ho5,
+        u32ToUInt32_ofNat_val dst,
+        set_holding_refines holding h1 dLoc dst ho6]
+    cases signed with
+    | false =>
+        simp only [Bool.false_eq_true, ↓reduceIte, Bool.false_and] at h ⊢
+        exact hTail p2 h
     | true =>
-        simp only [↓reduceIte] at h
-        have hah := check_holding_refines holding.slice fp addr aLoc ho1; rw [vec_slice_val_eq] at hah
-        simp only [hah, val_loc_refines fp dst dLoc ho2,
-          expect_local_get_refines body pos p1 aLoc ho3,
-          expect_instr_refines body p1 p2 wIns ho4]
-        simp only [← hbLEq, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-        have hTail : ∀ (p3 : Std.Usize),
-            (do
-              let o5 ← magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_local_set body p3 dLoc
-              match o5 with
-              | none => ok none
-              | some p4 => do
-                let o6 ← magnetite_ir_v2.magnetite_v2_validator.wasm_val.set_holding holding dLoc dst
-                match o6 with | none => ok none | some h1 => ok (some (p4, h1))) =
-            ok (some (np, nextHold)) →
-            (match expectLocalSet (body.val.map liftWasmV2Instr) p3.val (u32ToUInt32 dLoc) with
-             | none => none
-             | some p4 => match setHolding (u32sToUInt32List holding.val) (u32ToUInt32 dLoc) (UInt32.ofNat dst.val) with
-               | none => none | some h => some (p4, h)) = some (np.val, u32sToUInt32List nextHold.val) := by
-          intro p3 hT
-          rcases ok_bind_elim hT with ⟨o5, ho5, hT⟩; cases o5 with | none => simp at hT | some p4 =>
-          rcases ok_bind_elim hT with ⟨o6, ho6, hT⟩; cases o6 with | none => simp at hT | some h1 =>
-          simp only [ok.injEq, Option.some.injEq, Prod.mk.injEq] at hT; rcases hT with ⟨rfl, rfl⟩
-          simp only [expect_local_set_refines body p3 p4 dLoc ho5,
-            u32ToUInt32_ofNat_val dst,
-            set_holding_refines holding h1 dLoc dst ho6]
-        cases signed with
-        | false =>
-            simp only [Bool.false_eq_true, ↓reduceIte, Bool.false_and] at h ⊢
-            exact hTail p2 h
+        simp only [↓reduceIte, Bool.true_and] at h ⊢
+        cases h64 : (liftIntTy dstTy).is64 with
         | true =>
-            simp only [↓reduceIte, Bool.true_and] at h ⊢
-            cases h64 : (liftIntTy dstTy).is64 with
-            | true =>
-                simp only [h64, ↓reduceIte, Bool.not_true] at h ⊢
-                exact hTail p2 h
-            | false =>
-                simp only [h64, Bool.false_eq_true, ↓reduceIte, Bool.not_false] at h ⊢
-                rcases ok_bind_elim h with ⟨wb, hwb, h⟩
-                have hwbEq := int_ty_bit_width_refines dstTy wb hwb
-                by_cases hlt32 : wb < 32#u32
-                · simp only [hlt32, ↓reduceIte] at h
-                  rcases ok_bind_elim h with ⟨m64, hm64, h⟩; simp only [lift, bind_ok] at h
-                  rcases ok_bind_elim h with ⟨o3m, ho3m, h⟩; cases o3m with | none => simp at h | some p3 =>
-                  have hmEq : u32ToUInt32 (UScalar.cast .U32 m64) = (liftIntTy dstTy).mask.toUInt32 := by
-                    rw [← u64ToUInt64_toUInt32_eq, int_ty_mask_refines dstTy m64 hm64]
-                  simp only [← hwbEq, show wb.val < 32 from hlt32, ← hmEq,
-                    expect_i32_mask_refines body p2 p3 _ ho3m]
-                  exact hTail p3 h
-                · simp only [hlt32, ↓reduceIte] at h
-                  simp only [← hwbEq, show ¬(wb.val < 32) from hlt32]
-                  exact hTail p2 h
+            simp only [h64, ↓reduceIte, Bool.not_true] at h ⊢
+            exact hTail p2 h
+        | false =>
+            simp only [h64, Bool.false_eq_true, ↓reduceIte, Bool.not_false] at h ⊢
+            rcases ok_bind_elim h with ⟨wb, hwb, h⟩
+            have hwbEq := int_ty_bit_width_refines dstTy wb hwb
+            by_cases hlt32 : wb < 32#u32
+            · simp only [hlt32, ↓reduceIte] at h
+              rcases ok_bind_elim h with ⟨m64, hm64, h⟩; simp only [lift, bind_ok] at h
+              rcases ok_bind_elim h with ⟨o3m, ho3m, h⟩; cases o3m with | none => simp at h | some p3 =>
+              have hmEq : u32ToUInt32 (UScalar.cast .U32 m64) = (liftIntTy dstTy).mask.toUInt32 := by
+                rw [← u64ToUInt64_toUInt32_eq, int_ty_mask_refines dstTy m64 hm64]
+              simp only [← hwbEq, show wb.val < 32 from hlt32, ← hmEq,
+                expect_i32_mask_refines body p2 p3 _ ho3m]
+              exact hTail p3 h
+            · simp only [hlt32, ↓reduceIte] at h
+              simp only [← hwbEq, show ¬(wb.val < 32) from hlt32]
+              exact hTail p2 h
   · -- Store width addr val
     rename_i width addr val
     split at h; · simp at h
@@ -3174,52 +3466,38 @@ private theorem check_one_ir_instr_refines (opt : magnetite_ir_v2.ModuleV2)
     split at h; · simp at h
     rcases ok_bind_elim h with ⟨o3, ho3, h⟩; cases o3 with | none => simp at h | some p1 =>
     rcases ok_bind_elim h with ⟨o4, ho4, h⟩; cases o4 with | none => simp at h | some p2 =>
-    rcases ok_bind_elim h with ⟨o5, ho5, h⟩; cases o5 with | none => simp at h | some pr5 =>
-    rcases pr5 with ⟨wIns, p3⟩
     rcases ok_bind_elim h with ⟨vTy, hvTy, h⟩
     rw [int_ty_is_64_refines, bind_ok] at h
-    rcases ok_bind_elim h with ⟨bS, hbS, h⟩
-    have hbSEq := matches_store_instr_refines wIns width (liftIntTy vTy).is64 bS hbS
+    rcases ok_bind_elim h with ⟨o5, ho5, h⟩; cases o5 with | none => simp at h | some p3 =>
     have ⟨_, hgvTy⟩ := vec_index_ok hvTy
     rw [u32_cast_usize_val'] at hgvTy
-    cases bS with
-    | false => simp at h
-    | true =>
-        simp only [↓reduceIte, ok.injEq, Option.some.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨rfl, rfl⟩
-        have hah := check_holding_refines holding.slice fp addr aLoc ho1; rw [vec_slice_val_eq] at hah
-        have hvh := check_holding_refines holding.slice fp val vLoc ho2; rw [vec_slice_val_eq] at hvh
-        rw [hah, hvh]
-        simp only [liftFunctionV2, List.getElem?_map, hgvTy, Option.map_some]
-        simp only [expect_local_get_refines body pos p1 aLoc ho3,
-          expect_local_get_refines body p1 p2 vLoc ho4,
-          expect_instr_refines body p2 p3 wIns ho5]
-        simp [← hbSEq]
+    simp only [ok.injEq, Option.some.injEq, Prod.mk.injEq] at h
+    rcases h with ⟨rfl, rfl⟩
+    rcases expect_store_instr_refines body p2 p3 width (liftIntTy vTy).is64 ho5 with ⟨wIns, hWIns, hMS⟩
+    have hah := check_holding_refines holding.slice fp addr aLoc ho1; rw [vec_slice_val_eq] at hah
+    have hvh := check_holding_refines holding.slice fp val vLoc ho2; rw [vec_slice_val_eq] at hvh
+    rw [hah, hvh]
+    simp only [liftFunctionV2, List.getElem?_map, hgvTy, Option.map_some]
+    simp only [expect_local_get_refines body pos p1 aLoc ho3,
+      expect_local_get_refines body p1 p2 vLoc ho4,
+      hWIns, hMS, ↓reduceIte]
   · -- Call dst callee args
     rename_i dst callee args
     rcases ok_bind_elim h with ⟨o1, ho1, h⟩; cases o1 with | none => simp at h | some dLoc =>
     rcases ok_bind_elim h with ⟨o2, ho2, h⟩; cases o2 with | none => simp at h | some p1 =>
-    rcases ok_bind_elim h with ⟨o3, ho3, h⟩; cases o3 with | none => simp at h | some pr3 =>
-    rcases pr3 with ⟨ins, p2⟩
-    simp only [uncurry_apply_pair] at h
-    cases ins <;> simp at h
-    rename_i c
-    split at h
-    · rename_i hcEq
-      have hcEqv : c.val = callee.val := congrArg UScalar.val hcEq
-      rcases ok_bind_elim h with ⟨o4, ho4, h⟩; cases o4 with | none => simp at h | some p3 =>
-      rcases ok_bind_elim h with ⟨o5, ho5, h⟩; cases o5 with | none => simp at h | some h1 =>
-      simp only [ok.injEq, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
-      have hArgs := check_call_args_get_refines body fp holding.slice args.slice args.val.length pos p1 0#usize (by simp) ho2
-      have h0u : (0#usize).val = 0 := rfl
-      simp only [vec_slice_val_eq, h0u] at hArgs
-      have hSH := set_holding_refines holding h1 dLoc dst ho5
-      rw [← u32ToUInt32_ofNat_val dst] at hSH
-      simp only [val_loc_refines fp dst dLoc ho1, hArgs,
-        expect_instr_refines body p1 p2 _ ho3, liftWasmV2Instr, u32ToUInt32_toNat, hcEqv,
-        bne_self_eq_false, Bool.false_eq_true, ↓reduceIte,
-        expect_local_set_refines body p2 p3 dLoc ho4, hSH]
-    · simp at h
+    rcases ok_bind_elim h with ⟨o3, ho3, h⟩; cases o3 with | none => simp at h | some p2 =>
+    rcases expect_call_refines body p1 p2 callee ho3 with ⟨c, hcEq, hcVal⟩
+    rcases ok_bind_elim h with ⟨o4, ho4, h⟩; cases o4 with | none => simp at h | some p3 =>
+    rcases ok_bind_elim h with ⟨o5, ho5, h⟩; cases o5 with | none => simp at h | some h1 =>
+    simp only [ok.injEq, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+    have hArgs := check_call_args_get_refines body fp holding.slice args.slice args.val.length pos p1 0#usize (by simp) ho2
+    have h0u : (0#usize).val = 0 := rfl
+    simp only [vec_slice_val_eq, h0u] at hArgs
+    have hSH := set_holding_refines holding h1 dLoc dst ho5
+    rw [← u32ToUInt32_ofNat_val dst] at hSH
+    simp only [val_loc_refines fp dst dLoc ho1, hArgs, hcEq, hcVal,
+      bne_self_eq_false, Bool.false_eq_true, ↓reduceIte,
+      expect_local_set_refines body p2 p3 dLoc ho4, hSH]
 
 private theorem check_block_instrs_at_refines (opt : magnetite_ir_v2.ModuleV2)
     (f : magnetite_ir_v2.FunctionV2) (fp : RWFuncPlan) (instrs : Slice magnetite_ir_v2.InstrV2)
@@ -3362,31 +3640,23 @@ private theorem check_edge_transfer_refines (f : magnetite_ir_v2.FunctionV2) (fp
   rcases ok_bind_elim h with ⟨o2, ho2, h⟩; cases o2 with | none => simp at h | some p2 =>
   rcases ok_bind_elim h with ⟨o3, ho3, h⟩; cases o3 with | none => simp at h | some p3 =>
   rcases ok_bind_elim h with ⟨o4, ho4, h⟩; cases o4 with | none => simp at h | some p4 =>
-  rcases ok_bind_elim h with ⟨o5, ho5, h⟩; cases o5 with | none => simp at h | some pr5 =>
-  rcases pr5 with ⟨ins, p5⟩; simp only [uncurry_apply_pair] at h
-  cases ins <;> simp at h
-  rename_i d
-  split at h
-  · rename_i hdEq
-    have hnp := ok_some_eq h; subst hnp
-    unfold checkEdgeTransfer
-    simp only [liftFunctionV2, List.getElem?_map, hgtb, Option.map_some, liftBlockV2,
-      u32sToNatList, List.length_map, hlenEq', Bool.false_eq_true, ↓reduceIte]
-    have hDist := block_params_distinct_locals_at_refines fp tb.params.deref tb.params.val.length 0#usize (by simp [alloc.vec.Vec.deref]) hbDist
-    have hDist' : blockParamsDistinctLocalsAt (liftWasmV2FuncPlan fp) (tb.params.val.map (fun x => x.val)) 0 = true := by
-      simpa [alloc.vec.Vec.deref, u32sToNatList] using hDist
-    simp only [hDist', Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    have hArgs := check_call_args_get_refines body fp holding args args.val.length pos p1 0#usize (by simp) ho1
-    have h0u : (0#usize).val = 0 := rfl
-    simp only [h0u, u32sToNatList] at hArgs
-    have hES := check_edge_sets_rev_refines body fp tb.params.slice tb.params.val.length p1 p2 (alloc.vec.Vec.len tb.params) (by rfl) ho2
-    simp only [vec_slice_val_eq, u32sToNatList] at hES
-    have hde : u32ToUInt32 d = u32ToUInt32 expectedBrDepth := congrArg u32ToUInt32 hdEq
-    simp only [hArgs, hES, u32ToUInt32_ofNat_val target,
-      expect_i32_const_refines body p2 p3 target ho3]
-    simp only [liftWasmV2FuncPlan, expect_local_set_refines body p3 p4 fp.pc_local ho4,
-      expect_instr_refines body p4 p5 _ ho5, liftWasmV2Instr, hde, beq_self_eq_true, ↓reduceIte]
-  · simp at h
+  rcases expect_br_depth_refines body p4 np expectedBrDepth h with ⟨d, hdInstr, hdEq⟩
+  unfold checkEdgeTransfer
+  simp only [liftFunctionV2, List.getElem?_map, hgtb, Option.map_some, liftBlockV2,
+    u32sToNatList, List.length_map, hlenEq', Bool.false_eq_true, ↓reduceIte]
+  have hDist := block_params_distinct_locals_at_refines fp tb.params.deref tb.params.val.length 0#usize (by simp [alloc.vec.Vec.deref]) hbDist
+  have hDist' : blockParamsDistinctLocalsAt (liftWasmV2FuncPlan fp) (tb.params.val.map (fun x => x.val)) 0 = true := by
+    simpa [alloc.vec.Vec.deref, u32sToNatList] using hDist
+  simp only [hDist', Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  have hArgs := check_call_args_get_refines body fp holding args args.val.length pos p1 0#usize (by simp) ho1
+  have h0u : (0#usize).val = 0 := rfl
+  simp only [h0u, u32sToNatList] at hArgs
+  have hES := check_edge_sets_rev_refines body fp tb.params.slice tb.params.val.length p1 p2 (alloc.vec.Vec.len tb.params) (by rfl) ho2
+  simp only [vec_slice_val_eq, u32sToNatList] at hES
+  simp only [hArgs, hES, u32ToUInt32_ofNat_val target,
+    expect_i32_const_refines body p2 p3 target ho3]
+  simp only [liftWasmV2FuncPlan, expect_local_set_refines body p3 p4 fp.pc_local ho4,
+    hdInstr, hdEq, beq_self_eq_true, ↓reduceIte]
 
 private theorem init_block_holding_at_refines (fp : RWFuncPlan) (params : Slice Std.U32) :
     ∀ (n : Nat) (pi : Std.Usize) (holding res : alloc.vec.Vec Std.U32),
@@ -3488,10 +3758,14 @@ private theorem check_block_refines (opt : magnetite_ir_v2.ModuleV2)
     split at h; · simp at h
     rcases ok_bind_elim h with ⟨oC, hoC, h⟩; cases oC with | none => simp at h | some cLoc =>
     rcases ok_bind_elim h with ⟨d1, hd1, h⟩
-    rcases ok_bind_elim h with ⟨o2, ho2, h⟩; cases o2 with | none => simp at h | some p2 =>
     rcases ok_bind_elim h with ⟨cTy, hcTy, h⟩
     rcases ok_bind_elim h with ⟨c64, hc64, h⟩
     rw [int_ty_is_64_refines] at hc64; simp only [ok.injEq] at hc64; subst hc64
+    rcases ok_bind_elim h with ⟨o2, ho2, h⟩; cases o2 with | none => simp at h | some p2 =>
+    rcases ok_bind_elim h with ⟨o3, ho3, h⟩; cases o3 with | none => simp at h | some p3 =>
+    rcases ok_bind_elim h with ⟨o4, ho4, h⟩; cases o4 with | none => simp at h | some p4 =>
+    rcases ok_bind_elim h with ⟨o5, ho5, h⟩; cases o5 with | none => simp at h | some p5 =>
+    rcases ok_bind_elim h with ⟨o6, ho6, h⟩; cases o6 with | none => simp at h | some p6 =>
     have ⟨_, hgcTy⟩ := vec_index_ok hcTy; rw [u32_cast_usize_val'] at hgcTy
     have hd1v : d1.val = numBlocks.val - blkIdx.val := (uscalar_sub_ok hd1).2
     have hdepth : u32ToUInt32 (UScalar.cast .U32 d1) = UInt32.ofNat (numBlocks.val - blkIdx.val) :=
@@ -3499,80 +3773,56 @@ private theorem check_block_refines (opt : magnetite_ir_v2.ModuleV2)
     rw [vec_deref_eq] at hoC
     have hcH := check_holding_refines hold1.slice fp cond cLoc hoC
     rw [vec_slice_val_eq] at hcH
+    rw [vec_deref_eq (v := hold1), vec_deref_eq (v := ta)] at ho4
+    rw [vec_deref_eq (v := hold1), vec_deref_eq (v := ea)] at ho6
+    have hET1 := check_edge_transfer_refines f fp hold1.slice body p3 p4 tt ta.slice _ ho4
+    have hET2 := check_edge_transfer_refines f fp hold1.slice body p5 p6 et ea.slice _ ho6
+    simp only [vec_slice_val_eq, liftFunctionV2] at hET1 hET2
+    have hCond := expect_br_if_cond_refines body p1 p2 (liftIntTy cTy).is64 cLoc ho2
     rw [hcH]
-    simp only [liftFunctionV2, List.getElem?_map, hgcTy, Option.map_some, expect_local_get_refines body p1 p2 cLoc ho2]
+    simp only [liftFunctionV2, List.getElem?_map, hgcTy, Option.map_some]
     cases h64 : (liftIntTy cTy).is64 with
     | true =>
-        simp only [h64, ↓reduceIte] at h ⊢
-        rcases ok_bind_elim h with ⟨o2a, ho2a, h⟩; cases o2a with | none => simp at h | some p2a =>
-        rcases ok_bind_elim h with ⟨o2b, ho2b, h⟩; cases o2b with | none => simp at h | some pr2b =>
-        rcases pr2b with ⟨i2b, p2b⟩; simp only [uncurry_apply_pair] at h
-        cases i2b <;> simp at h
-        have hz : u64ToUInt64 0#u64 = 0 := rfl
-        simp only [← hz, expect_i64_const_refines body p2 p2a 0#u64 ho2a,
-          expect_instr_refines body p2a p2b _ ho2b, liftWasmV2Instr]
-        rcases ok_bind_elim h with ⟨o3, ho3, h⟩; cases o3 with | none => simp at h | some pr3 =>
-        rcases pr3 with ⟨i3, p3⟩; simp only [uncurry_apply_pair] at h
-        cases i3 <;> simp at h
-        rename_i bt; cases bt <;> simp at h
-        rcases ok_bind_elim h with ⟨o4, ho4, h⟩; cases o4 with | none => simp at h | some p4 =>
-        rcases ok_bind_elim h with ⟨o5, ho5, h⟩; cases o5 with | none => simp at h | some pr5 =>
-        rcases pr5 with ⟨i5, p5⟩; simp only [uncurry_apply_pair] at h
-        cases i5 <;> simp at h
-        rcases ok_bind_elim h with ⟨o6, ho6, h⟩; cases o6 with | none => simp at h | some p6 =>
-        rcases ok_bind_elim h with ⟨o7, ho7, h⟩; cases o7 with | none => simp at h | some pr7 =>
-        rcases pr7 with ⟨i7, p7⟩; simp only [uncurry_apply_pair] at h
-        cases i7 <;> simp at h
-        subst h
-        rw [vec_deref_eq (v := hold1), vec_deref_eq (v := ta)] at ho4
-        rw [vec_deref_eq (v := hold1), vec_deref_eq (v := ea)] at ho6
-        have hET1 := check_edge_transfer_refines f fp hold1.slice body p3 p4 tt ta.slice _ ho4
-        have hET2 := check_edge_transfer_refines f fp hold1.slice body p5 p6 et ea.slice _ ho6
-        simp only [vec_slice_val_eq, liftFunctionV2] at hET1 hET2
-        simp only [expect_instr_refines body p2b p3 _ ho3, liftWasmV2Instr, liftWasmV2BlockType, ← hdepth,
-          hET1, expect_instr_refines body p4 p5 _ ho5, hET2, expect_instr_refines body p6 p7 _ ho7]
+        simp only [h64, ↓reduceIte] at hCond ⊢
+        cases hlg : expectLocalGet (body.val.map liftWasmV2Instr) p1.val (u32ToUInt32 cLoc) with
+        | none => simp [hlg] at hCond
+        | some p2a =>
+            simp only [hlg] at hCond
+            cases hlc : expectI64Const (body.val.map liftWasmV2Instr) p2a 0 with
+            | none => simp [hlc] at hCond
+            | some pc0 =>
+                simp only [hlc] at hCond
+                cases hln : expectInstr (body.val.map liftWasmV2Instr) pc0 with
+                | none => simp [hln] at hCond
+                | some pr =>
+                    rcases pr with ⟨ins, p2'⟩
+                    simp only [hln] at hCond
+                    cases ins <;> simp at hCond
+                    subst hCond
+                    simp only [hlc, hln, expect_if_empty_refines body p2 p3 ho3, ← hdepth,
+                      hET1, expect_else_refines body p4 p5 ho5, hET2,
+                      expect_end_refines body p6 np h]
     | false =>
-        simp only [h64, Bool.false_eq_true, ↓reduceIte] at h ⊢
-        rcases ok_bind_elim h with ⟨o3, ho3, h⟩; cases o3 with | none => simp at h | some pr3 =>
-        rcases pr3 with ⟨i3, p3⟩; simp only [uncurry_apply_pair] at h
-        cases i3 <;> simp at h
-        rename_i bt; cases bt <;> simp at h
-        rcases ok_bind_elim h with ⟨o4, ho4, h⟩; cases o4 with | none => simp at h | some p4 =>
-        rcases ok_bind_elim h with ⟨o5, ho5, h⟩; cases o5 with | none => simp at h | some pr5 =>
-        rcases pr5 with ⟨i5, p5⟩; simp only [uncurry_apply_pair] at h
-        cases i5 <;> simp at h
-        rcases ok_bind_elim h with ⟨o6, ho6, h⟩; cases o6 with | none => simp at h | some p6 =>
-        rcases ok_bind_elim h with ⟨o7, ho7, h⟩; cases o7 with | none => simp at h | some pr7 =>
-        rcases pr7 with ⟨i7, p7⟩; simp only [uncurry_apply_pair] at h
-        cases i7 <;> simp at h
-        subst h
-        rw [vec_deref_eq (v := hold1), vec_deref_eq (v := ta)] at ho4
-        rw [vec_deref_eq (v := hold1), vec_deref_eq (v := ea)] at ho6
-        have hET1 := check_edge_transfer_refines f fp hold1.slice body p3 p4 tt ta.slice _ ho4
-        have hET2 := check_edge_transfer_refines f fp hold1.slice body p5 p6 et ea.slice _ ho6
-        simp only [vec_slice_val_eq, liftFunctionV2] at hET1 hET2
-        simp only [expect_instr_refines body p2 p3 _ ho3, liftWasmV2Instr, liftWasmV2BlockType, ← hdepth,
-          hET1, expect_instr_refines body p4 p5 _ ho5, hET2, expect_instr_refines body p6 p7 _ ho7]
+        simp only [h64, Bool.false_eq_true, ↓reduceIte] at hCond ⊢
+        cases hlg : expectLocalGet (body.val.map liftWasmV2Instr) p1.val (u32ToUInt32 cLoc) with
+        | none => simp [hlg] at hCond
+        | some p2a =>
+            simp only [hlg, Option.some.injEq] at hCond; subst hCond
+            simp only [expect_if_empty_refines body p2 p3 ho3, ← hdepth,
+              hET1, expect_else_refines body p4 p5 ho5, hET2,
+              expect_end_refines body p6 np h]
   · -- Return
     rename_i val
     rcases ok_bind_elim h with ⟨oV, hoV, h⟩; cases oV with | none => simp at h | some vLoc =>
     rcases ok_bind_elim h with ⟨o2, ho2, h⟩; cases o2 with | none => simp at h | some p2 =>
-    rcases ok_bind_elim h with ⟨o3, ho3, h⟩; cases o3 with | none => simp at h | some pr3 =>
-    rcases pr3 with ⟨i3, p3⟩; simp only [uncurry_apply_pair] at h
-    cases i3 <;> simp at h
-    subst h
     rw [vec_deref_eq] at hoV
     have hvH := check_holding_refines hold1.slice fp val vLoc hoV
     rw [vec_slice_val_eq] at hvH
     simp only [hvH,
       expect_local_get_refines body p1 p2 vLoc ho2,
-      expect_instr_refines body p2 p3 _ ho3, liftWasmV2Instr]
+      expect_return_refines body p2 np h]
   · -- Trap
-    rcases ok_bind_elim h with ⟨o2, ho2, h⟩; cases o2 with | none => simp at h | some pr2 =>
-    rcases pr2 with ⟨i2, p2⟩; simp only [uncurry_apply_pair] at h
-    cases i2 <;> simp at h
-    subst h
-    rw [expect_instr_refines body p1 p2 _ ho2]; rfl
+    rw [expect_unreachable_refines body p1 np h]
 
 private theorem check_blocks_at_refines (opt : magnetite_ir_v2.ModuleV2)
     (f : magnetite_ir_v2.FunctionV2) (fp : RWFuncPlan) (body : Slice RWInstr) :
@@ -3593,8 +3843,7 @@ private theorem check_blocks_at_refines (opt : magnetite_ir_v2.ModuleV2)
       rw [magnetite_ir_v2.magnetite_v2_validator.wasm_val.check_blocks_at] at h
       have hlt : ¬(bk ≥ numBlocks) := by show ¬(numBlocks.val ≤ bk.val); omega
       simp only [hlt, ↓reduceIte] at h
-      rcases ok_bind_elim h with ⟨o1, ho1, h⟩; cases o1 with | none => simp at h | some pr1 =>
-      rcases pr1 with ⟨i1, p1⟩; simp only [uncurry_apply_pair] at h; cases i1 <;> simp at h
+      rcases ok_bind_elim h with ⟨o1, ho1, h⟩; cases o1 with | none => simp at h | some p1 =>
       rcases ok_bind_elim h with ⟨blk, hblk, h⟩
       rcases ok_bind_elim h with ⟨o2, ho2, h⟩; cases o2 with | none => simp at h | some p2 =>
       rcases ok_bind_elim h with ⟨bk1, hbk1, hrec⟩
@@ -3605,7 +3854,7 @@ private theorem check_blocks_at_refines (opt : magnetite_ir_v2.ModuleV2)
       rw [checkBlocksAt_unfold]
       have hbi : (liftFunctionV2 f).blocks[bk.val]? = some (liftBlockV2 blk) := by simp [liftFunctionV2, hg]
       simp only [show ¬(bk.val ≥ numBlocks.val) by omega, ↓reduceIte,
-        expect_instr_refines body pos p1 _ ho1, liftWasmV2Instr, hbi,
+        expect_end_refines body pos p1 ho1, hbi,
         check_block_refines opt f fp body p1 p2 bk numBlocks blk hNumB ho2]
       exact hih
 
@@ -3865,6 +4114,50 @@ private theorem check_br_table_labels_at_refines (labels : Slice Std.U32) :
       simp only [u32ToUInt32_toNat, hlblEqv, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
       exact hih
 
+private theorem expect_br_table_dispatch_refines (body : Slice RWInstr) (pos np numBlocks : Std.Usize)
+    (hNumB : numBlocks.val < 4294967296)
+    (h : magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_br_table_dispatch body pos numBlocks = ok (some np)) :
+    ∃ (labels : List UInt32) (dfl : UInt32),
+      expectInstr (body.val.map liftWasmV2Instr) pos.val = some (.brTable labels dfl, np.val) ∧
+      labels.length = numBlocks.val ∧
+      dfl.toNat = numBlocks.val - 1 ∧
+      checkBrTableLabelsAt labels 0 = true := by
+  unfold magnetite_ir_v2.magnetite_v2_validator.wasm_val.expect_br_table_dispatch at h
+  by_cases h0 : numBlocks = 0#usize
+  · simp [h0] at h
+  simp only [h0, ↓reduceIte] at h
+  rcases ok_bind_elim h with ⟨o, ho, h⟩; cases o with | none => simp at h | some pr =>
+  rcases pr with ⟨ins, p1⟩; simp only [uncurry_apply_pair] at h
+  cases ins <;> simp at h
+  rename_i labels dfl
+  have hLabelsLen : alloc.vec.Vec.len labels = numBlocks := by
+    by_contra hne; simp [hne] at h
+  simp only [hLabelsLen, ↓reduceIte] at h
+  rcases ok_bind_elim h with ⟨nb1, hnb1, h⟩
+  simp only [lift, bind_ok] at h
+  have hDflEq : dfl = UScalar.cast .U32 nb1 := by
+    by_contra hne; simp [hne] at h
+  simp only [hDflEq, ↓reduceIte] at h
+  rcases ok_bind_elim h with ⟨bBT, hbBT, h⟩
+  cases bBT with | false => simp at h | true =>
+  have hnp := ok_some_eq h; subst hnp
+  have hLabelsLenv : labels.val.length = numBlocks.val := by
+    have := congrArg UScalar.val hLabelsLen; simpa [vec_len_val] using this
+  have hnb1v : nb1.val = numBlocks.val - 1 := (uscalar_sub_ok hnb1).2
+  have hDflEqv : dfl.val = numBlocks.val - 1 := by
+    have := congrArg UScalar.val hDflEq
+    rw [uscalar_usize_cast_u32_val (by omega), hnb1v] at this; exact this
+  rw [vec_deref_eq] at hbBT
+  have hBT := check_br_table_labels_at_refines labels.slice labels.val.length 0#usize
+    (by simp only [vec_slice_val_eq, hLabelsLenv]; exact hNumB) (by simp) hbBT
+  have h0u : (0#usize).val = 0 := rfl
+  simp only [vec_slice_val_eq, h0u] at hBT
+  exact ⟨u32sToUInt32List labels.val, u32ToUInt32 dfl,
+    expect_instr_refines body pos p1 (.BrTable labels dfl) ho,
+    by simpa [u32sToUInt32List] using hLabelsLenv,
+    by simpa [u32ToUInt32_toNat] using hDflEqv,
+    hBT⟩
+
 private theorem check_function_bool_refines (opt : magnetite_ir_v2.ModuleV2)
     (f : magnetite_ir_v2.FunctionV2) (fp : RWFuncPlan) (cb : RWCodeBody)
     (h : magnetite_ir_v2.magnetite_v2_validator.wasm_val.check_function_bool opt f fp cb = ok true) :
@@ -3910,42 +4203,18 @@ private theorem check_function_bool_refines (opt : magnetite_ir_v2.ModuleV2)
       cases bEP with | false => simp at h | true =>
       simp only [↓reduceIte, vec_deref_ok] at h
       rcases ok_bind_elim h with ⟨o1, ho1, h⟩; cases o1 with | none => simp at h | some p1 =>
-      rcases ok_bind_elim h with ⟨o2, ho2, h⟩; cases o2 with | none => simp at h | some pr2 =>
-      rcases pr2 with ⟨i2, p2⟩; simp only [uncurry_apply_pair] at h
-      cases i2 <;> simp at h
-      rename_i bt2; cases bt2 <;> simp at h
+      rcases ok_bind_elim h with ⟨o2, ho2, h⟩; cases o2 with | none => simp at h | some p2 =>
       rcases ok_bind_elim h with ⟨o3, ho3, h⟩; cases o3 with | none => simp at h | some p3 =>
       rcases ok_bind_elim h with ⟨o4, ho4, h⟩; cases o4 with | none => simp at h | some p4 =>
-      rcases ok_bind_elim h with ⟨o5, ho5, h⟩; cases o5 with | none => simp at h | some pr5 =>
-      rcases pr5 with ⟨i5, p5⟩; simp only [uncurry_apply_pair] at h
-      cases i5 <;> simp at h
-      rename_i labels dfl
-      have hLabelsLen : alloc.vec.Vec.len labels = alloc.vec.Vec.len f.blocks := by
-        by_contra hne; simp [hne] at h
-      simp only [hLabelsLen, ↓reduceIte] at h
-      rcases ok_bind_elim h with ⟨nb1, hnb1, h⟩
-      have hDflEq : dfl = UScalar.cast .U32 nb1 := by
-        by_contra hne; simp [hne] at h
-      simp only [hDflEq, ↓reduceIte] at h
-      rcases ok_bind_elim h with ⟨bBT, hbBT, h⟩
-      cases bBT with | false => simp at h | true =>
-      simp only [↓reduceIte] at h
+      rcases ok_bind_elim h with ⟨o5, ho5, h⟩; cases o5 with | none => simp at h | some p5 =>
       rcases ok_bind_elim h with ⟨o6, ho6, h⟩; cases o6 with | none => simp at h | some p6 =>
-      rcases ok_bind_elim h with ⟨o7, ho7, h⟩; cases o7 with | none => simp at h | some pr7 =>
-      rcases pr7 with ⟨i7, p7⟩; simp only [uncurry_apply_pair] at h
-      cases i7 <;> simp at h
-      rcases ok_bind_elim h with ⟨o8, ho8, h⟩; cases o8 with | none => simp at h | some pr8 =>
-      rcases pr8 with ⟨i8, p8⟩; simp only [uncurry_apply_pair] at h
-      cases i8 <;> simp at h
-      rcases ok_bind_elim h with ⟨o9, ho9, h⟩; cases o9 with | none => simp at h | some pr9 =>
-      rcases pr9 with ⟨i9, p9⟩; simp only [uncurry_apply_pair] at h
-      cases i9 <;> simp at h
-      rcases ok_bind_elim h with ⟨o10, ho10, h⟩; cases o10 with | none => simp at h | some pr10 =>
-      rcases pr10 with ⟨i10, p10⟩; simp only [uncurry_apply_pair] at h
-      cases i10 <;> simp at h
+      rcases ok_bind_elim h with ⟨o7, ho7, h⟩; cases o7 with | none => simp at h | some p7 =>
+      rcases ok_bind_elim h with ⟨o8, ho8, h⟩; cases o8 with | none => simp at h | some p8 =>
+      rcases ok_bind_elim h with ⟨o9, ho9, h⟩; cases o9 with | none => simp at h | some p9 =>
+      rcases ok_bind_elim h with ⟨o10, ho10, h⟩; cases o10 with | none => simp at h | some p10 =>
       have hEndLen : p10.val = cb.body.val.length := by
         have := congrArg UScalar.val (of_decide_eq_true (by simpa [ok.injEq] using h))
-        simpa [slice_len_val] using this
+        simpa [vec_len_val] using this
       have hNB0v : f.blocks.val.length ≠ 0 := fun hz => hNB0 (UScalar.eq_of_val_eq hz)
       have hVTBv : ¬(f.value_types.val.length ≥ noVal.toNat) := by
         intro hc; apply hVTB; show (UScalar.cast .Usize core.num.U32.MAX).val ≤ f.value_types.val.length
@@ -3958,17 +4227,11 @@ private theorem check_function_bool_refines (opt : magnetite_ir_v2.ModuleV2)
       have hTotBv : ¬(f.param_count.val + extra.val.length > 0xFFFFFFFF) := by
         intro hc; apply hTotB; show (UScalar.cast .Usize core.num.U32.MAX).val < tot.val
         rw [u32_cast_usize_val', hTotEq]; exact hc
-      have hLabelsLenv : labels.val.length = f.blocks.val.length := by
-        have := congrArg UScalar.val hLabelsLen; simpa [vec_len_val] using this
       have hNBBv : ¬(f.blocks.val.length ≥ noVal.toNat) := by
         intro hc; apply hNBB; show (UScalar.cast .Usize core.num.U32.MAX).val ≤ f.blocks.val.length
         rw [u32_cast_usize_val']; exact hc
       have hNumB : f.blocks.val.length < 4294967296 := by
         change ¬(f.blocks.val.length ≥ 4294967295) at hNBBv; omega
-      have hnb1v : nb1.val = f.blocks.val.length - 1 := (uscalar_sub_ok hnb1).2
-      have hDflEqv : dfl.val = f.blocks.val.length - 1 := by
-        have := congrArg UScalar.val hDflEq
-        rw [uscalar_usize_cast_u32_val (by omega), hnb1v] at this; exact this
       have ht1v : t1.val = f.param_count.val + extra.val.length - 1 := by
         have := (uscalar_sub_ok ht1).2; rw [hTotEq] at this; exact this
       have hPcEqv : fp.pc_local.val = f.param_count.val + extra.val.length - 1 := by
@@ -3998,32 +4261,28 @@ private theorem check_function_bool_refines (opt : magnetite_ir_v2.ModuleV2)
         (UScalar.cast .Usize f.param_count) (by rw [u32_cast_usize_val']; exact hpcB)
         (by simp) ho1
       have hOB := check_open_blocks_at_refines cb.body.slice f.blocks.val.length p2 p3 (alloc.vec.Vec.len f.blocks) rfl ho3
-      have hBT := check_br_table_labels_at_refines labels.slice labels.val.length 0#usize
-        (by simp only [vec_slice_val_eq, hLabelsLenv]; exact hNumB) (by simp) hbBT
+      have hI5 := expect_br_table_dispatch_refines cb.body.slice p4 p5 (alloc.vec.Vec.len f.blocks) hNumB ho5
+      rcases hI5 with ⟨btLabels, btDfl, hI5Eq, hLabelsLenv, hDflEqv, hBT⟩
       have hBlks := check_blocks_at_refines opt f fp cb.body.slice f.blocks.val.length p5 p6 0#usize
         (alloc.vec.Vec.len f.blocks) rfl hNumB (by simp) ho6
       have h0u : (0#usize).val = 0 := rfl
       simp only [vec_slice_val_eq, u32_cast_usize_val', h0u, liftWasmV2ValType,
-        liftFunctionV2, liftWasmV2FuncPlan] at hPcTyL hVLL hEPL hEPM hOB hBT hBlks
+        liftFunctionV2, liftWasmV2FuncPlan] at hPcTyL hVLL hEPL hEPM hOB hBlks
       have hVLLen' : (u32sToUInt32List fp.val_locals.val).length = f.value_types.val.length := by
         simpa [u32sToUInt32List] using hVLLenv
       simp only [hPcTyL, hVLLen', hVLL, hEPL, hEPM, Bool.not_true, bne_self_eq_false,
         Bool.false_eq_true, ↓reduceIte]
-      have hI2 := expect_instr_refines cb.body.slice p1 p2 _ ho2
+      have hI2 := expect_loop_empty_refines cb.body.slice p1 p2 ho2
       have hI4 := expect_local_get_refines cb.body.slice p3 p4 fp.pc_local ho4
-      have hI5 := expect_instr_refines cb.body.slice p4 p5 _ ho5
-      have hI7 := expect_instr_refines cb.body.slice p6 p7 _ ho7
-      have hI8 := expect_instr_refines cb.body.slice p7 p8 _ ho8
-      have hI9 := expect_instr_refines cb.body.slice p8 p9 _ ho9
-      have hI10 := expect_instr_refines cb.body.slice p9 p10 _ ho10
-      simp only [vec_slice_val_eq] at hI2 hI4 hI5 hI7 hI8 hI9 hI10
-      simp only [hI2, liftWasmV2Instr, liftWasmV2BlockType, hOB, hI4, hI5]
-      have hBT' : checkBrTableLabelsAt (List.map u32ToUInt32 labels.val) 0 = true := by
-        simpa [u32sToUInt32List] using hBT
-      simp only [u32sToUInt32List, vec_len_val] at hBlks
-      simp only [u32sToUInt32List, List.length_map, hLabelsLenv,
-        u32ToUInt32_toNat, hDflEqv, bne_self_eq_false, Bool.false_or, hBT', Bool.not_true,
-        Bool.false_eq_true, ↓reduceIte, hBlks, hI7, hI8, hI9, hI10, liftWasmV2Instr,
+      have hI7 := expect_unreachable_refines cb.body.slice p6 p7 ho7
+      have hI8 := expect_end_refines cb.body.slice p7 p8 ho8
+      have hI9 := expect_unreachable_refines cb.body.slice p8 p9 ho9
+      have hI10 := expect_end_refines cb.body.slice p9 p10 ho10
+      simp only [vec_slice_val_eq] at hI2 hI4 hI5Eq hI7 hI8 hI9 hI10
+      simp only [vec_len_val] at hLabelsLenv hDflEqv hBlks
+      simp only [hI2, hOB, hI4, hI5Eq, hLabelsLenv, hDflEqv,
+        bne_self_eq_false, Bool.false_or, hBT, Bool.not_true,
+        Bool.false_eq_true, ↓reduceIte, hBlks, hI7, hI8, hI9, hI10,
         hEndLen, beq_self_eq_true]
 
 private theorem check_func_type_params_at_refines (f : magnetite_ir_v2.FunctionV2) (ft : RWFuncType) :
