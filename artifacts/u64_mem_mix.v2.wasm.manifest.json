@@ -1,0 +1,24 @@
+{
+  "schema": "magnetite-wasm-v2-artifact-manifest-v1",
+  "artifact_name": "u64_mem_mix",
+  "entry_func": 0,
+  "entry_name": "u64_mem_mix",
+  "wasm_export_name": "main",
+  "mini_ir_version": 2,
+  "feature_flags": 0,
+  "mem_size": 16,
+  "mem_pages": 1,
+  "memory_export": "memory",
+  "wasm_profile": "WebAssembly Core 1.0 MVP (strictly zero imports/tables/globals/start/elem/data/post-1.0 proposals)",
+  "verification_mode": "two-gate-translation-validation (Gate 1 validate_ir_opt + Gate 2 validate_wasm_v2)",
+  "input_ir_sha256": "aa5092c87139f8f26470a133364955ce7dc60c1ab673f4fbd762fa8f6a8ceccf",
+  "opt_ir_sha256": "aa5092c87139f8f26470a133364955ce7dc60c1ab673f4fbd762fa8f6a8ceccf",
+  "wasm_sha256": "b5f410d2e813163e5904ca4f121aabd8ea789ad0b64e9ebc4ea5a4ee46118182",
+  "wasm_byte_len": 148,
+  "orig_ir_instrs": 10,
+  "opt_ir_instrs": 10,
+  "functions": [
+    { "index": 0, "name": "u64_mem_mix", "val_local_count": 11, "pc_local": 11 }
+  ],
+  "post_processing": "none (direct verified WebAssembly Core 1.0 MVP bytes)"
+}

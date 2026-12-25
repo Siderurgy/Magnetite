@@ -8,6 +8,8 @@ pub mod rv32i_image;
 pub mod rv32i_isa;
 pub mod rv32i_trace;
 pub mod rv32i_val;
+pub mod wasm_bin;
+pub mod wasm_val;
 
 use magnetite_ir_v2::ModuleV2;
 
@@ -34,6 +36,16 @@ pub use rv32i_val::{
     validate_rv32i_v2, MachEffect, Rv32iBlockPlan, Rv32iFuncPlan, Rv32iPlan, RvAluOp, Sym32,
     Sym32Arena, ValLoc,
 };
+pub use wasm_bin::{
+    decode_leb_s32, decode_leb_s64, decode_leb_u32, decode_wasm_v2_module, encode_leb_s32,
+    encode_leb_s64, encode_leb_u32, expand_local_groups, WasmV2BlockType, WasmV2CodeBody,
+    WasmV2Export, WasmV2ExportDesc, WasmV2FuncType, WasmV2Instr, WasmV2LocalGroup, WasmV2MemArg,
+    WasmV2MemLimits, WasmV2Module, WasmV2ValType, MAX_WASM_V2_LOCALS,
+};
+pub use wasm_val::{
+    mem_width_align_log2, validate_wasm_v2, wasm_mem_pages, wasm_val_type, WasmV2FuncPlan,
+    WasmV2Plan,
+};
 
 /// Combined verified translation-validation gate for the full MiniIR v2 -> RV32I pipeline:
 ///   1. Gate 1 (`validate_ir_opt`): proves `opt` preserves `orig`'s semantics and active
@@ -50,4 +62,19 @@ pub fn validate_v2_pipeline(
     code_bytes: &[u8],
 ) -> bool {
     validate_ir_opt(orig, opt, cert) && validate_rv32i_v2(opt, plan, code_bytes)
+}
+
+/// Combined verified translation-validation gate for the full MiniIR v2 -> WebAssembly Core 1.0 pipeline:
+///   1. Gate 1 (`validate_ir_opt`): proves `opt` preserves `orig`'s semantics and active
+///      call-stack peak weight as witnessed by `cert`.
+///   2. Gate 2 (`validate_wasm_v2`): proves raw WebAssembly Core 1.0 MVP `wasm_bytes` decode
+///      cleanly and faithfully execute `opt` under the local allocation plan `plan`.
+pub fn validate_v2_wasm_pipeline(
+    orig: &ModuleV2,
+    opt: &ModuleV2,
+    cert: &OptCert,
+    plan: &WasmV2Plan,
+    wasm_bytes: &[u8],
+) -> bool {
+    validate_ir_opt(orig, opt, cert) && validate_wasm_v2(opt, plan, wasm_bytes)
 }

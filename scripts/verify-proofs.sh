@@ -78,6 +78,14 @@ if [[ ! -f "$ROOT_DIR/lean/Magnetite/Certificates/SampleRv32iV2BootCert.lean" ]]
   echo "ERROR: Expected certificate lean/Magnetite/Certificates/SampleRv32iV2BootCert.lean is missing." >&2
   exit 1
 fi
+if [[ ! -f "$ROOT_DIR/lean/Magnetite/Certificates/SampleWasmV2Cert.lean" ]]; then
+  echo "ERROR: Expected certificate lean/Magnetite/Certificates/SampleWasmV2Cert.lean is missing." >&2
+  exit 1
+fi
+if [[ ! -f "$ROOT_DIR/lean/Magnetite/Certificates/SampleWasmV2MemCert.lean" ]]; then
+  echo "ERROR: Expected certificate lean/Magnetite/Certificates/SampleWasmV2MemCert.lean is missing." >&2
+  exit 1
+fi
 
 echo "==> [3/4] Building Lean 4 proofs and running programmatic AxiomAudit..."
 (

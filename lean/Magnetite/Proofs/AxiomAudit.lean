@@ -5,6 +5,7 @@ import Magnetite.Proofs.V2CodecRefinement
 import Magnetite.Proofs.Rv32iV2EndToEnd
 import Magnetite.Proofs.Rv32iV2BootEndToEnd
 import Magnetite.Proofs.Rv32iV2TraceRefinement
+import Magnetite.Proofs.WasmV2EndToEnd
 
 /-!
 # Programmatic Axiom Audit
@@ -127,7 +128,21 @@ private def auditedTheorems : List Name :=
     ``Magnetite.Proofs.Rv32iV2TraceRefinement.extract_rv32i_v2_branch_trace_refines,
     ``Magnetite.Proofs.Rv32iV2TraceRefinement.extract_rv32i_v2_boot_branch_trace_refines,
     ``Magnetite.Proofs.Rv32iV2TraceRefinement.rust_v2_branch_trace_sound_and_complete,
-    ``Magnetite.Proofs.Rv32iV2TraceRefinement.rust_v2_boot_branch_trace_sound_and_complete ]
+    ``Magnetite.Proofs.Rv32iV2TraceRefinement.rust_v2_boot_branch_trace_sound_and_complete,
+    ``Magnetite.Proofs.WasmV2Validator.validateWasmV2_valid_module,
+    ``Magnetite.Proofs.WasmV2Validator.validateWasmV2_sound,
+    ``Magnetite.Proofs.WasmV2Validator.validateWasmV2_sound_trapped,
+    ``Magnetite.Proofs.WasmV2Refinement.expand_local_groups_refines,
+    ``Magnetite.Proofs.WasmV2Refinement.decode_wasm_v2_module_funcs_bound,
+    ``Magnetite.Proofs.WasmV2Refinement.decode_wasm_v2_module_refines,
+    ``Magnetite.Proofs.WasmV2Refinement.validate_wasm_v2_refines,
+    ``Magnetite.Proofs.WasmV2Refinement.validate_v2_wasm_pipeline_refines,
+    ``Magnetite.Proofs.WasmV2EndToEnd.rust_v2_wasm_pipeline_bytes_correct,
+    ``Magnetite.Proofs.WasmV2EndToEnd.rust_v2_wasm_pipeline_bytes_trapped,
+    ``Magnetite.Proofs.WasmV2EndToEnd.rust_v2_wasm_pipeline_bytes_correct_of_rust_eval,
+    ``Magnetite.Proofs.WasmV2EndToEnd.rust_v2_wasm_pipeline_bytes_trapped_of_rust_eval,
+    ``Magnetite.Proofs.WasmV2EndToEnd.v2_wasm_concrete_artifact_correct,
+    ``Magnetite.Proofs.WasmV2EndToEnd.v2_wasm_concrete_artifact_trapped ]
 
 #eval assertStandardAxioms auditedTheorems
 

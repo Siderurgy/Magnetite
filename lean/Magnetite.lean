@@ -42,4 +42,12 @@ import Magnetite.Proofs.Rv32iV2BootRefinement
 import Magnetite.Proofs.Rv32iV2BootEndToEnd
 import Magnetite.Proofs.Rv32iV2BranchTrace
 import Magnetite.Proofs.Rv32iV2TraceRefinement
+import Magnetite.WasmV2.Syntax
+import Magnetite.WasmV2.Binary
+import Magnetite.WasmV2.Validate
+import Magnetite.WasmV2.Semantics
+import Magnetite.WasmV2.ValidatorSpec
+import Magnetite.Proofs.WasmV2Validator
+import Magnetite.Proofs.WasmV2Refinement
+import Magnetite.Proofs.WasmV2EndToEnd
 import Magnetite.Proofs.AxiomAudit
