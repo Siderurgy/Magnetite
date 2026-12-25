@@ -1,14 +1,17 @@
+pub mod aarch64_regalloc;
 pub mod ir_passes;
 pub mod rv32i_regalloc;
 pub mod wasm_codegen;
 
 use magnetite_ir_v2::{validate_v2_module, ModuleV2};
 use magnetite_v2_validator::{
-    extract_rv32i_v2_branch_trace, identity_opt_cert, validate_ir_opt, validate_rv32i_v2,
-    validate_v2_pipeline, validate_v2_wasm_pipeline, validate_wasm_v2, OptCert,
-    Rv32iBranchTraceEntry, Rv32iPlan, WasmV2Plan,
+    extract_rv32i_v2_branch_trace, identity_opt_cert, validate_aarch64_v2, validate_ir_opt,
+    validate_rv32i_v2, validate_v2_aarch64_pipeline, validate_v2_pipeline,
+    validate_v2_wasm_pipeline, validate_wasm_v2, AArch64Plan, OptCert, Rv32iBranchTraceEntry,
+    Rv32iPlan, WasmV2Plan,
 };
 
+pub use aarch64_regalloc::{codegen_aarch64_v2, AArch64CodegenOpts};
 pub use ir_passes::{optimize_v2_module, optimize_v2_module_with_cert};
 pub use rv32i_regalloc::{codegen_rv32i_v2, CodegenOpts};
 pub use wasm_codegen::codegen_wasm_v2;
@@ -28,6 +31,56 @@ pub enum CompileWasmV2Error {
     Gate1IrOptRejected,
     CodegenFailed(String),
     Gate2WasmBytesRejected,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CompileAArch64V2Error {
+    InvalidInputModule,
+    Gate1IrOptRejected,
+    CodegenFailed(String),
+    Gate2AArch64BytesRejected,
+}
+
+#[derive(Clone, Debug)]
+pub struct VerifiedAArch64V2Artifact {
+    pub opt_module: ModuleV2,
+    pub opt_cert: OptCert,
+    pub plan: AArch64Plan,
+    pub code_bytes: Vec<u8>,
+}
+
+/// Verified MiniIR v2 -> AArch64 (`A64`) compilation pipeline:
+///   1. Validate input `MiniIR v2` module.
+///   2. Run untrusted IR + CFG optimization passes (`optimize_v2_module_with_cert`).
+///   3. Gate 1 (Lean-verified): `validate_ir_opt(orig, &opt, &opt_cert)`.
+///   4. Run untrusted AArch64 register allocator + A64 codegen (`codegen_aarch64_v2`).
+///   5. Gate 2 (Lean-verified): `validate_aarch64_v2(&opt, &plan, &code_bytes)` and combined
+///      `validate_v2_aarch64_pipeline(orig, &opt, &opt_cert, &plan, &code_bytes)`.
+///
+/// No output can ever be returned unless both Gate 1 and Gate 2 accept it.
+pub fn compile_v2_aarch64_verified(
+    orig: &ModuleV2,
+) -> Result<VerifiedAArch64V2Artifact, CompileAArch64V2Error> {
+    if !validate_v2_module(orig) {
+        return Err(CompileAArch64V2Error::InvalidInputModule);
+    }
+    let (opt, opt_cert) = optimize_v2_module_with_cert(orig);
+    if !validate_ir_opt(orig, &opt, &opt_cert) {
+        return Err(CompileAArch64V2Error::Gate1IrOptRejected);
+    }
+    let (plan, code_bytes) = codegen_aarch64_v2(&opt, AArch64CodegenOpts::default())
+        .map_err(CompileAArch64V2Error::CodegenFailed)?;
+    if !validate_aarch64_v2(&opt, &plan, &code_bytes)
+        || !validate_v2_aarch64_pipeline(orig, &opt, &opt_cert, &plan, &code_bytes)
+    {
+        return Err(CompileAArch64V2Error::Gate2AArch64BytesRejected);
+    }
+    Ok(VerifiedAArch64V2Artifact {
+        opt_module: opt,
+        opt_cert,
+        plan,
+        code_bytes,
+    })
 }
 
 #[derive(Clone, Debug)]
@@ -1461,5 +1514,617 @@ mod tests {
         dropped_ne[code_off + 1] = art.wasm_bytes[code_off + 1] - 3;
         dropped_ne[code_off + 3] = art.wasm_bytes[code_off + 3] - 3;
         assert!(!validate_wasm_v2(&art.opt_module, &art.plan, &dropped_ne));
+    }
+
+    #[test]
+    fn aarch64_isa_round_trip_and_encoding_sanity() {
+        use magnetite_v2_validator::{
+            decode_a64_bytes, decode_a64_word, encode_a64_bytes, encode_a64_instr, A64Instr,
+            A64_REG_SP as REG_SP, COND_NE, REG_FP, REG_LR, REG_X0, REG_X1, REG_X2, REG_X28, REG_X9,
+            REG_ZR,
+        };
+
+        // Known architectural encodings cross-checked against Armv8-A manual.
+        assert_eq!(encode_a64_instr(A64Instr::B { imm26: 0 }), 0x1400_0000);
+        assert_eq!(encode_a64_instr(A64Instr::Ret), 0xD65F_03C0);
+        assert_eq!(
+            encode_a64_instr(A64Instr::Movz {
+                sf: true,
+                rd: REG_X0,
+                imm16: 42,
+                hw: 0
+            }),
+            0xD280_0540
+        );
+
+        let instrs = vec![
+            A64Instr::Movz { sf: false, rd: REG_X0, imm16: 0x1234, hw: 0 },
+            A64Instr::Movz { sf: false, rd: REG_X0, imm16: 0xABCD, hw: 1 },
+            A64Instr::Movz { sf: true, rd: REG_X1, imm16: 0x5678, hw: 3 },
+            A64Instr::Movk { sf: false, rd: REG_X0, imm16: 0x9999, hw: 1 },
+            A64Instr::Movk { sf: true, rd: REG_X1, imm16: 0xBEEF, hw: 2 },
+            A64Instr::OrrReg { sf: false, rd: REG_X0, rn: REG_ZR, rm: REG_X1 },
+            A64Instr::OrrReg { sf: true, rd: REG_X0, rn: REG_X1, rm: REG_X2 },
+            A64Instr::AndReg { sf: false, rd: REG_X0, rn: REG_X1, rm: REG_X2 },
+            A64Instr::AndReg { sf: true, rd: REG_X0, rn: REG_X1, rm: REG_X2 },
+            A64Instr::EorReg { sf: false, rd: REG_X0, rn: REG_X1, rm: REG_X2 },
+            A64Instr::EorReg { sf: true, rd: REG_X0, rn: REG_X1, rm: REG_X2 },
+            A64Instr::AddReg { sf: false, rd: REG_X0, rn: REG_X1, rm: REG_X2 },
+            A64Instr::AddReg { sf: true, rd: REG_X0, rn: REG_X1, rm: REG_X2 },
+            A64Instr::SubReg { sf: false, rd: REG_X0, rn: REG_X1, rm: REG_X2 },
+            A64Instr::SubReg { sf: true, rd: REG_X0, rn: REG_X1, rm: REG_X2 },
+            A64Instr::SubsReg { sf: false, rd: REG_ZR, rn: REG_X1, rm: REG_X2 },
+            A64Instr::SubsReg { sf: true, rd: REG_ZR, rn: REG_X1, rm: REG_X2 },
+            A64Instr::AddExtUxtw { rd: REG_X9, rn: REG_X28, rm: REG_X2 },
+            A64Instr::AddImm { sf: true, rd: REG_SP, rn: REG_SP, imm12: 64 },
+            A64Instr::SubImm { sf: true, rd: REG_SP, rn: REG_SP, imm12: 64 },
+            A64Instr::Lslv { sf: false, rd: REG_X0, rn: REG_X1, rm: REG_X2 },
+            A64Instr::Lslv { sf: true, rd: REG_X0, rn: REG_X1, rm: REG_X2 },
+            A64Instr::Lsrv { sf: false, rd: REG_X0, rn: REG_X1, rm: REG_X2 },
+            A64Instr::Lsrv { sf: true, rd: REG_X0, rn: REG_X1, rm: REG_X2 },
+            A64Instr::Asrv { sf: false, rd: REG_X0, rn: REG_X1, rm: REG_X2 },
+            A64Instr::Asrv { sf: true, rd: REG_X0, rn: REG_X1, rm: REG_X2 },
+            A64Instr::Csinc { sf: false, rd: REG_X0, rn: REG_ZR, rm: REG_ZR, cond: COND_NE },
+            A64Instr::Sbfm { sf: false, rd: REG_X0, rn: REG_X1, immr: 0, imms: 7 },
+            A64Instr::Sbfm { sf: false, rd: REG_X0, rn: REG_X1, immr: 0, imms: 15 },
+            A64Instr::Sbfm { sf: true, rd: REG_X0, rn: REG_X1, immr: 0, imms: 7 },
+            A64Instr::Sbfm { sf: true, rd: REG_X0, rn: REG_X1, immr: 0, imms: 15 },
+            A64Instr::Sbfm { sf: true, rd: REG_X0, rn: REG_X1, immr: 0, imms: 31 },
+            A64Instr::Ldrb { rt: REG_X0, rn: REG_X9 },
+            A64Instr::Ldrh { rt: REG_X0, rn: REG_X9 },
+            A64Instr::LdrW { rt: REG_X0, rn: REG_X9 },
+            A64Instr::LdrsbW { rt: REG_X0, rn: REG_X9 },
+            A64Instr::LdrshW { rt: REG_X0, rn: REG_X9 },
+            A64Instr::LdrsbX { rt: REG_X0, rn: REG_X9 },
+            A64Instr::LdrshX { rt: REG_X0, rn: REG_X9 },
+            A64Instr::LdrswX { rt: REG_X0, rn: REG_X9 },
+            A64Instr::Strb { rt: REG_X0, rn: REG_X9 },
+            A64Instr::Strh { rt: REG_X0, rn: REG_X9 },
+            A64Instr::StrW { rt: REG_X0, rn: REG_X9 },
+            A64Instr::LdrXImm { rt: REG_FP, rn: REG_SP, imm12: 6 },
+            A64Instr::StrXImm { rt: REG_LR, rn: REG_SP, imm12: 7 },
+            A64Instr::B { imm26: 0 },
+            A64Instr::B { imm26: 0x03FF_FFF0 },
+            A64Instr::Bl { imm26: 12 },
+            A64Instr::Cbz { sf: false, rt: REG_X0, imm19: 5 },
+            A64Instr::Cbz { sf: true, rt: REG_X1, imm19: 0x0007_FFFC },
+            A64Instr::Cbnz { sf: false, rt: REG_X0, imm19: 5 },
+            A64Instr::Cbnz { sf: true, rt: REG_X1, imm19: 7 },
+            A64Instr::Ret,
+        ];
+
+        let bytes = encode_a64_bytes(&instrs);
+        let decoded = decode_a64_bytes(&bytes).expect("round-trip decode must succeed");
+        assert_eq!(decoded, instrs);
+
+        // Reject invalid encodings: hw >= 2 with sf = false, non-zero imm12 on byte load, bad SBFM, illegal word.
+        assert_eq!(decode_a64_word(0x52C0_0000), None); // movz w0, #0, lsl #32
+        assert_eq!(decode_a64_word(0x3940_0400), None); // ldrb w0, [x0, #1]
+        assert_eq!(decode_a64_word(0x9340_1800), None); // sbfm x0, x0, #0, #6
+        assert_eq!(decode_a64_word(0xFFFF_FFFF), None);
+        assert_eq!(decode_a64_bytes(&[]), None);
+        assert_eq!(decode_a64_bytes(&[0, 1, 2]), None);
+    }
+
+    #[test]
+    fn aarch64_verified_gcd_u64_mem_and_fib_rec() {
+        let gcd = sample_gcd_module();
+        let art = compile_v2_aarch64_verified(&gcd).expect("gcd must pass AArch64 Gate 1 + Gate 2");
+        assert!(validate_v2_aarch64_pipeline(
+            &gcd,
+            &art.opt_module,
+            &art.opt_cert,
+            &art.plan,
+            &art.code_bytes
+        ));
+
+        // Baseline (spills only, no peephole) must also pass Gate 2!
+        let (base_plan, base_bytes) = codegen_aarch64_v2(
+            &gcd,
+            AArch64CodegenOpts {
+                enable_regalloc: false,
+                enable_peephole: false,
+            },
+        )
+        .expect("baseline codegen must succeed");
+        assert!(validate_aarch64_v2(&gcd, &base_plan, &base_bytes));
+        assert!(art.code_bytes.len() < base_bytes.len());
+
+        let mem = sample_u64_mem_module();
+        let mem_art =
+            compile_v2_aarch64_verified(&mem).expect("u64_mem must pass AArch64 Gate 1 + Gate 2");
+        assert!(validate_v2_aarch64_pipeline(
+            &mem,
+            &mem_art.opt_module,
+            &mem_art.opt_cert,
+            &mem_art.plan,
+            &mem_art.code_bytes
+        ));
+
+        // Recursive fibonacci (`fib_rec`).
+        let fib = FunctionV2 {
+            name: b"fib".to_vec(),
+            value_types: vec![
+                IntTy::U32, // 0: b0 n
+                IntTy::U32, // 1: b0 2
+                IntTy::U32, // 2: b0 n < 2
+                IntTy::U32, // 3: b1 n
+                IntTy::U32, // 4: b2 n
+                IntTy::U32, // 5: b2 1
+                IntTy::U32, // 6: b2 2
+                IntTy::U32, // 7: b2 n - 1
+                IntTy::U32, // 8: b2 fib(n-1)
+                IntTy::U32, // 9: b2 n - 2
+                IntTy::U32, // 10: b2 fib(n-2)
+                IntTy::U32, // 11: b2 sum
+            ],
+            param_count: 1,
+            ret_ty: IntTy::U32,
+            blocks: vec![
+                BlockV2 {
+                    params: vec![0],
+                    instrs: vec![
+                        InstrV2::Const { dst: 1, ty: IntTy::U32, val: 2 },
+                        InstrV2::Binary { dst: 2, op: BinOpV2::LtU, op_ty: IntTy::U32, lhs: 0, rhs: 1 },
+                    ],
+                    term: TermV2::BrIf {
+                        cond: 2,
+                        then_target: 1,
+                        then_args: vec![0],
+                        else_target: 2,
+                        else_args: vec![0],
+                    },
+                },
+                BlockV2 {
+                    params: vec![3],
+                    instrs: vec![],
+                    term: TermV2::Return { val: 3 },
+                },
+                BlockV2 {
+                    params: vec![4],
+                    instrs: vec![
+                        InstrV2::Const { dst: 5, ty: IntTy::U32, val: 1 },
+                        InstrV2::Const { dst: 6, ty: IntTy::U32, val: 2 },
+                        InstrV2::Binary { dst: 7, op: BinOpV2::Sub, op_ty: IntTy::U32, lhs: 4, rhs: 5 },
+                        InstrV2::Call { dst: 8, callee: 0, args: vec![7] },
+                        InstrV2::Binary { dst: 9, op: BinOpV2::Sub, op_ty: IntTy::U32, lhs: 4, rhs: 6 },
+                        InstrV2::Call { dst: 10, callee: 0, args: vec![9] },
+                        InstrV2::Binary { dst: 11, op: BinOpV2::Add, op_ty: IntTy::U32, lhs: 8, rhs: 10 },
+                    ],
+                    term: TermV2::Return { val: 11 },
+                },
+            ],
+        };
+        let fib_mod = ModuleV2 {
+            version: MINI_IR_V2_VERSION,
+            feature_flags: 0,
+            mem_size: 0,
+            entry_func: 0,
+            functions: vec![fib],
+        };
+        let fib_art =
+            compile_v2_aarch64_verified(&fib_mod).expect("fib_rec must pass AArch64 Gate 1 + Gate 2");
+        assert!(validate_aarch64_v2(
+            &fib_art.opt_module,
+            &fib_art.plan,
+            &fib_art.code_bytes
+        ));
+    }
+
+    #[test]
+    fn aarch64_all_18_ops_x_8_widths_and_all_casts_and_mem_widths() {
+        let widths = [
+            IntTy::U8,
+            IntTy::I8,
+            IntTy::U16,
+            IntTy::I16,
+            IntTy::U32,
+            IntTy::I32,
+            IntTy::U64,
+            IntTy::I64,
+        ];
+        let ops = [
+            BinOpV2::Add,
+            BinOpV2::Sub,
+            BinOpV2::And,
+            BinOpV2::Or,
+            BinOpV2::Xor,
+            BinOpV2::Shl,
+            BinOpV2::ShrU,
+            BinOpV2::ShrS,
+            BinOpV2::Eq,
+            BinOpV2::Ne,
+            BinOpV2::LtU,
+            BinOpV2::LeU,
+            BinOpV2::GtU,
+            BinOpV2::GeU,
+            BinOpV2::LtS,
+            BinOpV2::LeS,
+            BinOpV2::GtS,
+            BinOpV2::GeS,
+        ];
+
+        // Build and verify all 18 ops × 8 widths = 144 single-op modules.
+        for &ty in &widths {
+            for &op in &ops {
+                let res_ty = op.result_ty(ty);
+                let m = ModuleV2 {
+                    version: MINI_IR_V2_VERSION,
+                    feature_flags: 0,
+                    mem_size: 0,
+                    entry_func: 0,
+                    functions: vec![FunctionV2 {
+                        name: b"op_test".to_vec(),
+                        value_types: vec![ty, ty, res_ty],
+                        param_count: 2,
+                        ret_ty: res_ty,
+                        blocks: vec![BlockV2 {
+                            params: vec![0, 1],
+                            instrs: vec![InstrV2::Binary {
+                                dst: 2,
+                                op,
+                                op_ty: ty,
+                                lhs: 0,
+                                rhs: 1,
+                            }],
+                            term: TermV2::Return { val: 2 },
+                        }],
+                    }],
+                };
+                let art = compile_v2_aarch64_verified(&m)
+                    .unwrap_or_else(|e| panic!("op {op:?} on {ty:?} failed: {e:?}"));
+                assert!(validate_aarch64_v2(&art.opt_module, &art.plan, &art.code_bytes));
+            }
+        }
+
+        // All 4 cast kinds across representative width pairs (including U8->I16 SExt and U64->U32 Trunc).
+        let casts = [
+            (CastOp::ZExt, IntTy::U8, IntTy::U64),
+            (CastOp::ZExt, IntTy::U16, IntTy::U32),
+            (CastOp::SExt, IntTy::I8, IntTy::I16),
+            (CastOp::SExt, IntTy::I8, IntTy::I32),
+            (CastOp::SExt, IntTy::I8, IntTy::I64),
+            (CastOp::SExt, IntTy::I16, IntTy::I32),
+            (CastOp::SExt, IntTy::I16, IntTy::I64),
+            (CastOp::SExt, IntTy::I32, IntTy::I64),
+            (CastOp::Trunc, IntTy::U64, IntTy::U32),
+            (CastOp::Trunc, IntTy::U64, IntTy::U16),
+            (CastOp::Trunc, IntTy::U64, IntTy::U8),
+            (CastOp::Trunc, IntTy::U32, IntTy::U16),
+            (CastOp::Trunc, IntTy::U32, IntTy::U8),
+            (CastOp::Bitcast, IntTy::U8, IntTy::I8),
+            (CastOp::Bitcast, IntTy::U16, IntTy::I16),
+            (CastOp::Bitcast, IntTy::U32, IntTy::I32),
+            (CastOp::Bitcast, IntTy::U64, IntTy::I64),
+        ];
+        for (op, src_ty, dst_ty) in casts {
+            let m = ModuleV2 {
+                version: MINI_IR_V2_VERSION,
+                feature_flags: 0,
+                mem_size: 0,
+                entry_func: 0,
+                functions: vec![FunctionV2 {
+                    name: b"cast_test".to_vec(),
+                    value_types: vec![src_ty, dst_ty],
+                    param_count: 1,
+                    ret_ty: dst_ty,
+                    blocks: vec![BlockV2 {
+                        params: vec![0],
+                        instrs: vec![InstrV2::Cast {
+                            dst: 1,
+                            op,
+                            src_ty,
+                            dst_ty,
+                            src: 0,
+                        }],
+                        term: TermV2::Return { val: 1 },
+                    }],
+                }],
+            };
+            let art = compile_v2_aarch64_verified(&m)
+                .unwrap_or_else(|e| panic!("cast {op:?} {src_ty:?}->{dst_ty:?} failed: {e:?}"));
+            assert!(validate_aarch64_v2(&art.opt_module, &art.plan, &art.code_bytes));
+        }
+
+        // All 4 memory widths (signed + unsigned loads and stores).
+        let mem_cases = [
+            (MemWidth::Byte, false, IntTy::U8),
+            (MemWidth::Byte, true, IntTy::I8),
+            (MemWidth::Byte, true, IntTy::I16),
+            (MemWidth::Byte, true, IntTy::I32),
+            (MemWidth::Byte, true, IntTy::I64),
+            (MemWidth::Half, false, IntTy::U16),
+            (MemWidth::Half, true, IntTy::I16),
+            (MemWidth::Half, true, IntTy::I32),
+            (MemWidth::Half, true, IntTy::I64),
+            (MemWidth::Word, false, IntTy::U32),
+            (MemWidth::Word, true, IntTy::I32),
+            (MemWidth::Word, true, IntTy::I64),
+            (MemWidth::DWord, false, IntTy::U64),
+            (MemWidth::DWord, true, IntTy::I64),
+        ];
+        for (width, signed, dst_ty) in mem_cases {
+            let m = ModuleV2 {
+                version: MINI_IR_V2_VERSION,
+                feature_flags: 0,
+                mem_size: 16,
+                entry_func: 0,
+                functions: vec![FunctionV2 {
+                    name: b"mem_test".to_vec(),
+                    value_types: vec![IntTy::U32, dst_ty],
+                    param_count: 1,
+                    ret_ty: dst_ty,
+                    blocks: vec![BlockV2 {
+                        params: vec![0],
+                        instrs: vec![
+                            InstrV2::Load {
+                                dst: 1,
+                                width,
+                                signed,
+                                dst_ty,
+                                addr: 0,
+                            },
+                            InstrV2::Store {
+                                width,
+                                addr: 0,
+                                val: 1,
+                            },
+                        ],
+                        term: TermV2::Return { val: 1 },
+                    }],
+                }],
+            };
+            let art = compile_v2_aarch64_verified(&m).unwrap_or_else(|e| {
+                panic!("mem {width:?} signed={signed} dst={dst_ty:?} failed: {e:?}")
+            });
+            assert!(validate_aarch64_v2(&art.opt_module, &art.plan, &art.code_bytes));
+        }
+    }
+
+    #[test]
+    fn aarch64_trap_boot_image_and_gate2_mutations() {
+        use magnetite_ir_v2::MINI_IR_V2_FEATURE_TRAP;
+        use magnetite_v2_validator::{
+            build_aarch64_v2_boot_image, decode_a64_bytes, encode_a64_instr, A64Instr,
+            AArch64BootImageConfig, AArch64ValLoc, REG_X18, REG_X28,
+        };
+
+        // 1. TermV2::Trap with pre-trap store must emit store + inline `b .` (`0x1400_0000`).
+        let trap_mod = ModuleV2 {
+            version: MINI_IR_V2_VERSION,
+            feature_flags: MINI_IR_V2_FEATURE_TRAP,
+            mem_size: 8,
+            entry_func: 0,
+            functions: vec![FunctionV2 {
+                name: b"store_then_trap".to_vec(),
+                value_types: vec![IntTy::U32, IntTy::U32],
+                param_count: 1,
+                ret_ty: IntTy::U32,
+                blocks: vec![BlockV2 {
+                    params: vec![0],
+                    instrs: vec![
+                        InstrV2::Const { dst: 1, ty: IntTy::U32, val: 0xDEAD_BEEF },
+                        InstrV2::Store { width: MemWidth::Word, addr: 0, val: 1 },
+                    ],
+                    term: TermV2::Trap,
+                }],
+            }],
+        };
+        let trap_art = compile_v2_aarch64_verified(&trap_mod)
+            .expect("store-then-trap must pass AArch64 Gate 1 + Gate 2");
+        let trap_end = (trap_art.plan.funcs[0].blocks[0].end_idx as usize) * 4;
+        assert_eq!(
+            &trap_art.code_bytes[trap_end - 4..trap_end],
+            &0x1400_0000u32.to_le_bytes()
+        );
+        // Dropping `b .` (replacing with `ret`) must fail Gate 2.
+        let mut dropped_trap = trap_art.code_bytes.clone();
+        dropped_trap[trap_end - 4..trap_end].copy_from_slice(&0xD65F_03C0u32.to_le_bytes());
+        assert!(!validate_aarch64_v2(&trap_art.opt_module, &trap_art.plan, &dropped_trap));
+        // Dropping the pre-trap store (replacing with `orr xzr, xzr, xzr` nop) must fail Gate 2.
+        let trap_start = (trap_art.plan.funcs[0].blocks[0].start_idx as usize) * 4;
+        let mut dropped_store = trap_art.code_bytes.clone();
+        let mut found_store = false;
+        for off in (trap_start..trap_end).step_by(4) {
+            let w = u32::from_le_bytes([
+                dropped_store[off],
+                dropped_store[off + 1],
+                dropped_store[off + 2],
+                dropped_store[off + 3],
+            ]);
+            if (w & 0xFFC0_0000) == 0xB900_0000 {
+                dropped_store[off..off + 4]
+                    .copy_from_slice(&encode_a64_instr(A64Instr::OrrReg {
+                        sf: true,
+                        rd: 31,
+                        rn: 31,
+                        rm: 31,
+                    })
+                    .to_le_bytes());
+                found_store = true;
+                break;
+            }
+        }
+        assert!(found_store, "expected StrW in store_then_trap block");
+        assert!(!validate_aarch64_v2(&trap_art.opt_module, &trap_art.plan, &dropped_store));
+
+        // 2. Boot image builder positive + invalid config / recursion rejection.
+        let mem_mod = sample_u64_mem_module();
+        let mem_art = compile_v2_aarch64_verified(&mem_mod).unwrap();
+        let good_cfg = AArch64BootImageConfig {
+            image_base: 0x0000_0000_4000_0000,
+            stack_top: 0x0000_0000_4001_0000,
+            stack_budget: 0x1000,
+            mem_base: 0x0000_0000_4002_0000,
+            args_base: 0x0000_0000_4003_0000,
+        };
+        let img = build_aarch64_v2_boot_image(
+            &mem_mod,
+            &mem_art.opt_module,
+            &mem_art.opt_cert,
+            &mem_art.plan,
+            &mem_art.code_bytes,
+            good_cfg,
+        )
+        .expect("valid AArch64 boot image config must succeed");
+        assert_eq!(
+            &img.image_bytes[img.stub_bytes_len as usize..],
+            mem_art.code_bytes.as_slice()
+        );
+        let stub_instrs = decode_a64_bytes(&img.image_bytes[..img.stub_bytes_len as usize])
+            .expect("boot stub must decode cleanly");
+        assert_eq!(stub_instrs.last(), Some(&A64Instr::B { imm26: 0 }));
+
+        // Boot image builder rejects recursive module (`fib_rec`).
+        let fib_rec_mod = ModuleV2 {
+            version: MINI_IR_V2_VERSION,
+            feature_flags: 0,
+            mem_size: 0,
+            entry_func: 0,
+            functions: vec![FunctionV2 {
+                name: b"rec".to_vec(),
+                value_types: vec![IntTy::U32, IntTy::U32],
+                param_count: 1,
+                ret_ty: IntTy::U32,
+                blocks: vec![BlockV2 {
+                    params: vec![0],
+                    instrs: vec![InstrV2::Call { dst: 1, callee: 0, args: vec![0] }],
+                    term: TermV2::Return { val: 1 },
+                }],
+            }],
+        };
+        let rec_art = compile_v2_aarch64_verified(&fib_rec_mod).unwrap();
+        assert_eq!(
+            build_aarch64_v2_boot_image(
+                &fib_rec_mod,
+                &rec_art.opt_module,
+                &rec_art.opt_cert,
+                &rec_art.plan,
+                &rec_art.code_bytes,
+                good_cfg,
+            ),
+            None
+        );
+
+        // Misaligned image_base / stack_top / mem_base / args_base rejected.
+        for bad_cfg in [
+            AArch64BootImageConfig { image_base: 0x4000_0002, ..good_cfg },
+            AArch64BootImageConfig { stack_top: 0x4001_0008, ..good_cfg },
+            AArch64BootImageConfig { mem_base: 0x4002_0004, ..good_cfg },
+            AArch64BootImageConfig { args_base: 0x4003_0004, ..good_cfg },
+            // Insufficient stack budget
+            AArch64BootImageConfig { stack_budget: 0, ..good_cfg },
+            // Overlapping regions
+            AArch64BootImageConfig { mem_base: 0x4000_0000, ..good_cfg },
+            AArch64BootImageConfig { args_base: 0x4002_0000, ..good_cfg },
+        ] {
+            assert_eq!(
+                build_aarch64_v2_boot_image(
+                    &mem_mod,
+                    &mem_art.opt_module,
+                    &mem_art.opt_cert,
+                    &mem_art.plan,
+                    &mem_art.code_bytes,
+                    bad_cfg,
+                ),
+                None
+            );
+        }
+
+        // 3. Gate 2 mutations on gcd: wrong opcode, wrong branch offset, mutated byte, x18, frame, missing x28.
+        let gcd = sample_gcd_module();
+        let art = compile_v2_aarch64_verified(&gcd).unwrap();
+
+        // Wrong branch offset on cbz.
+        let mut bad_br = art.code_bytes.clone();
+        let br_off = (art.plan.funcs[0].blocks[1].br_idx as usize) * 4;
+        let br_w = u32::from_le_bytes([
+            bad_br[br_off],
+            bad_br[br_off + 1],
+            bad_br[br_off + 2],
+            bad_br[br_off + 3],
+        ]);
+        bad_br[br_off..br_off + 4].copy_from_slice(&(br_w + (1 << 5)).to_le_bytes());
+        assert!(!validate_aarch64_v2(&art.opt_module, &art.plan, &bad_br));
+
+        // Wrong opcode on ret.
+        let mut bad_ret = art.code_bytes.clone();
+        let len = bad_ret.len();
+        bad_ret[len - 4] ^= 0x01;
+        assert!(!validate_aarch64_v2(&art.opt_module, &art.plan, &bad_ret));
+
+        // Dropped narrow mask on U8 Add.
+        let u8_add = ModuleV2 {
+            version: MINI_IR_V2_VERSION,
+            feature_flags: 0,
+            mem_size: 0,
+            entry_func: 0,
+            functions: vec![FunctionV2 {
+                name: b"u8_add".to_vec(),
+                value_types: vec![IntTy::U8, IntTy::U8, IntTy::U8],
+                param_count: 2,
+                ret_ty: IntTy::U8,
+                blocks: vec![BlockV2 {
+                    params: vec![0, 1],
+                    instrs: vec![InstrV2::Binary {
+                        dst: 2,
+                        op: BinOpV2::Add,
+                        op_ty: IntTy::U8,
+                        lhs: 0,
+                        rhs: 1,
+                    }],
+                    term: TermV2::Return { val: 2 },
+                }],
+            }],
+        };
+        let u8_art = compile_v2_aarch64_verified(&u8_add).unwrap();
+        let mut dropped_mask = u8_art.code_bytes.clone();
+        let bstart = (u8_art.plan.funcs[0].blocks[0].start_idx as usize) * 4;
+        let bend = (u8_art.plan.funcs[0].blocks[0].end_idx as usize) * 4;
+        let mut found_and = false;
+        for off in (bstart..bend).step_by(4) {
+            let w = u32::from_le_bytes([
+                dropped_mask[off],
+                dropped_mask[off + 1],
+                dropped_mask[off + 2],
+                dropped_mask[off + 3],
+            ]);
+            if (w & 0xFF00_0000) == 0x0A00_0000 {
+                // Replace `and wd, wd, w11` with `orr xd, xzr, xd` (drops mask!)
+                let rd = (w & 0x1F) as u8;
+                dropped_mask[off..off + 4].copy_from_slice(
+                    &encode_a64_instr(A64Instr::OrrReg {
+                        sf: true,
+                        rd,
+                        rn: 31,
+                        rm: rd,
+                    })
+                    .to_le_bytes(),
+                );
+                found_and = true;
+                break;
+            }
+        }
+        assert!(found_and, "expected AndReg mask for u8 add");
+        assert!(!validate_aarch64_v2(&u8_art.opt_module, &u8_art.plan, &dropped_mask));
+
+        // Plan mutation: x18 in param_locs must fail Gate 2.
+        let mut bad_x18 = art.plan.clone();
+        bad_x18.funcs[0].blocks[1].param_locs[0] = AArch64ValLoc::Reg64(REG_X18);
+        assert!(!validate_aarch64_v2(&art.opt_module, &bad_x18, &art.code_bytes));
+
+        // Plan mutation: misaligned frame_bytes.
+        let mut bad_frame = art.plan.clone();
+        bad_frame.funcs[0].frame_bytes += 8;
+        assert!(!validate_aarch64_v2(&art.opt_module, &bad_frame, &art.code_bytes));
+
+        // Plan mutation: missing x28 in saved_regs when mem_size > 0.
+        let mut bad_mem_plan = mem_art.plan.clone();
+        bad_mem_plan.funcs[0].saved_regs.retain(|&r| r != REG_X28);
+        assert!(!validate_aarch64_v2(
+            &mem_art.opt_module,
+            &bad_mem_plan,
+            &mem_art.code_bytes
+        ));
     }
 }

@@ -3239,6 +3239,1216 @@ def eval_v2_module
               EvalOutcomeV2 (core.convert.FromSame EvalErrorV2) residual
   else ok (core.result.Result.Err EvalErrorV2.InvalidModule)
 
+/-- [magnetite_v2_validator::aarch64_image::AArch64BootImageConfig]
+    Source: 'crates/magnetite-v2-validator/src/aarch64_image.rs', lines 15:0-27:1
+    Visibility: public -/
+structure magnetite_v2_validator.aarch64_image.AArch64BootImageConfig where
+  image_base : Std.U64
+  stack_top : Std.U64
+  stack_budget : Std.U64
+  mem_base : Std.U64
+  args_base : Std.U64
+
+/-- [magnetite_v2_validator::aarch64_image::AArch64BootImage]
+    Source: 'crates/magnetite-v2-validator/src/aarch64_image.rs', lines 31:0-42:1
+    Visibility: public -/
+structure magnetite_v2_validator.aarch64_image.AArch64BootImage where
+  image_bytes : alloc.vec.Vec Std.U8
+  stub_bytes_len : Std.U32
+  halt_offset : Std.U32
+  static_peak_stack : Std.U32
+  arg_count : Std.U32
+
+/-- [magnetite_v2_validator::aarch64_image::max_u32]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_image.rs', lines 44:0-50:1 -/
+def magnetite_v2_validator.aarch64_image.max_u32
+  (a : Std.U32) (b : Std.U32) : Result Std.U32 := do
+  if a >= b
+  then ok a
+  else ok b
+
+/-- [magnetite_v2_validator::aarch64_val::AArch64ValLoc]
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 18:0-21:1
+    Visibility: public -/
+@[discriminant isize]
+inductive magnetite_v2_validator.aarch64_val.AArch64ValLoc where
+| Reg64 : Std.U8 → magnetite_v2_validator.aarch64_val.AArch64ValLoc
+| Spill64 : Std.U32 → magnetite_v2_validator.aarch64_val.AArch64ValLoc
+
+/-- [magnetite_v2_validator::aarch64_val::AArch64BlockPlan]
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 25:0-36:1
+    Visibility: public -/
+structure magnetite_v2_validator.aarch64_val.AArch64BlockPlan where
+  start_idx : Std.U32
+  end_idx : Std.U32
+  br_idx : Std.U32
+  else_stub_idx : Std.U32
+  param_locs : alloc.vec.Vec magnetite_v2_validator.aarch64_val.AArch64ValLoc
+
+/-- [magnetite_v2_validator::aarch64_val::AArch64FuncPlan]
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 40:0-48:1
+    Visibility: public -/
+structure magnetite_v2_validator.aarch64_val.AArch64FuncPlan where
+  entry_idx : Std.U32
+  frame_bytes : Std.U32
+  spill_slots : Std.U32
+  saved_regs : alloc.vec.Vec Std.U8
+  blocks : alloc.vec.Vec magnetite_v2_validator.aarch64_val.AArch64BlockPlan
+
+/-- [magnetite_v2_validator::aarch64_val::AArch64Plan]
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 52:0-54:1
+    Visibility: public -/
+structure magnetite_v2_validator.aarch64_val.AArch64Plan where
+  funcs : alloc.vec.Vec magnetite_v2_validator.aarch64_val.AArch64FuncPlan
+
+mutual
+
+/-- [magnetite_v2_validator::aarch64_image::static_peak_instrs_at]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_image.rs', lines 52:0-75:1 -/
+def magnetite_v2_validator.aarch64_image.static_peak_instrs_at
+  (orig : ModuleV2) (plan : magnetite_v2_validator.aarch64_val.AArch64Plan)
+  (limit : Std.Usize) (instrs : Slice InstrV2) (i : Std.Usize) :
+  Result (Option Std.U32)
+  := do
+  let i1 := Slice.len instrs
+  if i >= i1
+  then ok (some 0#u32)
+  else
+    let i2 ← i + 1#usize
+    let o ←
+      magnetite_v2_validator.aarch64_image.static_peak_instrs_at orig plan
+        limit instrs i2
+    match o with
+    | none => ok none
+    | some rest_max =>
+      let iv ← Slice.index_usize instrs i
+      match iv with
+      | InstrV2.Const _ _ _ => ok o
+      | InstrV2.Copy _ _ => ok o
+      | InstrV2.Binary _ _ _ _ _ => ok o
+      | InstrV2.Cast _ _ _ _ _ => ok o
+      | InstrV2.Load _ _ _ _ _ => ok o
+      | InstrV2.Store _ _ _ => ok o
+      | InstrV2.Call _ callee _ =>
+        let i3 ← lift (UScalar.cast .Usize callee)
+        let o1 ←
+          magnetite_v2_validator.aarch64_image.static_peak_stack_aux orig plan
+            limit i3
+        match o1 with
+        | none => ok none
+        | some c_peak =>
+          let i4 ←
+            magnetite_v2_validator.aarch64_image.max_u32 c_peak rest_max
+          ok (some i4)
+partial_fixpoint
+
+/-- [magnetite_v2_validator::aarch64_image::static_peak_blocks_at]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_image.rs', lines 77:0-95:1 -/
+def magnetite_v2_validator.aarch64_image.static_peak_blocks_at
+  (orig : ModuleV2) (plan : magnetite_v2_validator.aarch64_val.AArch64Plan)
+  (limit : Std.Usize) (blocks : Slice BlockV2) (bi : Std.Usize) :
+  Result (Option Std.U32)
+  := do
+  let i := Slice.len blocks
+  if bi >= i
+  then ok (some 0#u32)
+  else
+    let bv ← Slice.index_usize blocks bi
+    let s := alloc.vec.Vec.deref bv.instrs
+    let o ←
+      magnetite_v2_validator.aarch64_image.static_peak_instrs_at orig plan
+        limit s 0#usize
+    match o with
+    | none => ok none
+    | some b_max =>
+      let i1 ← bi + 1#usize
+      let o1 ←
+        magnetite_v2_validator.aarch64_image.static_peak_blocks_at orig plan
+          limit blocks i1
+      match o1 with
+      | none => ok none
+      | some rest_max =>
+        let i2 ← magnetite_v2_validator.aarch64_image.max_u32 b_max rest_max
+        ok (some i2)
+partial_fixpoint
+
+/-- [magnetite_v2_validator::aarch64_image::static_peak_stack_aux]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_image.rs', lines 97:0-119:1 -/
+def magnetite_v2_validator.aarch64_image.static_peak_stack_aux
+  (orig : ModuleV2) (plan : magnetite_v2_validator.aarch64_val.AArch64Plan)
+  (limit : Std.Usize) (fi : Std.Usize) :
+  Result (Option Std.U32)
+  := do
+  if limit = 0#usize
+  then ok none
+  else
+    let i := alloc.vec.Vec.len orig.functions
+    if fi >= i
+    then ok none
+    else
+      let i1 := alloc.vec.Vec.len plan.funcs
+      if fi >= i1
+      then ok none
+      else
+        let f ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+            FunctionV2) orig.functions fi
+        let afp ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+            magnetite_v2_validator.aarch64_val.AArch64FuncPlan) plan.funcs fi
+        let i2 ← limit - 1#usize
+        let s := alloc.vec.Vec.deref f.blocks
+        let o ←
+          magnetite_v2_validator.aarch64_image.static_peak_blocks_at orig plan
+            i2 s 0#usize
+        match o with
+        | none => ok none
+        | some sub_max =>
+          let i3 ← core.num.U32.MAX - afp.frame_bytes
+          if sub_max > i3
+          then ok none
+          else let i4 ← afp.frame_bytes + sub_max
+               ok (some i4)
+partial_fixpoint
+
+end
+
+/-- [magnetite_v2_validator::aarch64_image::aarch64_static_peak_stack_v2]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_image.rs', lines 123:0-125:1
+    Visibility: public -/
+def magnetite_v2_validator.aarch64_image.aarch64_static_peak_stack_v2
+  (orig : ModuleV2) (plan : magnetite_v2_validator.aarch64_val.AArch64Plan)
+  (fi : Std.Usize) :
+  Result (Option Std.U32)
+  := do
+  let i := alloc.vec.Vec.len orig.functions
+  magnetite_v2_validator.aarch64_image.static_peak_stack_aux orig plan i fi
+
+/-- [magnetite_v2_validator::aarch64_image::regions_disjoint]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_image.rs', lines 127:0-129:1 -/
+def magnetite_v2_validator.aarch64_image.regions_disjoint
+  (lo1 : Std.U64) (hi1 : Std.U64) (lo2 : Std.U64) (hi2 : Std.U64) :
+  Result Bool
+  := do
+  if lo1 = hi1
+  then ok true
+  else
+    if lo2 = hi2
+    then ok true
+    else if hi1 <= lo2
+         then ok true
+         else ok (hi2 <= lo1)
+
+/-- [magnetite_v2_validator::aarch64_image::emit_word_le]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_image.rs', lines 131:0-136:1 -/
+def magnetite_v2_validator.aarch64_image.emit_word_le
+  (out : alloc.vec.Vec Std.U8) (w : Std.U32) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  let i ← lift (w &&& 255#u32)
+  let i1 ← lift (UScalar.cast .U8 i)
+  let out1 ← alloc.vec.Vec.push out i1
+  let i2 ← w >>> 8#i32
+  let i3 ← lift (i2 &&& 255#u32)
+  let i4 ← lift (UScalar.cast .U8 i3)
+  let out2 ← alloc.vec.Vec.push out1 i4
+  let i5 ← w >>> 16#i32
+  let i6 ← lift (i5 &&& 255#u32)
+  let i7 ← lift (UScalar.cast .U8 i6)
+  let out3 ← alloc.vec.Vec.push out2 i7
+  let i8 ← w >>> 24#i32
+  let i9 ← lift (i8 &&& 255#u32)
+  let i10 ← lift (UScalar.cast .U8 i9)
+  alloc.vec.Vec.push out3 i10
+
+/-- [magnetite_v2_validator::aarch64_isa::sf_bit]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_isa.rs', lines 268:0-274:1 -/
+def magnetite_v2_validator.aarch64_isa.sf_bit
+  (sf : Bool) : Result Std.U32 := do
+  if sf
+  then ok 2147483648#u32
+  else ok 0#u32
+
+/-- [magnetite_v2_validator::aarch64_isa::A64Instr]
+    Source: 'crates/magnetite-v2-validator/src/aarch64_isa.rs', lines 58:0-238:1
+    Visibility: public -/
+@[discriminant isize]
+inductive magnetite_v2_validator.aarch64_isa.A64Instr where
+| Movz :
+  Bool →
+  Std.U8 →
+  Std.U16 →
+  Std.U8 →
+  magnetite_v2_validator.aarch64_isa.A64Instr
+| Movk :
+  Bool →
+  Std.U8 →
+  Std.U16 →
+  Std.U8 →
+  magnetite_v2_validator.aarch64_isa.A64Instr
+| OrrReg :
+  Bool →
+  Std.U8 →
+  Std.U8 →
+  Std.U8 →
+  magnetite_v2_validator.aarch64_isa.A64Instr
+| AndReg :
+  Bool →
+  Std.U8 →
+  Std.U8 →
+  Std.U8 →
+  magnetite_v2_validator.aarch64_isa.A64Instr
+| EorReg :
+  Bool →
+  Std.U8 →
+  Std.U8 →
+  Std.U8 →
+  magnetite_v2_validator.aarch64_isa.A64Instr
+| AddReg :
+  Bool →
+  Std.U8 →
+  Std.U8 →
+  Std.U8 →
+  magnetite_v2_validator.aarch64_isa.A64Instr
+| SubReg :
+  Bool →
+  Std.U8 →
+  Std.U8 →
+  Std.U8 →
+  magnetite_v2_validator.aarch64_isa.A64Instr
+| SubsReg :
+  Bool →
+  Std.U8 →
+  Std.U8 →
+  Std.U8 →
+  magnetite_v2_validator.aarch64_isa.A64Instr
+| AddExtUxtw :
+  Std.U8 →
+  Std.U8 →
+  Std.U8 →
+  magnetite_v2_validator.aarch64_isa.A64Instr
+| AddImm :
+  Bool →
+  Std.U8 →
+  Std.U8 →
+  Std.U16 →
+  magnetite_v2_validator.aarch64_isa.A64Instr
+| SubImm :
+  Bool →
+  Std.U8 →
+  Std.U8 →
+  Std.U16 →
+  magnetite_v2_validator.aarch64_isa.A64Instr
+| Lslv :
+  Bool →
+  Std.U8 →
+  Std.U8 →
+  Std.U8 →
+  magnetite_v2_validator.aarch64_isa.A64Instr
+| Lsrv :
+  Bool →
+  Std.U8 →
+  Std.U8 →
+  Std.U8 →
+  magnetite_v2_validator.aarch64_isa.A64Instr
+| Asrv :
+  Bool →
+  Std.U8 →
+  Std.U8 →
+  Std.U8 →
+  magnetite_v2_validator.aarch64_isa.A64Instr
+| Csinc :
+  Bool →
+  Std.U8 →
+  Std.U8 →
+  Std.U8 →
+  Std.U8 →
+  magnetite_v2_validator.aarch64_isa.A64Instr
+| Sbfm :
+  Bool →
+  Std.U8 →
+  Std.U8 →
+  Std.U8 →
+  Std.U8 →
+  magnetite_v2_validator.aarch64_isa.A64Instr
+| Ldrb : Std.U8 → Std.U8 → magnetite_v2_validator.aarch64_isa.A64Instr
+| Ldrh : Std.U8 → Std.U8 → magnetite_v2_validator.aarch64_isa.A64Instr
+| LdrW : Std.U8 → Std.U8 → magnetite_v2_validator.aarch64_isa.A64Instr
+| LdrsbW : Std.U8 → Std.U8 → magnetite_v2_validator.aarch64_isa.A64Instr
+| LdrshW : Std.U8 → Std.U8 → magnetite_v2_validator.aarch64_isa.A64Instr
+| LdrsbX : Std.U8 → Std.U8 → magnetite_v2_validator.aarch64_isa.A64Instr
+| LdrshX : Std.U8 → Std.U8 → magnetite_v2_validator.aarch64_isa.A64Instr
+| LdrswX : Std.U8 → Std.U8 → magnetite_v2_validator.aarch64_isa.A64Instr
+| Strb : Std.U8 → Std.U8 → magnetite_v2_validator.aarch64_isa.A64Instr
+| Strh : Std.U8 → Std.U8 → magnetite_v2_validator.aarch64_isa.A64Instr
+| StrW : Std.U8 → Std.U8 → magnetite_v2_validator.aarch64_isa.A64Instr
+| LdrXImm :
+  Std.U8 →
+  Std.U8 →
+  Std.U16 →
+  magnetite_v2_validator.aarch64_isa.A64Instr
+| StrXImm :
+  Std.U8 →
+  Std.U8 →
+  Std.U16 →
+  magnetite_v2_validator.aarch64_isa.A64Instr
+| B : Std.U32 → magnetite_v2_validator.aarch64_isa.A64Instr
+| Bl : Std.U32 → magnetite_v2_validator.aarch64_isa.A64Instr
+| Cbz :
+  Bool →
+  Std.U8 →
+  Std.U32 →
+  magnetite_v2_validator.aarch64_isa.A64Instr
+| Cbnz :
+  Bool →
+  Std.U8 →
+  Std.U32 →
+  magnetite_v2_validator.aarch64_isa.A64Instr
+| Ret : magnetite_v2_validator.aarch64_isa.A64Instr
+
+/-- [magnetite_v2_validator::aarch64_isa::encode_a64_instr]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_isa.rs', lines 287:0-471:1
+    Visibility: public -/
+def magnetite_v2_validator.aarch64_isa.encode_a64_instr
+  (instr : magnetite_v2_validator.aarch64_isa.A64Instr) : Result Std.U32 := do
+  match instr with
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Movz sf rd imm16 hw =>
+    let i ← magnetite_v2_validator.aarch64_isa.sf_bit sf
+    let i1 ← lift (i ||| 1384120320#u32)
+    let i2 ← lift (UScalar.cast .U32 hw)
+    let i3 ← lift (i2 &&& 3#u32)
+    let i4 ← i3 <<< 21#i32
+    let i5 ← lift (i1 ||| i4)
+    let i6 ← lift (UScalar.cast .U32 imm16)
+    let i7 ← i6 <<< 5#i32
+    let i8 ← lift (i5 ||| i7)
+    let i9 ← lift (UScalar.cast .U32 rd)
+    let i10 ← lift (i9 &&& 31#u32)
+    ok (i8 ||| i10)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Movk sf rd imm16 hw =>
+    let i ← magnetite_v2_validator.aarch64_isa.sf_bit sf
+    let i1 ← lift (i ||| 1920991232#u32)
+    let i2 ← lift (UScalar.cast .U32 hw)
+    let i3 ← lift (i2 &&& 3#u32)
+    let i4 ← i3 <<< 21#i32
+    let i5 ← lift (i1 ||| i4)
+    let i6 ← lift (UScalar.cast .U32 imm16)
+    let i7 ← i6 <<< 5#i32
+    let i8 ← lift (i5 ||| i7)
+    let i9 ← lift (UScalar.cast .U32 rd)
+    let i10 ← lift (i9 &&& 31#u32)
+    ok (i8 ||| i10)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.OrrReg sf rd rn rm =>
+    let i ← magnetite_v2_validator.aarch64_isa.sf_bit sf
+    let i1 ← lift (i ||| 704643072#u32)
+    let i2 ← lift (UScalar.cast .U32 rm)
+    let i3 ← lift (i2 &&& 31#u32)
+    let i4 ← i3 <<< 16#i32
+    let i5 ← lift (i1 ||| i4)
+    let i6 ← lift (UScalar.cast .U32 rn)
+    let i7 ← lift (i6 &&& 31#u32)
+    let i8 ← i7 <<< 5#i32
+    let i9 ← lift (i5 ||| i8)
+    let i10 ← lift (UScalar.cast .U32 rd)
+    let i11 ← lift (i10 &&& 31#u32)
+    ok (i9 ||| i11)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.AndReg sf rd rn rm =>
+    let i ← magnetite_v2_validator.aarch64_isa.sf_bit sf
+    let i1 ← lift (i ||| 167772160#u32)
+    let i2 ← lift (UScalar.cast .U32 rm)
+    let i3 ← lift (i2 &&& 31#u32)
+    let i4 ← i3 <<< 16#i32
+    let i5 ← lift (i1 ||| i4)
+    let i6 ← lift (UScalar.cast .U32 rn)
+    let i7 ← lift (i6 &&& 31#u32)
+    let i8 ← i7 <<< 5#i32
+    let i9 ← lift (i5 ||| i8)
+    let i10 ← lift (UScalar.cast .U32 rd)
+    let i11 ← lift (i10 &&& 31#u32)
+    ok (i9 ||| i11)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.EorReg sf rd rn rm =>
+    let i ← magnetite_v2_validator.aarch64_isa.sf_bit sf
+    let i1 ← lift (i ||| 1241513984#u32)
+    let i2 ← lift (UScalar.cast .U32 rm)
+    let i3 ← lift (i2 &&& 31#u32)
+    let i4 ← i3 <<< 16#i32
+    let i5 ← lift (i1 ||| i4)
+    let i6 ← lift (UScalar.cast .U32 rn)
+    let i7 ← lift (i6 &&& 31#u32)
+    let i8 ← i7 <<< 5#i32
+    let i9 ← lift (i5 ||| i8)
+    let i10 ← lift (UScalar.cast .U32 rd)
+    let i11 ← lift (i10 &&& 31#u32)
+    ok (i9 ||| i11)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.AddReg sf rd rn rm =>
+    let i ← magnetite_v2_validator.aarch64_isa.sf_bit sf
+    let i1 ← lift (i ||| 184549376#u32)
+    let i2 ← lift (UScalar.cast .U32 rm)
+    let i3 ← lift (i2 &&& 31#u32)
+    let i4 ← i3 <<< 16#i32
+    let i5 ← lift (i1 ||| i4)
+    let i6 ← lift (UScalar.cast .U32 rn)
+    let i7 ← lift (i6 &&& 31#u32)
+    let i8 ← i7 <<< 5#i32
+    let i9 ← lift (i5 ||| i8)
+    let i10 ← lift (UScalar.cast .U32 rd)
+    let i11 ← lift (i10 &&& 31#u32)
+    ok (i9 ||| i11)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.SubReg sf rd rn rm =>
+    let i ← magnetite_v2_validator.aarch64_isa.sf_bit sf
+    let i1 ← lift (i ||| 1258291200#u32)
+    let i2 ← lift (UScalar.cast .U32 rm)
+    let i3 ← lift (i2 &&& 31#u32)
+    let i4 ← i3 <<< 16#i32
+    let i5 ← lift (i1 ||| i4)
+    let i6 ← lift (UScalar.cast .U32 rn)
+    let i7 ← lift (i6 &&& 31#u32)
+    let i8 ← i7 <<< 5#i32
+    let i9 ← lift (i5 ||| i8)
+    let i10 ← lift (UScalar.cast .U32 rd)
+    let i11 ← lift (i10 &&& 31#u32)
+    ok (i9 ||| i11)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.SubsReg sf rd rn rm =>
+    let i ← magnetite_v2_validator.aarch64_isa.sf_bit sf
+    let i1 ← lift (i ||| 1795162112#u32)
+    let i2 ← lift (UScalar.cast .U32 rm)
+    let i3 ← lift (i2 &&& 31#u32)
+    let i4 ← i3 <<< 16#i32
+    let i5 ← lift (i1 ||| i4)
+    let i6 ← lift (UScalar.cast .U32 rn)
+    let i7 ← lift (i6 &&& 31#u32)
+    let i8 ← i7 <<< 5#i32
+    let i9 ← lift (i5 ||| i8)
+    let i10 ← lift (UScalar.cast .U32 rd)
+    let i11 ← lift (i10 &&& 31#u32)
+    ok (i9 ||| i11)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.AddExtUxtw rd rn rm =>
+    let i ← lift (UScalar.cast .U32 rm)
+    let i1 ← lift (i &&& 31#u32)
+    let i2 ← i1 <<< 16#i32
+    let i3 ← lift (2334146560#u32 ||| i2)
+    let i4 ← lift (UScalar.cast .U32 rn)
+    let i5 ← lift (i4 &&& 31#u32)
+    let i6 ← i5 <<< 5#i32
+    let i7 ← lift (i3 ||| i6)
+    let i8 ← lift (UScalar.cast .U32 rd)
+    let i9 ← lift (i8 &&& 31#u32)
+    ok (i7 ||| i9)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.AddImm sf rd rn imm12 =>
+    let i ← magnetite_v2_validator.aarch64_isa.sf_bit sf
+    let i1 ← lift (i ||| 285212672#u32)
+    let i2 ← lift (UScalar.cast .U32 imm12)
+    let i3 ← lift (i2 &&& 4095#u32)
+    let i4 ← i3 <<< 10#i32
+    let i5 ← lift (i1 ||| i4)
+    let i6 ← lift (UScalar.cast .U32 rn)
+    let i7 ← lift (i6 &&& 31#u32)
+    let i8 ← i7 <<< 5#i32
+    let i9 ← lift (i5 ||| i8)
+    let i10 ← lift (UScalar.cast .U32 rd)
+    let i11 ← lift (i10 &&& 31#u32)
+    ok (i9 ||| i11)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.SubImm sf rd rn imm12 =>
+    let i ← magnetite_v2_validator.aarch64_isa.sf_bit sf
+    let i1 ← lift (i ||| 1358954496#u32)
+    let i2 ← lift (UScalar.cast .U32 imm12)
+    let i3 ← lift (i2 &&& 4095#u32)
+    let i4 ← i3 <<< 10#i32
+    let i5 ← lift (i1 ||| i4)
+    let i6 ← lift (UScalar.cast .U32 rn)
+    let i7 ← lift (i6 &&& 31#u32)
+    let i8 ← i7 <<< 5#i32
+    let i9 ← lift (i5 ||| i8)
+    let i10 ← lift (UScalar.cast .U32 rd)
+    let i11 ← lift (i10 &&& 31#u32)
+    ok (i9 ||| i11)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Lslv sf rd rn rm =>
+    let i ← magnetite_v2_validator.aarch64_isa.sf_bit sf
+    let i1 ← lift (i ||| 448798720#u32)
+    let i2 ← lift (UScalar.cast .U32 rm)
+    let i3 ← lift (i2 &&& 31#u32)
+    let i4 ← i3 <<< 16#i32
+    let i5 ← lift (i1 ||| i4)
+    let i6 ← lift (UScalar.cast .U32 rn)
+    let i7 ← lift (i6 &&& 31#u32)
+    let i8 ← i7 <<< 5#i32
+    let i9 ← lift (i5 ||| i8)
+    let i10 ← lift (UScalar.cast .U32 rd)
+    let i11 ← lift (i10 &&& 31#u32)
+    ok (i9 ||| i11)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Lsrv sf rd rn rm =>
+    let i ← magnetite_v2_validator.aarch64_isa.sf_bit sf
+    let i1 ← lift (i ||| 448799744#u32)
+    let i2 ← lift (UScalar.cast .U32 rm)
+    let i3 ← lift (i2 &&& 31#u32)
+    let i4 ← i3 <<< 16#i32
+    let i5 ← lift (i1 ||| i4)
+    let i6 ← lift (UScalar.cast .U32 rn)
+    let i7 ← lift (i6 &&& 31#u32)
+    let i8 ← i7 <<< 5#i32
+    let i9 ← lift (i5 ||| i8)
+    let i10 ← lift (UScalar.cast .U32 rd)
+    let i11 ← lift (i10 &&& 31#u32)
+    ok (i9 ||| i11)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Asrv sf rd rn rm =>
+    let i ← magnetite_v2_validator.aarch64_isa.sf_bit sf
+    let i1 ← lift (i ||| 448800768#u32)
+    let i2 ← lift (UScalar.cast .U32 rm)
+    let i3 ← lift (i2 &&& 31#u32)
+    let i4 ← i3 <<< 16#i32
+    let i5 ← lift (i1 ||| i4)
+    let i6 ← lift (UScalar.cast .U32 rn)
+    let i7 ← lift (i6 &&& 31#u32)
+    let i8 ← i7 <<< 5#i32
+    let i9 ← lift (i5 ||| i8)
+    let i10 ← lift (UScalar.cast .U32 rd)
+    let i11 ← lift (i10 &&& 31#u32)
+    ok (i9 ||| i11)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Csinc sf rd rn rm cond =>
+    let i ← magnetite_v2_validator.aarch64_isa.sf_bit sf
+    let i1 ← lift (i ||| 444597248#u32)
+    let i2 ← lift (UScalar.cast .U32 rm)
+    let i3 ← lift (i2 &&& 31#u32)
+    let i4 ← i3 <<< 16#i32
+    let i5 ← lift (i1 ||| i4)
+    let i6 ← lift (UScalar.cast .U32 cond)
+    let i7 ← lift (i6 &&& 15#u32)
+    let i8 ← i7 <<< 12#i32
+    let i9 ← lift (i5 ||| i8)
+    let i10 ← lift (UScalar.cast .U32 rn)
+    let i11 ← lift (i10 &&& 31#u32)
+    let i12 ← i11 <<< 5#i32
+    let i13 ← lift (i9 ||| i12)
+    let i14 ← lift (UScalar.cast .U32 rd)
+    let i15 ← lift (i14 &&& 31#u32)
+    ok (i13 ||| i15)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Sbfm sf rd rn immr imms =>
+    let n_bit ← if sf
+                  then ok 4194304#u32
+                  else ok 0#u32
+    let i ← magnetite_v2_validator.aarch64_isa.sf_bit sf
+    let i1 ← lift (i ||| 318767104#u32)
+    let i2 ← lift (i1 ||| n_bit)
+    let i3 ← lift (UScalar.cast .U32 immr)
+    let i4 ← lift (i3 &&& 63#u32)
+    let i5 ← i4 <<< 16#i32
+    let i6 ← lift (i2 ||| i5)
+    let i7 ← lift (UScalar.cast .U32 imms)
+    let i8 ← lift (i7 &&& 63#u32)
+    let i9 ← i8 <<< 10#i32
+    let i10 ← lift (i6 ||| i9)
+    let i11 ← lift (UScalar.cast .U32 rn)
+    let i12 ← lift (i11 &&& 31#u32)
+    let i13 ← i12 <<< 5#i32
+    let i14 ← lift (i10 ||| i13)
+    let i15 ← lift (UScalar.cast .U32 rd)
+    let i16 ← lift (i15 &&& 31#u32)
+    ok (i14 ||| i16)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Ldrb rt rn =>
+    let i ← lift (UScalar.cast .U32 rn)
+    let i1 ← lift (i &&& 31#u32)
+    let i2 ← i1 <<< 5#i32
+    let i3 ← lift (960495616#u32 ||| i2)
+    let i4 ← lift (UScalar.cast .U32 rt)
+    let i5 ← lift (i4 &&& 31#u32)
+    ok (i3 ||| i5)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Ldrh rt rn =>
+    let i ← lift (UScalar.cast .U32 rn)
+    let i1 ← lift (i &&& 31#u32)
+    let i2 ← i1 <<< 5#i32
+    let i3 ← lift (2034237440#u32 ||| i2)
+    let i4 ← lift (UScalar.cast .U32 rt)
+    let i5 ← lift (i4 &&& 31#u32)
+    ok (i3 ||| i5)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.LdrW rt rn =>
+    let i ← lift (UScalar.cast .U32 rn)
+    let i1 ← lift (i &&& 31#u32)
+    let i2 ← i1 <<< 5#i32
+    let i3 ← lift (3107979264#u32 ||| i2)
+    let i4 ← lift (UScalar.cast .U32 rt)
+    let i5 ← lift (i4 &&& 31#u32)
+    ok (i3 ||| i5)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.LdrsbW rt rn =>
+    let i ← lift (UScalar.cast .U32 rn)
+    let i1 ← lift (i &&& 31#u32)
+    let i2 ← i1 <<< 5#i32
+    let i3 ← lift (968884224#u32 ||| i2)
+    let i4 ← lift (UScalar.cast .U32 rt)
+    let i5 ← lift (i4 &&& 31#u32)
+    ok (i3 ||| i5)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.LdrshW rt rn =>
+    let i ← lift (UScalar.cast .U32 rn)
+    let i1 ← lift (i &&& 31#u32)
+    let i2 ← i1 <<< 5#i32
+    let i3 ← lift (2042626048#u32 ||| i2)
+    let i4 ← lift (UScalar.cast .U32 rt)
+    let i5 ← lift (i4 &&& 31#u32)
+    ok (i3 ||| i5)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.LdrsbX rt rn =>
+    let i ← lift (UScalar.cast .U32 rn)
+    let i1 ← lift (i &&& 31#u32)
+    let i2 ← i1 <<< 5#i32
+    let i3 ← lift (964689920#u32 ||| i2)
+    let i4 ← lift (UScalar.cast .U32 rt)
+    let i5 ← lift (i4 &&& 31#u32)
+    ok (i3 ||| i5)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.LdrshX rt rn =>
+    let i ← lift (UScalar.cast .U32 rn)
+    let i1 ← lift (i &&& 31#u32)
+    let i2 ← i1 <<< 5#i32
+    let i3 ← lift (2038431744#u32 ||| i2)
+    let i4 ← lift (UScalar.cast .U32 rt)
+    let i5 ← lift (i4 &&& 31#u32)
+    ok (i3 ||| i5)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.LdrswX rt rn =>
+    let i ← lift (UScalar.cast .U32 rn)
+    let i1 ← lift (i &&& 31#u32)
+    let i2 ← i1 <<< 5#i32
+    let i3 ← lift (3112173568#u32 ||| i2)
+    let i4 ← lift (UScalar.cast .U32 rt)
+    let i5 ← lift (i4 &&& 31#u32)
+    ok (i3 ||| i5)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Strb rt rn =>
+    let i ← lift (UScalar.cast .U32 rn)
+    let i1 ← lift (i &&& 31#u32)
+    let i2 ← i1 <<< 5#i32
+    let i3 ← lift (956301312#u32 ||| i2)
+    let i4 ← lift (UScalar.cast .U32 rt)
+    let i5 ← lift (i4 &&& 31#u32)
+    ok (i3 ||| i5)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Strh rt rn =>
+    let i ← lift (UScalar.cast .U32 rn)
+    let i1 ← lift (i &&& 31#u32)
+    let i2 ← i1 <<< 5#i32
+    let i3 ← lift (2030043136#u32 ||| i2)
+    let i4 ← lift (UScalar.cast .U32 rt)
+    let i5 ← lift (i4 &&& 31#u32)
+    ok (i3 ||| i5)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.StrW rt rn =>
+    let i ← lift (UScalar.cast .U32 rn)
+    let i1 ← lift (i &&& 31#u32)
+    let i2 ← i1 <<< 5#i32
+    let i3 ← lift (3103784960#u32 ||| i2)
+    let i4 ← lift (UScalar.cast .U32 rt)
+    let i5 ← lift (i4 &&& 31#u32)
+    ok (i3 ||| i5)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.LdrXImm rt rn imm12 =>
+    let i ← lift (UScalar.cast .U32 imm12)
+    let i1 ← lift (i &&& 4095#u32)
+    let i2 ← i1 <<< 10#i32
+    let i3 ← lift (4181721088#u32 ||| i2)
+    let i4 ← lift (UScalar.cast .U32 rn)
+    let i5 ← lift (i4 &&& 31#u32)
+    let i6 ← i5 <<< 5#i32
+    let i7 ← lift (i3 ||| i6)
+    let i8 ← lift (UScalar.cast .U32 rt)
+    let i9 ← lift (i8 &&& 31#u32)
+    ok (i7 ||| i9)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.StrXImm rt rn imm12 =>
+    let i ← lift (UScalar.cast .U32 imm12)
+    let i1 ← lift (i &&& 4095#u32)
+    let i2 ← i1 <<< 10#i32
+    let i3 ← lift (4177526784#u32 ||| i2)
+    let i4 ← lift (UScalar.cast .U32 rn)
+    let i5 ← lift (i4 &&& 31#u32)
+    let i6 ← i5 <<< 5#i32
+    let i7 ← lift (i3 ||| i6)
+    let i8 ← lift (UScalar.cast .U32 rt)
+    let i9 ← lift (i8 &&& 31#u32)
+    ok (i7 ||| i9)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.B imm26 =>
+    let i ← lift (imm26 &&& 67108863#u32)
+    ok (335544320#u32 ||| i)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Bl imm26 =>
+    let i ← lift (imm26 &&& 67108863#u32)
+    ok (2483027968#u32 ||| i)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Cbz sf rt imm19 =>
+    let i ← magnetite_v2_validator.aarch64_isa.sf_bit sf
+    let i1 ← lift (i ||| 872415232#u32)
+    let i2 ← lift (imm19 &&& 524287#u32)
+    let i3 ← i2 <<< 5#i32
+    let i4 ← lift (i1 ||| i3)
+    let i5 ← lift (UScalar.cast .U32 rt)
+    let i6 ← lift (i5 &&& 31#u32)
+    ok (i4 ||| i6)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Cbnz sf rt imm19 =>
+    let i ← magnetite_v2_validator.aarch64_isa.sf_bit sf
+    let i1 ← lift (i ||| 889192448#u32)
+    let i2 ← lift (imm19 &&& 524287#u32)
+    let i3 ← i2 <<< 5#i32
+    let i4 ← lift (i1 ||| i3)
+    let i5 ← lift (UScalar.cast .U32 rt)
+    let i6 ← lift (i5 &&& 31#u32)
+    ok (i4 ||| i6)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Ret => ok 3596551104#u32
+
+/-- [magnetite_v2_validator::aarch64_image::emit_a64_bytes]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_image.rs', lines 138:0-140:1 -/
+def magnetite_v2_validator.aarch64_image.emit_a64_bytes
+  (out : alloc.vec.Vec Std.U8)
+  (ins : magnetite_v2_validator.aarch64_isa.A64Instr) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  let i ← magnetite_v2_validator.aarch64_isa.encode_a64_instr ins
+  magnetite_v2_validator.aarch64_image.emit_word_le out i
+
+/-- [magnetite_v2_validator::aarch64_image::emit_const64_fixed]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_image.rs', lines 142:0-179:1 -/
+def magnetite_v2_validator.aarch64_image.emit_const64_fixed
+  (out : alloc.vec.Vec Std.U8) (rd : Std.U8) (val : Std.U64) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  let i ← lift (val &&& 65535#u64)
+  let i1 ← lift (UScalar.cast .U16 i)
+  let out1 ←
+    magnetite_v2_validator.aarch64_image.emit_a64_bytes out
+      (magnetite_v2_validator.aarch64_isa.A64Instr.Movz true rd i1 0#u8)
+  let i2 ← val >>> 16#i32
+  let i3 ← lift (i2 &&& 65535#u64)
+  let i4 ← lift (UScalar.cast .U16 i3)
+  let out2 ←
+    magnetite_v2_validator.aarch64_image.emit_a64_bytes out1
+      (magnetite_v2_validator.aarch64_isa.A64Instr.Movk true rd i4 1#u8)
+  let i5 ← val >>> 32#i32
+  let i6 ← lift (i5 &&& 65535#u64)
+  let i7 ← lift (UScalar.cast .U16 i6)
+  let out3 ←
+    magnetite_v2_validator.aarch64_image.emit_a64_bytes out2
+      (magnetite_v2_validator.aarch64_isa.A64Instr.Movk true rd i7 2#u8)
+  let i8 ← val >>> 48#i32
+  let i9 ← lift (i8 &&& 65535#u64)
+  let i10 ← lift (UScalar.cast .U16 i9)
+  magnetite_v2_validator.aarch64_image.emit_a64_bytes out3
+    (magnetite_v2_validator.aarch64_isa.A64Instr.Movk true rd i10 3#u8)
+
+/-- [magnetite_v2_validator::aarch64_image::append_bytes]: loop body 0:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_image.rs', lines 183:4-186:5 -/
+@[rust_loop_body]
+def magnetite_v2_validator.aarch64_image.append_bytes_loop.body
+  (src : Slice Std.U8) (out : alloc.vec.Vec Std.U8) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.U8) × Std.Usize) (alloc.vec.Vec
+    Std.U8))
+  := do
+  let i1 := Slice.len src
+  if i < i1
+  then
+    let i2 ← Slice.index_usize src i
+    let out1 ← alloc.vec.Vec.push out i2
+    let i3 ← i + 1#usize
+    ok (cont (out1, i3))
+  else ok (done out)
+
+/-- [magnetite_v2_validator::aarch64_image::append_bytes]: loop 0:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_image.rs', lines 183:4-186:5 -/
+@[rust_loop]
+def magnetite_v2_validator.aarch64_image.append_bytes_loop
+  (out : alloc.vec.Vec Std.U8) (src : Slice Std.U8) (i : Std.Usize) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  loop
+    (fun (out1, i1) =>
+      magnetite_v2_validator.aarch64_image.append_bytes_loop.body src out1 i1)
+    (out, i)
+
+/-- [magnetite_v2_validator::aarch64_image::append_bytes]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_image.rs', lines 181:0-187:1 -/
+@[reducible]
+def magnetite_v2_validator.aarch64_image.append_bytes
+  (out : alloc.vec.Vec Std.U8) (src : Slice Std.U8) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  magnetite_v2_validator.aarch64_image.append_bytes_loop out src 0#usize
+
+/-- [magnetite_v2_validator::aarch64_image::boot_setup_instr_count]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_image.rs', lines 189:0-194:1 -/
+def magnetite_v2_validator.aarch64_image.boot_setup_instr_count
+  (has_mem : Bool) (arg_count : Std.U32) : Result Std.U32 := do
+  let arg_instrs ← if arg_count > 0#u32
+                     then 4#u32 + arg_count
+                     else ok 0#u32
+  let mem_instrs ← if has_mem
+                     then ok 4#u32
+                     else ok 0#u32
+  let i ← 5#u32 + arg_instrs
+  i + mem_instrs
+
+/-- [magnetite_v2_validator::aarch64_isa::REG_SP]
+    Source: 'crates/magnetite-v2-validator/src/aarch64_isa.rs', lines 37:0-37:26
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.aarch64_isa.REG_SP : Std.U8 := 31#u8
+
+/-- [magnetite_v2_validator::aarch64_isa::REG_X9]
+    Source: 'crates/magnetite-v2-validator/src/aarch64_isa.rs', lines 12:0-12:25
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.aarch64_isa.REG_X9 : Std.U8 := 9#u8
+
+/-- [magnetite_v2_validator::aarch64_isa::REG_X1]
+    Source: 'crates/magnetite-v2-validator/src/aarch64_isa.rs', lines 4:0-4:25
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.aarch64_isa.REG_X1 : Std.U8 := 1#u8
+
+/-- [magnetite_v2_validator::aarch64_isa::REG_X0]
+    Source: 'crates/magnetite-v2-validator/src/aarch64_isa.rs', lines 3:0-3:25
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.aarch64_isa.REG_X0 : Std.U8 := 0#u8
+
+/-- [magnetite_v2_validator::aarch64_image::emit_aarch64_boot_stub_bytes]: loop body 0:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_image.rs', lines 223:8-233:9
+    Visibility: public -/
+@[rust_loop_body]
+def magnetite_v2_validator.aarch64_image.emit_aarch64_boot_stub_bytes_loop.body
+  (arg_count : Std.U32) (start_reg : Std.U8) (out : alloc.vec.Vec Std.U8)
+  (k : Std.U32) :
+  Result (ControlFlow ((alloc.vec.Vec Std.U8) × Std.U32) (alloc.vec.Vec
+    Std.U8))
+  := do
+  if k < arg_count
+  then
+    let i ← lift (UScalar.cast .U8 k)
+    let i1 ← start_reg + i
+    let i2 ← lift (UScalar.cast .U16 k)
+    let out1 ←
+      magnetite_v2_validator.aarch64_image.emit_a64_bytes out
+        (magnetite_v2_validator.aarch64_isa.A64Instr.LdrXImm i1
+        magnetite_v2_validator.aarch64_isa.REG_X9 i2)
+    let k1 ← k + 1#u32
+    ok (cont (out1, k1))
+  else ok (done out)
+
+/-- [magnetite_v2_validator::aarch64_image::emit_aarch64_boot_stub_bytes]: loop 0:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_image.rs', lines 223:8-233:9
+    Visibility: public -/
+@[rust_loop]
+def magnetite_v2_validator.aarch64_image.emit_aarch64_boot_stub_bytes_loop
+  (arg_count : Std.U32) (out : alloc.vec.Vec Std.U8) (start_reg : Std.U8)
+  (k : Std.U32) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  loop
+    (fun (out1, k1) =>
+      magnetite_v2_validator.aarch64_image.emit_aarch64_boot_stub_bytes_loop.body
+      arg_count start_reg out1 k1)
+    (out, k)
+
+/-- [magnetite_v2_validator::aarch64_image::emit_aarch64_boot_stub_bytes]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_image.rs', lines 202:0-246:1
+    Visibility: public -/
+def magnetite_v2_validator.aarch64_image.emit_aarch64_boot_stub_bytes
+  (cfg : magnetite_v2_validator.aarch64_image.AArch64BootImageConfig)
+  (entry_idx : Std.U32) (has_mem : Bool) (arg_count : Std.U32) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  let out ←
+    magnetite_v2_validator.aarch64_image.emit_const64_fixed (alloc.vec.Vec.new
+      Std.U8) magnetite_v2_validator.aarch64_isa.REG_X9 cfg.stack_top
+  let out1 ←
+    magnetite_v2_validator.aarch64_image.emit_a64_bytes out
+      (magnetite_v2_validator.aarch64_isa.A64Instr.AddImm true
+      magnetite_v2_validator.aarch64_isa.REG_SP
+      magnetite_v2_validator.aarch64_isa.REG_X9 0#u16)
+  if arg_count > 0#u32
+  then
+    let out2 ←
+      magnetite_v2_validator.aarch64_image.emit_const64_fixed out1
+        magnetite_v2_validator.aarch64_isa.REG_X9 cfg.args_base
+    let start_reg ←
+      if has_mem
+      then ok magnetite_v2_validator.aarch64_isa.REG_X1
+      else ok magnetite_v2_validator.aarch64_isa.REG_X0
+    let out3 ←
+      magnetite_v2_validator.aarch64_image.emit_aarch64_boot_stub_bytes_loop
+        arg_count out2 start_reg 0#u32
+    let out4 ←
+      if has_mem
+      then
+        magnetite_v2_validator.aarch64_image.emit_const64_fixed out3
+          magnetite_v2_validator.aarch64_isa.REG_X0 cfg.mem_base
+      else ok out3
+    let i ← 2#u32 + entry_idx
+    let out5 ←
+      magnetite_v2_validator.aarch64_image.emit_a64_bytes out4
+        (magnetite_v2_validator.aarch64_isa.A64Instr.Bl i)
+    magnetite_v2_validator.aarch64_image.emit_a64_bytes out5
+      (magnetite_v2_validator.aarch64_isa.A64Instr.B 0#u32)
+  else
+    let out2 ←
+      if has_mem
+      then
+        magnetite_v2_validator.aarch64_image.emit_const64_fixed out1
+          magnetite_v2_validator.aarch64_isa.REG_X0 cfg.mem_base
+      else ok out1
+    let i ← 2#u32 + entry_idx
+    let out3 ←
+      magnetite_v2_validator.aarch64_image.emit_a64_bytes out2
+        (magnetite_v2_validator.aarch64_isa.A64Instr.Bl i)
+    magnetite_v2_validator.aarch64_image.emit_a64_bytes out3
+      (magnetite_v2_validator.aarch64_isa.A64Instr.B 0#u32)
+
+/-- [magnetite_v2_validator::ir_opt::slice_contains_usize]: loop body 0:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1627:4-1634:1 -/
+@[rust_loop_body]
+def magnetite_v2_validator.ir_opt.slice_contains_usize_loop.body
+  (xs : Slice Std.U32) (target : Std.Usize) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len xs
+  if i < i1
+  then
+    let i2 ← Slice.index_usize xs i
+    let i3 ← lift (UScalar.cast .Usize i2)
+    if i3 = target
+    then ok (done true)
+    else let i4 ← i + 1#usize
+         ok (cont i4)
+  else ok (done false)
+
+/-- [magnetite_v2_validator::ir_opt::slice_contains_usize]: loop 0:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1627:4-1634:1 -/
+@[rust_loop]
+def magnetite_v2_validator.ir_opt.slice_contains_usize_loop
+  (xs : Slice Std.U32) (target : Std.Usize) (i : Std.Usize) : Result Bool := do
+  loop
+    (fun i1 => magnetite_v2_validator.ir_opt.slice_contains_usize_loop.body xs
+      target i1)
+    i
+
+/-- [magnetite_v2_validator::ir_opt::slice_contains_usize]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1625:0-1634:1 -/
+@[reducible]
+def magnetite_v2_validator.ir_opt.slice_contains_usize
+  (xs : Slice Std.U32) (target : Std.Usize) : Result Bool := do
+  magnetite_v2_validator.ir_opt.slice_contains_usize_loop xs target 0#usize
+
+/-- [magnetite_v2_validator::ir_opt::OptBlockRule]
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 64:0-80:1
+    Visibility: public -/
+@[discriminant isize]
+inductive magnetite_v2_validator.ir_opt.OptBlockRule where
+| Dead : magnetite_v2_validator.ir_opt.OptBlockRule
+| FoldedTrampoline : magnetite_v2_validator.ir_opt.OptBlockRule
+| Live :
+  Std.U32 →
+  alloc.vec.Vec Std.U32 →
+  alloc.vec.Vec Std.U32 →
+  magnetite_v2_validator.ir_opt.OptBlockRule
+
+/-- [magnetite_v2_validator::ir_opt::OptFuncCert]
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 84:0-86:1
+    Visibility: public -/
+structure magnetite_v2_validator.ir_opt.OptFuncCert where
+  blocks : alloc.vec.Vec magnetite_v2_validator.ir_opt.OptBlockRule
+
+/-- [magnetite_v2_validator::ir_opt::is_hop_referenced_in_live_rules]: loop body 0:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1638:4-1654:1 -/
+@[rust_loop_body]
+def magnetite_v2_validator.ir_opt.is_hop_referenced_in_live_rules_loop.body
+  (func_cert : magnetite_v2_validator.ir_opt.OptFuncCert) (bi : Std.Usize)
+  (j : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := alloc.vec.Vec.len func_cert.blocks
+  if j < i
+  then
+    let obr ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        magnetite_v2_validator.ir_opt.OptBlockRule) func_cert.blocks j
+    match obr with
+    | magnetite_v2_validator.ir_opt.OptBlockRule.Dead =>
+      let j1 ← j + 1#usize
+      ok (cont j1)
+    | magnetite_v2_validator.ir_opt.OptBlockRule.FoldedTrampoline =>
+      let j1 ← j + 1#usize
+      ok (cont j1)
+    | magnetite_v2_validator.ir_opt.OptBlockRule.Live _ edge1_hops edge2_hops
+      =>
+      let s := alloc.vec.Vec.deref edge1_hops
+      let b ← magnetite_v2_validator.ir_opt.slice_contains_usize s bi
+      if b
+      then ok (done true)
+      else
+        let s1 := alloc.vec.Vec.deref edge2_hops
+        let b1 ← magnetite_v2_validator.ir_opt.slice_contains_usize s1 bi
+        if b1
+        then ok (done true)
+        else let j1 ← j + 1#usize
+             ok (cont j1)
+  else ok (done false)
+
+/-- [magnetite_v2_validator::ir_opt::is_hop_referenced_in_live_rules]: loop 0:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1638:4-1654:1 -/
+@[rust_loop]
+def magnetite_v2_validator.ir_opt.is_hop_referenced_in_live_rules_loop
+  (func_cert : magnetite_v2_validator.ir_opt.OptFuncCert) (bi : Std.Usize)
+  (j : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun j1 =>
+      magnetite_v2_validator.ir_opt.is_hop_referenced_in_live_rules_loop.body
+      func_cert bi j1)
+    j
+
+/-- [magnetite_v2_validator::ir_opt::is_hop_referenced_in_live_rules]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1636:0-1654:1 -/
+@[reducible]
+def magnetite_v2_validator.ir_opt.is_hop_referenced_in_live_rules
+  (func_cert : magnetite_v2_validator.ir_opt.OptFuncCert) (bi : Std.Usize) :
+  Result Bool
+  := do
+  magnetite_v2_validator.ir_opt.is_hop_referenced_in_live_rules_loop func_cert
+    bi 0#usize
+
+/-- [magnetite_v2_validator::ir_opt::check_param_types_match_at]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1552:0-1574:1 -/
+def magnetite_v2_validator.ir_opt.check_param_types_match_at
+  (f1 : FunctionV2) (p1 : Slice Std.U32) (f2 : FunctionV2) (p2 : Slice Std.U32)
+  (i : Std.Usize) :
+  Result Bool
+  := do
+  let i1 := Slice.len p1
+  if i >= i1
+  then ok true
+  else
+    let i2 := Slice.len p2
+    if i >= i2
+    then ok false
+    else
+      let i3 ← Slice.index_usize p1 i
+      let a ← lift (UScalar.cast .Usize i3)
+      let i4 ← Slice.index_usize p2 i
+      let b ← lift (UScalar.cast .Usize i4)
+      let i5 := alloc.vec.Vec.len f1.value_types
+      if a >= i5
+      then ok false
+      else
+        let i6 := alloc.vec.Vec.len f2.value_types
+        if b >= i6
+        then ok false
+        else
+          let it ←
+            alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice IntTy)
+              f1.value_types a
+          let it1 ←
+            alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice IntTy)
+              f2.value_types b
+          let b1 ←
+            core.cmp.PartialEq.ne.trait_default
+              IntTy.Insts.CoreCmpPartialEqIntTy it it1
+          if b1
+          then ok false
+          else
+            let i7 ← i + 1#usize
+            magnetite_v2_validator.ir_opt.check_param_types_match_at f1 p1 f2
+              p2 i7
+partial_fixpoint
+
+/-- [magnetite_v2_validator::ir_opt::lookup_live_opt_block]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1438:0-1448:1 -/
+def magnetite_v2_validator.ir_opt.lookup_live_opt_block
+  (func_cert : magnetite_v2_validator.ir_opt.OptFuncCert)
+  (orig_block : Std.U32) :
+  Result (Option Std.U32)
+  := do
+  let bi ← lift (UScalar.cast .Usize orig_block)
+  let i := alloc.vec.Vec.len func_cert.blocks
+  if bi >= i
+  then ok none
+  else
+    let obr ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        magnetite_v2_validator.ir_opt.OptBlockRule) func_cert.blocks bi
+    match obr with
+    | magnetite_v2_validator.ir_opt.OptBlockRule.Dead => ok none
+    | magnetite_v2_validator.ir_opt.OptBlockRule.FoldedTrampoline => ok none
+    | magnetite_v2_validator.ir_opt.OptBlockRule.Live opt_block _ _ =>
+      ok (some opt_block)
+
+/-- [magnetite_v2_validator::ir_opt::is_dead_rule]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1369:0-1375:1 -/
+def magnetite_v2_validator.ir_opt.is_dead_rule
+  (rule : magnetite_v2_validator.ir_opt.OptBlockRule) : Result Bool := do
+  match rule with
+  | magnetite_v2_validator.ir_opt.OptBlockRule.Dead => ok true
+  | magnetite_v2_validator.ir_opt.OptBlockRule.FoldedTrampoline => ok false
+  | magnetite_v2_validator.ir_opt.OptBlockRule.Live _ _ _ => ok false
+
+/-- [magnetite_v2_validator::ir_opt::SymEffect]
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 20:0-36:1
+    Visibility: public -/
+@[discriminant isize]
+inductive magnetite_v2_validator.ir_opt.SymEffect where
+| Load :
+  MemWidth →
+  Bool →
+  IntTy →
+  Std.U32 →
+  magnetite_v2_validator.ir_opt.SymEffect
+| Store :
+  MemWidth →
+  Std.U32 →
+  Std.U32 →
+  magnetite_v2_validator.ir_opt.SymEffect
+| Call :
+  Std.U32 →
+  alloc.vec.Vec Std.U32 →
+  magnetite_v2_validator.ir_opt.SymEffect
+
+/-- [magnetite_v2_validator::ir_opt::IrSymState]
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1033:0-1037:1 -/
+structure magnetite_v2_validator.ir_opt.IrSymState where
+  val_map : alloc.vec.Vec Std.U32
+  val_defined : alloc.vec.Vec Bool
+  effects : alloc.vec.Vec magnetite_v2_validator.ir_opt.SymEffect
+
+/-- [magnetite_v2_validator::ir_opt::map_sym_ids_at]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 961:0-979:1 -/
+def magnetite_v2_validator.ir_opt.map_sym_ids_at
+  (val_map : Slice Std.U32) (val_defined : Slice Bool) (ids : Slice Std.U32)
+  (i : Std.Usize) (out : alloc.vec.Vec Std.U32) :
+  Result (Option (alloc.vec.Vec Std.U32))
+  := do
+  let i1 := Slice.len ids
+  if i >= i1
+  then ok (some out)
+  else
+    let i2 ← Slice.index_usize ids i
+    let id ← lift (UScalar.cast .Usize i2)
+    let i3 := Slice.len val_map
+    if id >= i3
+    then ok none
+    else
+      let i4 := Slice.len val_defined
+      if id >= i4
+      then ok none
+      else
+        let b ← Slice.index_usize val_defined id
+        if b
+        then
+          let i5 ← Slice.index_usize val_map id
+          let out1 ← alloc.vec.Vec.push out i5
+          let i6 ← i + 1#usize
+          magnetite_v2_validator.ir_opt.map_sym_ids_at val_map val_defined ids
+            i6 out1
+        else ok none
+partial_fixpoint
+
+/-- [magnetite_v2_validator::ir_opt::SymCastPlan]
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 832:0-836:1 -/
+@[discriminant isize]
+inductive magnetite_v2_validator.ir_opt.SymCastPlan where
+| Existing : Std.U32 → magnetite_v2_validator.ir_opt.SymCastPlan
+| Const : IntTy → Std.U64 → magnetite_v2_validator.ir_opt.SymCastPlan
+| Node :
+  CastOp →
+  IntTy →
+  IntTy →
+  Std.U32 →
+  magnetite_v2_validator.ir_opt.SymCastPlan
+
 /-- [magnetite_v2_validator::ir_opt::SymNode]
     Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 10:0-16:1
     Visibility: public -/
@@ -3259,6 +4469,348 @@ inductive magnetite_v2_validator.ir_opt.SymNode where
   IntTy →
   Std.U32 →
   magnetite_v2_validator.ir_opt.SymNode
+
+/-- [magnetite_v2_validator::ir_opt::get_sym_node]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 299:0-306:1 -/
+def magnetite_v2_validator.ir_opt.get_sym_node
+  (nodes : Slice magnetite_v2_validator.ir_opt.SymNode) (id : Std.U32) :
+  Result (Option magnetite_v2_validator.ir_opt.SymNode)
+  := do
+  let i ← lift (UScalar.cast .Usize id)
+  let i1 := Slice.len nodes
+  if i < i1
+  then let sn ← Slice.index_usize nodes i
+       ok (some sn)
+  else ok none
+
+/-- [magnetite_v2_validator::ir_opt::get_sym_const]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 308:0-313:1 -/
+def magnetite_v2_validator.ir_opt.get_sym_const
+  (nodes : Slice magnetite_v2_validator.ir_opt.SymNode) (id : Std.U32) :
+  Result (Option (IntTy × Std.U64))
+  := do
+  let o ← magnetite_v2_validator.ir_opt.get_sym_node nodes id
+  match o with
+  | none => ok none
+  | some sn =>
+    match sn with
+    | magnetite_v2_validator.ir_opt.SymNode.Const ty val => ok (some (ty, val))
+    | magnetite_v2_validator.ir_opt.SymNode.Param _ _ => ok none
+    | magnetite_v2_validator.ir_opt.SymNode.EffectVal _ _ => ok none
+    | magnetite_v2_validator.ir_opt.SymNode.Binary _ _ _ _ => ok none
+    | magnetite_v2_validator.ir_opt.SymNode.Cast _ _ _ _ => ok none
+
+/-- [magnetite_v2_validator::ir_opt::plan_sym_cast]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 838:0-931:1 -/
+def magnetite_v2_validator.ir_opt.plan_sym_cast
+  (nodes : Slice magnetite_v2_validator.ir_opt.SymNode) (op : CastOp)
+  (src_ty : IntTy) (dst_ty : IntTy) (src : Std.U32) :
+  Result magnetite_v2_validator.ir_opt.SymCastPlan
+  := do
+  let o ← magnetite_v2_validator.ir_opt.get_sym_const nodes src
+  match o with
+  | none =>
+    let b ← CastOp.Insts.CoreCmpPartialEqCastOp.eq op CastOp.Bitcast
+    if b
+    then
+      let b1 ← IntTy.Insts.CoreCmpPartialEqIntTy.eq src_ty dst_ty
+      if b1
+      then ok (magnetite_v2_validator.ir_opt.SymCastPlan.Existing src)
+      else
+        let o1 ← magnetite_v2_validator.ir_opt.get_sym_node nodes src
+        match o1 with
+        | none =>
+          ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node op src_ty dst_ty
+            src)
+        | some sn =>
+          match sn with
+          | magnetite_v2_validator.ir_opt.SymNode.Const _ _ =>
+            ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node op src_ty dst_ty
+              src)
+          | magnetite_v2_validator.ir_opt.SymNode.Param _ _ =>
+            ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node op src_ty dst_ty
+              src)
+          | magnetite_v2_validator.ir_opt.SymNode.EffectVal _ _ =>
+            ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node op src_ty dst_ty
+              src)
+          | magnetite_v2_validator.ir_opt.SymNode.Binary _ _ _ _ =>
+            ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node op src_ty dst_ty
+              src)
+          | magnetite_v2_validator.ir_opt.SymNode.Cast inner_op inner_src_ty
+            inner_dst_ty inner_src =>
+            let b2 ← IntTy.Insts.CoreCmpPartialEqIntTy.eq inner_dst_ty src_ty
+            if b2
+            then
+              match op with
+              | CastOp.ZExt =>
+                match inner_op with
+                | CastOp.ZExt =>
+                  let i ← IntTy.bit_width inner_src_ty
+                  let i1 ← IntTy.bit_width src_ty
+                  if i < i1
+                  then
+                    let i2 ← IntTy.bit_width dst_ty
+                    if i1 < i2
+                    then
+                      ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                        CastOp.ZExt inner_src_ty dst_ty inner_src)
+                    else
+                      ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                        CastOp.ZExt src_ty dst_ty src)
+                  else
+                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                      CastOp.ZExt src_ty dst_ty src)
+                | CastOp.SExt =>
+                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                    CastOp.ZExt src_ty dst_ty src)
+                | CastOp.Trunc =>
+                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                    CastOp.ZExt src_ty dst_ty src)
+                | CastOp.Bitcast =>
+                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                    CastOp.ZExt src_ty dst_ty src)
+              | CastOp.SExt =>
+                match inner_op with
+                | CastOp.ZExt =>
+                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                    CastOp.SExt src_ty dst_ty src)
+                | CastOp.SExt =>
+                  let i ← IntTy.bit_width inner_src_ty
+                  let i1 ← IntTy.bit_width src_ty
+                  if i < i1
+                  then
+                    let i2 ← IntTy.bit_width dst_ty
+                    if i1 < i2
+                    then
+                      ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                        CastOp.SExt inner_src_ty dst_ty inner_src)
+                    else
+                      ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                        CastOp.SExt src_ty dst_ty src)
+                  else
+                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                      CastOp.SExt src_ty dst_ty src)
+                | CastOp.Trunc =>
+                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                    CastOp.SExt src_ty dst_ty src)
+                | CastOp.Bitcast =>
+                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                    CastOp.SExt src_ty dst_ty src)
+              | CastOp.Trunc =>
+                match inner_op with
+                | CastOp.ZExt =>
+                  let b3 ←
+                    IntTy.Insts.CoreCmpPartialEqIntTy.eq inner_src_ty dst_ty
+                  if b3
+                  then
+                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Existing
+                      inner_src)
+                  else
+                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                      CastOp.Trunc src_ty dst_ty src)
+                | CastOp.SExt =>
+                  let b3 ←
+                    IntTy.Insts.CoreCmpPartialEqIntTy.eq inner_src_ty dst_ty
+                  if b3
+                  then
+                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Existing
+                      inner_src)
+                  else
+                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                      CastOp.Trunc src_ty dst_ty src)
+                | CastOp.Trunc =>
+                  let i ← IntTy.bit_width dst_ty
+                  let i1 ← IntTy.bit_width src_ty
+                  if i < i1
+                  then
+                    let i2 ← IntTy.bit_width inner_src_ty
+                    if i1 < i2
+                    then
+                      ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                        CastOp.Trunc inner_src_ty dst_ty inner_src)
+                    else
+                      ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                        CastOp.Trunc src_ty dst_ty src)
+                  else
+                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                      CastOp.Trunc src_ty dst_ty src)
+                | CastOp.Bitcast =>
+                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                    CastOp.Trunc src_ty dst_ty src)
+              | CastOp.Bitcast =>
+                match inner_op with
+                | CastOp.ZExt =>
+                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                    CastOp.Bitcast src_ty dst_ty src)
+                | CastOp.SExt =>
+                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                    CastOp.Bitcast src_ty dst_ty src)
+                | CastOp.Trunc =>
+                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                    CastOp.Bitcast src_ty dst_ty src)
+                | CastOp.Bitcast =>
+                  let b3 ←
+                    IntTy.Insts.CoreCmpPartialEqIntTy.eq inner_src_ty dst_ty
+                  if b3
+                  then
+                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Existing
+                      inner_src)
+                  else
+                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                      CastOp.Bitcast src_ty dst_ty src)
+            else
+              ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node op src_ty
+                dst_ty src)
+    else
+      let o1 ← magnetite_v2_validator.ir_opt.get_sym_node nodes src
+      match o1 with
+      | none =>
+        ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node op src_ty dst_ty
+          src)
+      | some sn =>
+        match sn with
+        | magnetite_v2_validator.ir_opt.SymNode.Const _ _ =>
+          ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node op src_ty dst_ty
+            src)
+        | magnetite_v2_validator.ir_opt.SymNode.Param _ _ =>
+          ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node op src_ty dst_ty
+            src)
+        | magnetite_v2_validator.ir_opt.SymNode.EffectVal _ _ =>
+          ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node op src_ty dst_ty
+            src)
+        | magnetite_v2_validator.ir_opt.SymNode.Binary _ _ _ _ =>
+          ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node op src_ty dst_ty
+            src)
+        | magnetite_v2_validator.ir_opt.SymNode.Cast inner_op inner_src_ty
+          inner_dst_ty inner_src =>
+          let b1 ← IntTy.Insts.CoreCmpPartialEqIntTy.eq inner_dst_ty src_ty
+          if b1
+          then
+            match op with
+            | CastOp.ZExt =>
+              match inner_op with
+              | CastOp.ZExt =>
+                let i ← IntTy.bit_width inner_src_ty
+                let i1 ← IntTy.bit_width src_ty
+                if i < i1
+                then
+                  let i2 ← IntTy.bit_width dst_ty
+                  if i1 < i2
+                  then
+                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                      CastOp.ZExt inner_src_ty dst_ty inner_src)
+                  else
+                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                      CastOp.ZExt src_ty dst_ty src)
+                else
+                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                    CastOp.ZExt src_ty dst_ty src)
+              | CastOp.SExt =>
+                ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node CastOp.ZExt
+                  src_ty dst_ty src)
+              | CastOp.Trunc =>
+                ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node CastOp.ZExt
+                  src_ty dst_ty src)
+              | CastOp.Bitcast =>
+                ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node CastOp.ZExt
+                  src_ty dst_ty src)
+            | CastOp.SExt =>
+              match inner_op with
+              | CastOp.ZExt =>
+                ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node CastOp.SExt
+                  src_ty dst_ty src)
+              | CastOp.SExt =>
+                let i ← IntTy.bit_width inner_src_ty
+                let i1 ← IntTy.bit_width src_ty
+                if i < i1
+                then
+                  let i2 ← IntTy.bit_width dst_ty
+                  if i1 < i2
+                  then
+                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                      CastOp.SExt inner_src_ty dst_ty inner_src)
+                  else
+                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                      CastOp.SExt src_ty dst_ty src)
+                else
+                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                    CastOp.SExt src_ty dst_ty src)
+              | CastOp.Trunc =>
+                ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node CastOp.SExt
+                  src_ty dst_ty src)
+              | CastOp.Bitcast =>
+                ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node CastOp.SExt
+                  src_ty dst_ty src)
+            | CastOp.Trunc =>
+              match inner_op with
+              | CastOp.ZExt =>
+                let b2 ←
+                  IntTy.Insts.CoreCmpPartialEqIntTy.eq inner_src_ty dst_ty
+                if b2
+                then
+                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Existing
+                    inner_src)
+                else
+                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                    CastOp.Trunc src_ty dst_ty src)
+              | CastOp.SExt =>
+                let b2 ←
+                  IntTy.Insts.CoreCmpPartialEqIntTy.eq inner_src_ty dst_ty
+                if b2
+                then
+                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Existing
+                    inner_src)
+                else
+                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                    CastOp.Trunc src_ty dst_ty src)
+              | CastOp.Trunc =>
+                let i ← IntTy.bit_width dst_ty
+                let i1 ← IntTy.bit_width src_ty
+                if i < i1
+                then
+                  let i2 ← IntTy.bit_width inner_src_ty
+                  if i1 < i2
+                  then
+                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                      CastOp.Trunc inner_src_ty dst_ty inner_src)
+                  else
+                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                      CastOp.Trunc src_ty dst_ty src)
+                else
+                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                    CastOp.Trunc src_ty dst_ty src)
+              | CastOp.Bitcast =>
+                ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node CastOp.Trunc
+                  src_ty dst_ty src)
+            | CastOp.Bitcast =>
+              match inner_op with
+              | CastOp.ZExt =>
+                ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                  CastOp.Bitcast src_ty dst_ty src)
+              | CastOp.SExt =>
+                ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                  CastOp.Bitcast src_ty dst_ty src)
+              | CastOp.Trunc =>
+                ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                  CastOp.Bitcast src_ty dst_ty src)
+              | CastOp.Bitcast =>
+                let b2 ←
+                  IntTy.Insts.CoreCmpPartialEqIntTy.eq inner_src_ty dst_ty
+                if b2
+                then
+                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Existing
+                    inner_src)
+                else
+                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
+                    CastOp.Bitcast src_ty dst_ty src)
+          else
+            ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node op src_ty dst_ty
+              src)
+  | some p =>
+    let (_, v) := p
+    let folded ← eval_cast_v2 op src_ty dst_ty v
+    let i ← mask_val dst_ty folded
+    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Const dst_ty i)
 
 /-- [magnetite_v2_validator::ir_opt::{impl core::cmp::PartialEq<magnetite_v2_validator::ir_opt::SymNode> for magnetite_v2_validator::ir_opt::SymNode}::eq]:
     Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 9:29-9:38
@@ -3351,270 +4903,6 @@ def magnetite_v2_validator.ir_opt.SymNode.Insts.CoreCmpPartialEqSymNode.eq
         else ok false
   else ok false
 
-/-- [magnetite_v2_validator::ir_opt::SymEffect]
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 20:0-36:1
-    Visibility: public -/
-@[discriminant isize]
-inductive magnetite_v2_validator.ir_opt.SymEffect where
-| Load :
-  MemWidth →
-  Bool →
-  IntTy →
-  Std.U32 →
-  magnetite_v2_validator.ir_opt.SymEffect
-| Store :
-  MemWidth →
-  Std.U32 →
-  Std.U32 →
-  magnetite_v2_validator.ir_opt.SymEffect
-| Call :
-  Std.U32 →
-  alloc.vec.Vec Std.U32 →
-  magnetite_v2_validator.ir_opt.SymEffect
-
-/-- [magnetite_v2_validator::ir_opt::CanonTerm]
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 40:0-56:1
-    Visibility: public -/
-@[discriminant isize]
-inductive magnetite_v2_validator.ir_opt.CanonTerm where
-| Jump :
-  Std.U32 →
-  alloc.vec.Vec Std.U32 →
-  magnetite_v2_validator.ir_opt.CanonTerm
-| BrIf :
-  Std.U32 →
-  Std.U32 →
-  alloc.vec.Vec Std.U32 →
-  Std.U32 →
-  alloc.vec.Vec Std.U32 →
-  magnetite_v2_validator.ir_opt.CanonTerm
-| Return : Std.U32 → magnetite_v2_validator.ir_opt.CanonTerm
-| Trap : magnetite_v2_validator.ir_opt.CanonTerm
-
-/-- [magnetite_v2_validator::ir_opt::OptBlockRule]
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 64:0-80:1
-    Visibility: public -/
-@[discriminant isize]
-inductive magnetite_v2_validator.ir_opt.OptBlockRule where
-| Dead : magnetite_v2_validator.ir_opt.OptBlockRule
-| FoldedTrampoline : magnetite_v2_validator.ir_opt.OptBlockRule
-| Live :
-  Std.U32 →
-  alloc.vec.Vec Std.U32 →
-  alloc.vec.Vec Std.U32 →
-  magnetite_v2_validator.ir_opt.OptBlockRule
-
-/-- [magnetite_v2_validator::ir_opt::OptFuncCert]
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 84:0-86:1
-    Visibility: public -/
-structure magnetite_v2_validator.ir_opt.OptFuncCert where
-  blocks : alloc.vec.Vec magnetite_v2_validator.ir_opt.OptBlockRule
-
-/-- [magnetite_v2_validator::ir_opt::OptCert]
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 93:0-95:1
-    Visibility: public -/
-structure magnetite_v2_validator.ir_opt.OptCert where
-  funcs : alloc.vec.Vec magnetite_v2_validator.ir_opt.OptFuncCert
-
-/-- [magnetite_v2_validator::ir_opt::IrBranchOutcome]
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 99:0-110:1
-    Visibility: public -/
-@[discriminant isize]
-inductive magnetite_v2_validator.ir_opt.IrBranchOutcome where
-| Surviving : Std.U32 → magnetite_v2_validator.ir_opt.IrBranchOutcome
-| ConstantFolded : Bool → magnetite_v2_validator.ir_opt.IrBranchOutcome
-| SameTargetFolded : magnetite_v2_validator.ir_opt.IrBranchOutcome
-| JumpThreaded : magnetite_v2_validator.ir_opt.IrBranchOutcome
-| DeadBlock : magnetite_v2_validator.ir_opt.IrBranchOutcome
-
-/-- [magnetite_v2_validator::ir_opt::IrBranchProvenance]
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 114:0-118:1
-    Visibility: public -/
-structure magnetite_v2_validator.ir_opt.IrBranchProvenance where
-  func_idx : Std.U32
-  orig_block : Std.U32
-  outcome : magnetite_v2_validator.ir_opt.IrBranchOutcome
-
-/-- [magnetite_v2_validator::ir_opt::bool_eq]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 155:0-161:1 -/
-def magnetite_v2_validator.ir_opt.bool_eq
-  (a : Bool) (b : Bool) : Result Bool := do
-  if a
-  then ok b
-  else ok (¬ b)
-
-/-- [magnetite_v2_validator::ir_opt::vec_u32_eq_at]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 163:0-171:1 -/
-def magnetite_v2_validator.ir_opt.vec_u32_eq_at
-  (a : Slice Std.U32) (b : Slice Std.U32) (i : Std.Usize) : Result Bool := do
-  let i1 := Slice.len a
-  if i >= i1
-  then ok true
-  else
-    let i2 ← Slice.index_usize a i
-    let i3 ← Slice.index_usize b i
-    if i2 != i3
-    then ok false
-    else
-      let i4 ← i + 1#usize
-      magnetite_v2_validator.ir_opt.vec_u32_eq_at a b i4
-partial_fixpoint
-
-/-- [magnetite_v2_validator::ir_opt::vec_u32_eq]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 173:0-175:1 -/
-def magnetite_v2_validator.ir_opt.vec_u32_eq
-  (a : Slice Std.U32) (b : Slice Std.U32) : Result Bool := do
-  let i := Slice.len a
-  let i1 := Slice.len b
-  if i = i1
-  then magnetite_v2_validator.ir_opt.vec_u32_eq_at a b 0#usize
-  else ok false
-
-/-- [magnetite_v2_validator::ir_opt::sym_effect_eq]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 177:0-217:1 -/
-def magnetite_v2_validator.ir_opt.sym_effect_eq
-  (a : magnetite_v2_validator.ir_opt.SymEffect)
-  (b : magnetite_v2_validator.ir_opt.SymEffect) :
-  Result Bool
-  := do
-  match a with
-  | magnetite_v2_validator.ir_opt.SymEffect.Load w1 s1 t1 a1 =>
-    match b with
-    | magnetite_v2_validator.ir_opt.SymEffect.Load w2 s2 t2 a2 =>
-      let b1 ← MemWidth.Insts.CoreCmpPartialEqMemWidth.eq w1 w2
-      if b1
-      then
-        let b2 ← magnetite_v2_validator.ir_opt.bool_eq s1 s2
-        if b2
-        then
-          let b3 ← IntTy.Insts.CoreCmpPartialEqIntTy.eq t1 t2
-          if b3
-          then ok (a1 = a2)
-          else ok false
-        else ok false
-      else ok false
-    | magnetite_v2_validator.ir_opt.SymEffect.Store _ _ _ => ok false
-    | magnetite_v2_validator.ir_opt.SymEffect.Call _ _ => ok false
-  | magnetite_v2_validator.ir_opt.SymEffect.Store w1 a1 v1 =>
-    match b with
-    | magnetite_v2_validator.ir_opt.SymEffect.Load _ _ _ _ => ok false
-    | magnetite_v2_validator.ir_opt.SymEffect.Store w2 a2 v2 =>
-      let b1 ← MemWidth.Insts.CoreCmpPartialEqMemWidth.eq w1 w2
-      if b1
-      then if a1 = a2
-           then ok (v1 = v2)
-           else ok false
-      else ok false
-    | magnetite_v2_validator.ir_opt.SymEffect.Call _ _ => ok false
-  | magnetite_v2_validator.ir_opt.SymEffect.Call c1 args1 =>
-    match b with
-    | magnetite_v2_validator.ir_opt.SymEffect.Load _ _ _ _ => ok false
-    | magnetite_v2_validator.ir_opt.SymEffect.Store _ _ _ => ok false
-    | magnetite_v2_validator.ir_opt.SymEffect.Call c2 args2 =>
-      if c1 = c2
-      then
-        let s := alloc.vec.Vec.deref args1
-        let s1 := alloc.vec.Vec.deref args2
-        magnetite_v2_validator.ir_opt.vec_u32_eq s s1
-      else ok false
-
-/-- [magnetite_v2_validator::ir_opt::sym_effects_eq_at]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 219:0-227:1 -/
-def magnetite_v2_validator.ir_opt.sym_effects_eq_at
-  (a : Slice magnetite_v2_validator.ir_opt.SymEffect)
-  (b : Slice magnetite_v2_validator.ir_opt.SymEffect) (i : Std.Usize) :
-  Result Bool
-  := do
-  let i1 := Slice.len a
-  if i >= i1
-  then ok true
-  else
-    let se ← Slice.index_usize a i
-    let se1 ← Slice.index_usize b i
-    let b1 ← magnetite_v2_validator.ir_opt.sym_effect_eq se se1
-    if b1
-    then
-      let i2 ← i + 1#usize
-      magnetite_v2_validator.ir_opt.sym_effects_eq_at a b i2
-    else ok false
-partial_fixpoint
-
-/-- [magnetite_v2_validator::ir_opt::sym_effects_eq]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 229:0-231:1 -/
-def magnetite_v2_validator.ir_opt.sym_effects_eq
-  (a : Slice magnetite_v2_validator.ir_opt.SymEffect)
-  (b : Slice magnetite_v2_validator.ir_opt.SymEffect) :
-  Result Bool
-  := do
-  let i := Slice.len a
-  let i1 := Slice.len b
-  if i = i1
-  then magnetite_v2_validator.ir_opt.sym_effects_eq_at a b 0#usize
-  else ok false
-
-/-- [magnetite_v2_validator::ir_opt::canon_term_eq]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 233:0-271:1 -/
-def magnetite_v2_validator.ir_opt.canon_term_eq
-  (a : magnetite_v2_validator.ir_opt.CanonTerm)
-  (b : magnetite_v2_validator.ir_opt.CanonTerm) :
-  Result Bool
-  := do
-  match a with
-  | magnetite_v2_validator.ir_opt.CanonTerm.Jump t1 a1 =>
-    match b with
-    | magnetite_v2_validator.ir_opt.CanonTerm.Jump t2 a2 =>
-      if t1 = t2
-      then
-        let s := alloc.vec.Vec.deref a1
-        let s1 := alloc.vec.Vec.deref a2
-        magnetite_v2_validator.ir_opt.vec_u32_eq s s1
-      else ok false
-    | magnetite_v2_validator.ir_opt.CanonTerm.BrIf _ _ _ _ _ => ok false
-    | magnetite_v2_validator.ir_opt.CanonTerm.Return _ => ok false
-    | magnetite_v2_validator.ir_opt.CanonTerm.Trap => ok false
-  | magnetite_v2_validator.ir_opt.CanonTerm.BrIf c1 tt1 ta1 et1 ea1 =>
-    match b with
-    | magnetite_v2_validator.ir_opt.CanonTerm.Jump _ _ => ok false
-    | magnetite_v2_validator.ir_opt.CanonTerm.BrIf c2 tt2 ta2 et2 ea2 =>
-      if c1 = c2
-      then
-        if tt1 = tt2
-        then
-          if et1 = et2
-          then
-            let s := alloc.vec.Vec.deref ta1
-            let s1 := alloc.vec.Vec.deref ta2
-            let b1 ← magnetite_v2_validator.ir_opt.vec_u32_eq s s1
-            if b1
-            then
-              let s2 := alloc.vec.Vec.deref ea1
-              let s3 := alloc.vec.Vec.deref ea2
-              magnetite_v2_validator.ir_opt.vec_u32_eq s2 s3
-            else ok false
-          else ok false
-        else ok false
-      else ok false
-    | magnetite_v2_validator.ir_opt.CanonTerm.Return _ => ok false
-    | magnetite_v2_validator.ir_opt.CanonTerm.Trap => ok false
-  | magnetite_v2_validator.ir_opt.CanonTerm.Return v1 =>
-    match b with
-    | magnetite_v2_validator.ir_opt.CanonTerm.Jump _ _ => ok false
-    | magnetite_v2_validator.ir_opt.CanonTerm.BrIf _ _ _ _ _ => ok false
-    | magnetite_v2_validator.ir_opt.CanonTerm.Return v2 => ok (v1 = v2)
-    | magnetite_v2_validator.ir_opt.CanonTerm.Trap => ok false
-  | magnetite_v2_validator.ir_opt.CanonTerm.Trap =>
-    match b with
-    | magnetite_v2_validator.ir_opt.CanonTerm.Jump _ _ => ok false
-    | magnetite_v2_validator.ir_opt.CanonTerm.BrIf _ _ _ _ _ => ok false
-    | magnetite_v2_validator.ir_opt.CanonTerm.Return _ => ok false
-    | magnetite_v2_validator.ir_opt.CanonTerm.Trap => ok true
-
-/-- [magnetite_v2_validator::ir_opt::SymArena]
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 274:0-276:1
-    Visibility: public -/
-structure magnetite_v2_validator.ir_opt.SymArena where
-  nodes : alloc.vec.Vec magnetite_v2_validator.ir_opt.SymNode
-
 /-- [magnetite_v2_validator::ir_opt::find_sym_node_at]:
     Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 278:0-286:1 -/
 def magnetite_v2_validator.ir_opt.find_sym_node_at
@@ -3638,6 +4926,12 @@ def magnetite_v2_validator.ir_opt.find_sym_node_at
       magnetite_v2_validator.ir_opt.find_sym_node_at nodes target i2
 partial_fixpoint
 
+/-- [magnetite_v2_validator::ir_opt::SymArena]
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 274:0-276:1
+    Visibility: public -/
+structure magnetite_v2_validator.ir_opt.SymArena where
+  nodes : alloc.vec.Vec magnetite_v2_validator.ir_opt.SymNode
+
 /-- [magnetite_v2_validator::ir_opt::arena_intern]:
     Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 288:0-297:1
     Visibility: public -/
@@ -3656,94 +4950,25 @@ def magnetite_v2_validator.ir_opt.arena_intern
     ok (idx, { nodes := v })
   | some idx => ok (idx, arena)
 
-/-- [magnetite_v2_validator::ir_opt::get_sym_node]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 299:0-306:1 -/
-def magnetite_v2_validator.ir_opt.get_sym_node
-  (nodes : Slice magnetite_v2_validator.ir_opt.SymNode) (id : Std.U32) :
-  Result (Option magnetite_v2_validator.ir_opt.SymNode)
-  := do
-  let i ← lift (UScalar.cast .Usize id)
-  let i1 := Slice.len nodes
-  if i < i1
-  then let sn ← Slice.index_usize nodes i
-       ok (some sn)
-  else ok none
-
-/-- [magnetite_v2_validator::ir_opt::get_sym_const]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 308:0-313:1 -/
-def magnetite_v2_validator.ir_opt.get_sym_const
-  (nodes : Slice magnetite_v2_validator.ir_opt.SymNode) (id : Std.U32) :
-  Result (Option (IntTy × Std.U64))
-  := do
-  let o ← magnetite_v2_validator.ir_opt.get_sym_node nodes id
-  match o with
-  | none => ok none
-  | some sn =>
-    match sn with
-    | magnetite_v2_validator.ir_opt.SymNode.Const ty val => ok (some (ty, val))
-    | magnetite_v2_validator.ir_opt.SymNode.Param _ _ => ok none
-    | magnetite_v2_validator.ir_opt.SymNode.EffectVal _ _ => ok none
-    | magnetite_v2_validator.ir_opt.SymNode.Binary _ _ _ _ => ok none
-    | magnetite_v2_validator.ir_opt.SymNode.Cast _ _ _ _ => ok none
-
-/-- [magnetite_v2_validator::ir_opt::arena_get_const]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 315:0-317:1 -/
-def magnetite_v2_validator.ir_opt.arena_get_const
-  (arena : magnetite_v2_validator.ir_opt.SymArena) (id : Std.U32) :
-  Result (Option (IntTy × Std.U64))
+/-- [magnetite_v2_validator::ir_opt::mk_sym_cast]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 934:0-959:1
+    Visibility: public -/
+def magnetite_v2_validator.ir_opt.mk_sym_cast
+  (arena : magnetite_v2_validator.ir_opt.SymArena) (op : CastOp)
+  (src_ty : IntTy) (dst_ty : IntTy) (src : Std.U32) :
+  Result (Std.U32 × magnetite_v2_validator.ir_opt.SymArena)
   := do
   let s := alloc.vec.Vec.deref arena.nodes
-  magnetite_v2_validator.ir_opt.get_sym_const s id
-
-/-- [magnetite_v2_validator::ir_opt::is_comm_binop]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 319:0-329:1 -/
-def magnetite_v2_validator.ir_opt.is_comm_binop
-  (op : BinOpV2) : Result Bool := do
-  match op with
-  | BinOpV2.Add => ok true
-  | BinOpV2.Sub => ok false
-  | BinOpV2.And => ok true
-  | BinOpV2.Or => ok true
-  | BinOpV2.Xor => ok true
-  | BinOpV2.Shl => ok false
-  | BinOpV2.ShrU => ok false
-  | BinOpV2.ShrS => ok false
-  | BinOpV2.Eq => ok true
-  | BinOpV2.Ne => ok true
-  | BinOpV2.LtU => ok false
-  | BinOpV2.LeU => ok false
-  | BinOpV2.GtU => ok false
-  | BinOpV2.GeU => ok false
-  | BinOpV2.LtS => ok false
-  | BinOpV2.LeS => ok false
-  | BinOpV2.GtS => ok false
-  | BinOpV2.GeS => ok false
-
-/-- [magnetite_v2_validator::ir_opt::canonicalize_cmp_op]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 331:0-339:1 -/
-def magnetite_v2_validator.ir_opt.canonicalize_cmp_op
-  (op : BinOpV2) (lhs : Std.U32) (rhs : Std.U32) :
-  Result (BinOpV2 × Std.U32 × Std.U32)
-  := do
-  match op with
-  | BinOpV2.Add => ok (BinOpV2.Add, lhs, rhs)
-  | BinOpV2.Sub => ok (BinOpV2.Sub, lhs, rhs)
-  | BinOpV2.And => ok (BinOpV2.And, lhs, rhs)
-  | BinOpV2.Or => ok (BinOpV2.Or, lhs, rhs)
-  | BinOpV2.Xor => ok (BinOpV2.Xor, lhs, rhs)
-  | BinOpV2.Shl => ok (BinOpV2.Shl, lhs, rhs)
-  | BinOpV2.ShrU => ok (BinOpV2.ShrU, lhs, rhs)
-  | BinOpV2.ShrS => ok (BinOpV2.ShrS, lhs, rhs)
-  | BinOpV2.Eq => ok (BinOpV2.Eq, lhs, rhs)
-  | BinOpV2.Ne => ok (BinOpV2.Ne, lhs, rhs)
-  | BinOpV2.LtU => ok (BinOpV2.LtU, lhs, rhs)
-  | BinOpV2.LeU => ok (BinOpV2.LeU, lhs, rhs)
-  | BinOpV2.GtU => ok (BinOpV2.LtU, rhs, lhs)
-  | BinOpV2.GeU => ok (BinOpV2.LeU, rhs, lhs)
-  | BinOpV2.LtS => ok (BinOpV2.LtS, lhs, rhs)
-  | BinOpV2.LeS => ok (BinOpV2.LeS, lhs, rhs)
-  | BinOpV2.GtS => ok (BinOpV2.LtS, rhs, lhs)
-  | BinOpV2.GeS => ok (BinOpV2.LeS, rhs, lhs)
+  let scp ←
+    magnetite_v2_validator.ir_opt.plan_sym_cast s op src_ty dst_ty src
+  match scp with
+  | magnetite_v2_validator.ir_opt.SymCastPlan.Existing id => ok (id, arena)
+  | magnetite_v2_validator.ir_opt.SymCastPlan.Const ty val =>
+    magnetite_v2_validator.ir_opt.arena_intern arena
+      (magnetite_v2_validator.ir_opt.SymNode.Const ty val)
+  | magnetite_v2_validator.ir_opt.SymCastPlan.Node op1 src_ty1 dst_ty1 src1 =>
+    magnetite_v2_validator.ir_opt.arena_intern arena
+      (magnetite_v2_validator.ir_opt.SymNode.Cast op1 src_ty1 dst_ty1 src1)
 
 /-- [magnetite_v2_validator::ir_opt::SymBinPlan]
     Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 341:0-346:1 -/
@@ -3763,6 +4988,345 @@ inductive magnetite_v2_validator.ir_opt.SymBinPlan where
   Std.U32 →
   Std.U32 →
   magnetite_v2_validator.ir_opt.SymBinPlan
+
+/-- [magnetite_v2_validator::ir_opt::try_var_cancel_right]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 571:0-637:1 -/
+def magnetite_v2_validator.ir_opt.try_var_cancel_right
+  (nodes : Slice magnetite_v2_validator.ir_opt.SymNode) (op : BinOpV2)
+  (op_ty : IntTy) (nl : Std.U32) (nr : Std.U32) :
+  Result (Option magnetite_v2_validator.ir_opt.SymBinPlan)
+  := do
+  let o ← magnetite_v2_validator.ir_opt.get_sym_node nodes nr
+  match o with
+  | none => ok none
+  | some sn =>
+    match sn with
+    | magnetite_v2_validator.ir_opt.SymNode.Const _ _ => ok none
+    | magnetite_v2_validator.ir_opt.SymNode.Param _ _ => ok none
+    | magnetite_v2_validator.ir_opt.SymNode.EffectVal _ _ => ok none
+    | magnetite_v2_validator.ir_opt.SymNode.Binary iop ity x y =>
+      let b ←
+        core.cmp.PartialEq.ne.trait_default IntTy.Insts.CoreCmpPartialEqIntTy
+          ity op_ty
+      if b
+      then ok none
+      else
+        match op with
+        | BinOpV2.Add =>
+          match iop with
+          | BinOpV2.Add => ok none
+          | BinOpV2.Sub =>
+            if nl = y
+            then
+              ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing x))
+            else ok none
+          | BinOpV2.And => ok none
+          | BinOpV2.Or => ok none
+          | BinOpV2.Xor => ok none
+          | BinOpV2.Shl => ok none
+          | BinOpV2.ShrU => ok none
+          | BinOpV2.ShrS => ok none
+          | BinOpV2.Eq => ok none
+          | BinOpV2.Ne => ok none
+          | BinOpV2.LtU => ok none
+          | BinOpV2.LeU => ok none
+          | BinOpV2.GtU => ok none
+          | BinOpV2.GeU => ok none
+          | BinOpV2.LtS => ok none
+          | BinOpV2.LeS => ok none
+          | BinOpV2.GtS => ok none
+          | BinOpV2.GeS => ok none
+        | BinOpV2.Sub => ok none
+        | BinOpV2.And =>
+          match iop with
+          | BinOpV2.Add => ok none
+          | BinOpV2.Sub => ok none
+          | BinOpV2.And =>
+            if nl = y
+            then
+              ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nr))
+            else
+              if nl = x
+              then
+                ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing
+                  nr))
+              else ok none
+          | BinOpV2.Or => ok none
+          | BinOpV2.Xor => ok none
+          | BinOpV2.Shl => ok none
+          | BinOpV2.ShrU => ok none
+          | BinOpV2.ShrS => ok none
+          | BinOpV2.Eq => ok none
+          | BinOpV2.Ne => ok none
+          | BinOpV2.LtU => ok none
+          | BinOpV2.LeU => ok none
+          | BinOpV2.GtU => ok none
+          | BinOpV2.GeU => ok none
+          | BinOpV2.LtS => ok none
+          | BinOpV2.LeS => ok none
+          | BinOpV2.GtS => ok none
+          | BinOpV2.GeS => ok none
+        | BinOpV2.Or =>
+          match iop with
+          | BinOpV2.Add => ok none
+          | BinOpV2.Sub => ok none
+          | BinOpV2.And => ok none
+          | BinOpV2.Or =>
+            if nl = y
+            then
+              ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nr))
+            else
+              if nl = x
+              then
+                ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing
+                  nr))
+              else ok none
+          | BinOpV2.Xor => ok none
+          | BinOpV2.Shl => ok none
+          | BinOpV2.ShrU => ok none
+          | BinOpV2.ShrS => ok none
+          | BinOpV2.Eq => ok none
+          | BinOpV2.Ne => ok none
+          | BinOpV2.LtU => ok none
+          | BinOpV2.LeU => ok none
+          | BinOpV2.GtU => ok none
+          | BinOpV2.GeU => ok none
+          | BinOpV2.LtS => ok none
+          | BinOpV2.LeS => ok none
+          | BinOpV2.GtS => ok none
+          | BinOpV2.GeS => ok none
+        | BinOpV2.Xor =>
+          match iop with
+          | BinOpV2.Add => ok none
+          | BinOpV2.Sub => ok none
+          | BinOpV2.And => ok none
+          | BinOpV2.Or => ok none
+          | BinOpV2.Xor =>
+            if nl = y
+            then
+              ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing x))
+            else
+              if nl = x
+              then
+                ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing y))
+              else ok none
+          | BinOpV2.Shl => ok none
+          | BinOpV2.ShrU => ok none
+          | BinOpV2.ShrS => ok none
+          | BinOpV2.Eq => ok none
+          | BinOpV2.Ne => ok none
+          | BinOpV2.LtU => ok none
+          | BinOpV2.LeU => ok none
+          | BinOpV2.GtU => ok none
+          | BinOpV2.GeU => ok none
+          | BinOpV2.LtS => ok none
+          | BinOpV2.LeS => ok none
+          | BinOpV2.GtS => ok none
+          | BinOpV2.GeS => ok none
+        | BinOpV2.Shl => ok none
+        | BinOpV2.ShrU => ok none
+        | BinOpV2.ShrS => ok none
+        | BinOpV2.Eq => ok none
+        | BinOpV2.Ne => ok none
+        | BinOpV2.LtU => ok none
+        | BinOpV2.LeU => ok none
+        | BinOpV2.GtU => ok none
+        | BinOpV2.GeU => ok none
+        | BinOpV2.LtS => ok none
+        | BinOpV2.LeS => ok none
+        | BinOpV2.GtS => ok none
+        | BinOpV2.GeS => ok none
+    | magnetite_v2_validator.ir_opt.SymNode.Cast _ _ _ _ => ok none
+
+/-- [magnetite_v2_validator::ir_opt::try_var_cancel_left]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 491:0-569:1 -/
+def magnetite_v2_validator.ir_opt.try_var_cancel_left
+  (nodes : Slice magnetite_v2_validator.ir_opt.SymNode) (op : BinOpV2)
+  (op_ty : IntTy) (nl : Std.U32) (nr : Std.U32) :
+  Result (Option magnetite_v2_validator.ir_opt.SymBinPlan)
+  := do
+  let o ← magnetite_v2_validator.ir_opt.get_sym_node nodes nl
+  match o with
+  | none => ok none
+  | some sn =>
+    match sn with
+    | magnetite_v2_validator.ir_opt.SymNode.Const _ _ => ok none
+    | magnetite_v2_validator.ir_opt.SymNode.Param _ _ => ok none
+    | magnetite_v2_validator.ir_opt.SymNode.EffectVal _ _ => ok none
+    | magnetite_v2_validator.ir_opt.SymNode.Binary iop ity x y =>
+      let b ←
+        core.cmp.PartialEq.ne.trait_default IntTy.Insts.CoreCmpPartialEqIntTy
+          ity op_ty
+      if b
+      then ok none
+      else
+        match op with
+        | BinOpV2.Add =>
+          match iop with
+          | BinOpV2.Add => ok none
+          | BinOpV2.Sub =>
+            if nr = y
+            then
+              ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing x))
+            else ok none
+          | BinOpV2.And => ok none
+          | BinOpV2.Or => ok none
+          | BinOpV2.Xor => ok none
+          | BinOpV2.Shl => ok none
+          | BinOpV2.ShrU => ok none
+          | BinOpV2.ShrS => ok none
+          | BinOpV2.Eq => ok none
+          | BinOpV2.Ne => ok none
+          | BinOpV2.LtU => ok none
+          | BinOpV2.LeU => ok none
+          | BinOpV2.GtU => ok none
+          | BinOpV2.GeU => ok none
+          | BinOpV2.LtS => ok none
+          | BinOpV2.LeS => ok none
+          | BinOpV2.GtS => ok none
+          | BinOpV2.GeS => ok none
+        | BinOpV2.Sub =>
+          match iop with
+          | BinOpV2.Add =>
+            if nr = y
+            then
+              ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing x))
+            else
+              if nr = x
+              then
+                ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing y))
+              else ok none
+          | BinOpV2.Sub => ok none
+          | BinOpV2.And => ok none
+          | BinOpV2.Or => ok none
+          | BinOpV2.Xor => ok none
+          | BinOpV2.Shl => ok none
+          | BinOpV2.ShrU => ok none
+          | BinOpV2.ShrS => ok none
+          | BinOpV2.Eq => ok none
+          | BinOpV2.Ne => ok none
+          | BinOpV2.LtU => ok none
+          | BinOpV2.LeU => ok none
+          | BinOpV2.GtU => ok none
+          | BinOpV2.GeU => ok none
+          | BinOpV2.LtS => ok none
+          | BinOpV2.LeS => ok none
+          | BinOpV2.GtS => ok none
+          | BinOpV2.GeS => ok none
+        | BinOpV2.And =>
+          match iop with
+          | BinOpV2.Add => ok none
+          | BinOpV2.Sub => ok none
+          | BinOpV2.And =>
+            if nr = y
+            then
+              ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nl))
+            else
+              if nr = x
+              then
+                ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing
+                  nl))
+              else ok none
+          | BinOpV2.Or => ok none
+          | BinOpV2.Xor => ok none
+          | BinOpV2.Shl => ok none
+          | BinOpV2.ShrU => ok none
+          | BinOpV2.ShrS => ok none
+          | BinOpV2.Eq => ok none
+          | BinOpV2.Ne => ok none
+          | BinOpV2.LtU => ok none
+          | BinOpV2.LeU => ok none
+          | BinOpV2.GtU => ok none
+          | BinOpV2.GeU => ok none
+          | BinOpV2.LtS => ok none
+          | BinOpV2.LeS => ok none
+          | BinOpV2.GtS => ok none
+          | BinOpV2.GeS => ok none
+        | BinOpV2.Or =>
+          match iop with
+          | BinOpV2.Add => ok none
+          | BinOpV2.Sub => ok none
+          | BinOpV2.And => ok none
+          | BinOpV2.Or =>
+            if nr = y
+            then
+              ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nl))
+            else
+              if nr = x
+              then
+                ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing
+                  nl))
+              else ok none
+          | BinOpV2.Xor => ok none
+          | BinOpV2.Shl => ok none
+          | BinOpV2.ShrU => ok none
+          | BinOpV2.ShrS => ok none
+          | BinOpV2.Eq => ok none
+          | BinOpV2.Ne => ok none
+          | BinOpV2.LtU => ok none
+          | BinOpV2.LeU => ok none
+          | BinOpV2.GtU => ok none
+          | BinOpV2.GeU => ok none
+          | BinOpV2.LtS => ok none
+          | BinOpV2.LeS => ok none
+          | BinOpV2.GtS => ok none
+          | BinOpV2.GeS => ok none
+        | BinOpV2.Xor =>
+          match iop with
+          | BinOpV2.Add => ok none
+          | BinOpV2.Sub => ok none
+          | BinOpV2.And => ok none
+          | BinOpV2.Or => ok none
+          | BinOpV2.Xor =>
+            if nr = y
+            then
+              ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing x))
+            else
+              if nr = x
+              then
+                ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing y))
+              else ok none
+          | BinOpV2.Shl => ok none
+          | BinOpV2.ShrU => ok none
+          | BinOpV2.ShrS => ok none
+          | BinOpV2.Eq => ok none
+          | BinOpV2.Ne => ok none
+          | BinOpV2.LtU => ok none
+          | BinOpV2.LeU => ok none
+          | BinOpV2.GtU => ok none
+          | BinOpV2.GeU => ok none
+          | BinOpV2.LtS => ok none
+          | BinOpV2.LeS => ok none
+          | BinOpV2.GtS => ok none
+          | BinOpV2.GeS => ok none
+        | BinOpV2.Shl => ok none
+        | BinOpV2.ShrU => ok none
+        | BinOpV2.ShrS => ok none
+        | BinOpV2.Eq => ok none
+        | BinOpV2.Ne => ok none
+        | BinOpV2.LtU => ok none
+        | BinOpV2.LeU => ok none
+        | BinOpV2.GtU => ok none
+        | BinOpV2.GeU => ok none
+        | BinOpV2.LtS => ok none
+        | BinOpV2.LeS => ok none
+        | BinOpV2.GtS => ok none
+        | BinOpV2.GeS => ok none
+    | magnetite_v2_validator.ir_opt.SymNode.Cast _ _ _ _ => ok none
+
+/-- [magnetite_v2_validator::ir_opt::try_var_cancel]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 639:0-650:1 -/
+def magnetite_v2_validator.ir_opt.try_var_cancel
+  (nodes : Slice magnetite_v2_validator.ir_opt.SymNode) (op : BinOpV2)
+  (op_ty : IntTy) (nl : Std.U32) (nr : Std.U32) :
+  Result (Option magnetite_v2_validator.ir_opt.SymBinPlan)
+  := do
+  let o ←
+    magnetite_v2_validator.ir_opt.try_var_cancel_left nodes op op_ty nl nr
+  match o with
+  | none =>
+    magnetite_v2_validator.ir_opt.try_var_cancel_right nodes op op_ty nl nr
+  | some _ => ok o
 
 /-- [magnetite_v2_validator::ir_opt::try_reassoc_right_const]:
     Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 348:0-489:1 -/
@@ -3977,362 +5541,6 @@ def magnetite_v2_validator.ir_opt.try_reassoc_right_const
           | BinOpV2.GtS => ok none
           | BinOpV2.GeS => ok none
     | magnetite_v2_validator.ir_opt.SymNode.Cast _ _ _ _ => ok none
-
-/-- [magnetite_v2_validator::ir_opt::try_var_cancel_left]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 491:0-569:1 -/
-def magnetite_v2_validator.ir_opt.try_var_cancel_left
-  (nodes : Slice magnetite_v2_validator.ir_opt.SymNode) (op : BinOpV2)
-  (op_ty : IntTy) (nl : Std.U32) (nr : Std.U32) :
-  Result (Option magnetite_v2_validator.ir_opt.SymBinPlan)
-  := do
-  let o ← magnetite_v2_validator.ir_opt.get_sym_node nodes nl
-  match o with
-  | none => ok none
-  | some sn =>
-    match sn with
-    | magnetite_v2_validator.ir_opt.SymNode.Const _ _ => ok none
-    | magnetite_v2_validator.ir_opt.SymNode.Param _ _ => ok none
-    | magnetite_v2_validator.ir_opt.SymNode.EffectVal _ _ => ok none
-    | magnetite_v2_validator.ir_opt.SymNode.Binary iop ity x y =>
-      let b ←
-        core.cmp.PartialEq.ne.trait_default IntTy.Insts.CoreCmpPartialEqIntTy
-          ity op_ty
-      if b
-      then ok none
-      else
-        match op with
-        | BinOpV2.Add =>
-          match iop with
-          | BinOpV2.Add => ok none
-          | BinOpV2.Sub =>
-            if nr = y
-            then
-              ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing x))
-            else ok none
-          | BinOpV2.And => ok none
-          | BinOpV2.Or => ok none
-          | BinOpV2.Xor => ok none
-          | BinOpV2.Shl => ok none
-          | BinOpV2.ShrU => ok none
-          | BinOpV2.ShrS => ok none
-          | BinOpV2.Eq => ok none
-          | BinOpV2.Ne => ok none
-          | BinOpV2.LtU => ok none
-          | BinOpV2.LeU => ok none
-          | BinOpV2.GtU => ok none
-          | BinOpV2.GeU => ok none
-          | BinOpV2.LtS => ok none
-          | BinOpV2.LeS => ok none
-          | BinOpV2.GtS => ok none
-          | BinOpV2.GeS => ok none
-        | BinOpV2.Sub =>
-          match iop with
-          | BinOpV2.Add =>
-            if nr = y
-            then
-              ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing x))
-            else
-              if nr = x
-              then
-                ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing y))
-              else ok none
-          | BinOpV2.Sub => ok none
-          | BinOpV2.And => ok none
-          | BinOpV2.Or => ok none
-          | BinOpV2.Xor => ok none
-          | BinOpV2.Shl => ok none
-          | BinOpV2.ShrU => ok none
-          | BinOpV2.ShrS => ok none
-          | BinOpV2.Eq => ok none
-          | BinOpV2.Ne => ok none
-          | BinOpV2.LtU => ok none
-          | BinOpV2.LeU => ok none
-          | BinOpV2.GtU => ok none
-          | BinOpV2.GeU => ok none
-          | BinOpV2.LtS => ok none
-          | BinOpV2.LeS => ok none
-          | BinOpV2.GtS => ok none
-          | BinOpV2.GeS => ok none
-        | BinOpV2.And =>
-          match iop with
-          | BinOpV2.Add => ok none
-          | BinOpV2.Sub => ok none
-          | BinOpV2.And =>
-            if nr = y
-            then
-              ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nl))
-            else
-              if nr = x
-              then
-                ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing
-                  nl))
-              else ok none
-          | BinOpV2.Or => ok none
-          | BinOpV2.Xor => ok none
-          | BinOpV2.Shl => ok none
-          | BinOpV2.ShrU => ok none
-          | BinOpV2.ShrS => ok none
-          | BinOpV2.Eq => ok none
-          | BinOpV2.Ne => ok none
-          | BinOpV2.LtU => ok none
-          | BinOpV2.LeU => ok none
-          | BinOpV2.GtU => ok none
-          | BinOpV2.GeU => ok none
-          | BinOpV2.LtS => ok none
-          | BinOpV2.LeS => ok none
-          | BinOpV2.GtS => ok none
-          | BinOpV2.GeS => ok none
-        | BinOpV2.Or =>
-          match iop with
-          | BinOpV2.Add => ok none
-          | BinOpV2.Sub => ok none
-          | BinOpV2.And => ok none
-          | BinOpV2.Or =>
-            if nr = y
-            then
-              ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nl))
-            else
-              if nr = x
-              then
-                ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing
-                  nl))
-              else ok none
-          | BinOpV2.Xor => ok none
-          | BinOpV2.Shl => ok none
-          | BinOpV2.ShrU => ok none
-          | BinOpV2.ShrS => ok none
-          | BinOpV2.Eq => ok none
-          | BinOpV2.Ne => ok none
-          | BinOpV2.LtU => ok none
-          | BinOpV2.LeU => ok none
-          | BinOpV2.GtU => ok none
-          | BinOpV2.GeU => ok none
-          | BinOpV2.LtS => ok none
-          | BinOpV2.LeS => ok none
-          | BinOpV2.GtS => ok none
-          | BinOpV2.GeS => ok none
-        | BinOpV2.Xor =>
-          match iop with
-          | BinOpV2.Add => ok none
-          | BinOpV2.Sub => ok none
-          | BinOpV2.And => ok none
-          | BinOpV2.Or => ok none
-          | BinOpV2.Xor =>
-            if nr = y
-            then
-              ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing x))
-            else
-              if nr = x
-              then
-                ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing y))
-              else ok none
-          | BinOpV2.Shl => ok none
-          | BinOpV2.ShrU => ok none
-          | BinOpV2.ShrS => ok none
-          | BinOpV2.Eq => ok none
-          | BinOpV2.Ne => ok none
-          | BinOpV2.LtU => ok none
-          | BinOpV2.LeU => ok none
-          | BinOpV2.GtU => ok none
-          | BinOpV2.GeU => ok none
-          | BinOpV2.LtS => ok none
-          | BinOpV2.LeS => ok none
-          | BinOpV2.GtS => ok none
-          | BinOpV2.GeS => ok none
-        | BinOpV2.Shl => ok none
-        | BinOpV2.ShrU => ok none
-        | BinOpV2.ShrS => ok none
-        | BinOpV2.Eq => ok none
-        | BinOpV2.Ne => ok none
-        | BinOpV2.LtU => ok none
-        | BinOpV2.LeU => ok none
-        | BinOpV2.GtU => ok none
-        | BinOpV2.GeU => ok none
-        | BinOpV2.LtS => ok none
-        | BinOpV2.LeS => ok none
-        | BinOpV2.GtS => ok none
-        | BinOpV2.GeS => ok none
-    | magnetite_v2_validator.ir_opt.SymNode.Cast _ _ _ _ => ok none
-
-/-- [magnetite_v2_validator::ir_opt::try_var_cancel_right]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 571:0-637:1 -/
-def magnetite_v2_validator.ir_opt.try_var_cancel_right
-  (nodes : Slice magnetite_v2_validator.ir_opt.SymNode) (op : BinOpV2)
-  (op_ty : IntTy) (nl : Std.U32) (nr : Std.U32) :
-  Result (Option magnetite_v2_validator.ir_opt.SymBinPlan)
-  := do
-  let o ← magnetite_v2_validator.ir_opt.get_sym_node nodes nr
-  match o with
-  | none => ok none
-  | some sn =>
-    match sn with
-    | magnetite_v2_validator.ir_opt.SymNode.Const _ _ => ok none
-    | magnetite_v2_validator.ir_opt.SymNode.Param _ _ => ok none
-    | magnetite_v2_validator.ir_opt.SymNode.EffectVal _ _ => ok none
-    | magnetite_v2_validator.ir_opt.SymNode.Binary iop ity x y =>
-      let b ←
-        core.cmp.PartialEq.ne.trait_default IntTy.Insts.CoreCmpPartialEqIntTy
-          ity op_ty
-      if b
-      then ok none
-      else
-        match op with
-        | BinOpV2.Add =>
-          match iop with
-          | BinOpV2.Add => ok none
-          | BinOpV2.Sub =>
-            if nl = y
-            then
-              ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing x))
-            else ok none
-          | BinOpV2.And => ok none
-          | BinOpV2.Or => ok none
-          | BinOpV2.Xor => ok none
-          | BinOpV2.Shl => ok none
-          | BinOpV2.ShrU => ok none
-          | BinOpV2.ShrS => ok none
-          | BinOpV2.Eq => ok none
-          | BinOpV2.Ne => ok none
-          | BinOpV2.LtU => ok none
-          | BinOpV2.LeU => ok none
-          | BinOpV2.GtU => ok none
-          | BinOpV2.GeU => ok none
-          | BinOpV2.LtS => ok none
-          | BinOpV2.LeS => ok none
-          | BinOpV2.GtS => ok none
-          | BinOpV2.GeS => ok none
-        | BinOpV2.Sub => ok none
-        | BinOpV2.And =>
-          match iop with
-          | BinOpV2.Add => ok none
-          | BinOpV2.Sub => ok none
-          | BinOpV2.And =>
-            if nl = y
-            then
-              ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nr))
-            else
-              if nl = x
-              then
-                ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing
-                  nr))
-              else ok none
-          | BinOpV2.Or => ok none
-          | BinOpV2.Xor => ok none
-          | BinOpV2.Shl => ok none
-          | BinOpV2.ShrU => ok none
-          | BinOpV2.ShrS => ok none
-          | BinOpV2.Eq => ok none
-          | BinOpV2.Ne => ok none
-          | BinOpV2.LtU => ok none
-          | BinOpV2.LeU => ok none
-          | BinOpV2.GtU => ok none
-          | BinOpV2.GeU => ok none
-          | BinOpV2.LtS => ok none
-          | BinOpV2.LeS => ok none
-          | BinOpV2.GtS => ok none
-          | BinOpV2.GeS => ok none
-        | BinOpV2.Or =>
-          match iop with
-          | BinOpV2.Add => ok none
-          | BinOpV2.Sub => ok none
-          | BinOpV2.And => ok none
-          | BinOpV2.Or =>
-            if nl = y
-            then
-              ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing nr))
-            else
-              if nl = x
-              then
-                ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing
-                  nr))
-              else ok none
-          | BinOpV2.Xor => ok none
-          | BinOpV2.Shl => ok none
-          | BinOpV2.ShrU => ok none
-          | BinOpV2.ShrS => ok none
-          | BinOpV2.Eq => ok none
-          | BinOpV2.Ne => ok none
-          | BinOpV2.LtU => ok none
-          | BinOpV2.LeU => ok none
-          | BinOpV2.GtU => ok none
-          | BinOpV2.GeU => ok none
-          | BinOpV2.LtS => ok none
-          | BinOpV2.LeS => ok none
-          | BinOpV2.GtS => ok none
-          | BinOpV2.GeS => ok none
-        | BinOpV2.Xor =>
-          match iop with
-          | BinOpV2.Add => ok none
-          | BinOpV2.Sub => ok none
-          | BinOpV2.And => ok none
-          | BinOpV2.Or => ok none
-          | BinOpV2.Xor =>
-            if nl = y
-            then
-              ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing x))
-            else
-              if nl = x
-              then
-                ok (some (magnetite_v2_validator.ir_opt.SymBinPlan.Existing y))
-              else ok none
-          | BinOpV2.Shl => ok none
-          | BinOpV2.ShrU => ok none
-          | BinOpV2.ShrS => ok none
-          | BinOpV2.Eq => ok none
-          | BinOpV2.Ne => ok none
-          | BinOpV2.LtU => ok none
-          | BinOpV2.LeU => ok none
-          | BinOpV2.GtU => ok none
-          | BinOpV2.GeU => ok none
-          | BinOpV2.LtS => ok none
-          | BinOpV2.LeS => ok none
-          | BinOpV2.GtS => ok none
-          | BinOpV2.GeS => ok none
-        | BinOpV2.Shl => ok none
-        | BinOpV2.ShrU => ok none
-        | BinOpV2.ShrS => ok none
-        | BinOpV2.Eq => ok none
-        | BinOpV2.Ne => ok none
-        | BinOpV2.LtU => ok none
-        | BinOpV2.LeU => ok none
-        | BinOpV2.GtU => ok none
-        | BinOpV2.GeU => ok none
-        | BinOpV2.LtS => ok none
-        | BinOpV2.LeS => ok none
-        | BinOpV2.GtS => ok none
-        | BinOpV2.GeS => ok none
-    | magnetite_v2_validator.ir_opt.SymNode.Cast _ _ _ _ => ok none
-
-/-- [magnetite_v2_validator::ir_opt::try_var_cancel]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 639:0-650:1 -/
-def magnetite_v2_validator.ir_opt.try_var_cancel
-  (nodes : Slice magnetite_v2_validator.ir_opt.SymNode) (op : BinOpV2)
-  (op_ty : IntTy) (nl : Std.U32) (nr : Std.U32) :
-  Result (Option magnetite_v2_validator.ir_opt.SymBinPlan)
-  := do
-  let o ←
-    magnetite_v2_validator.ir_opt.try_var_cancel_left nodes op op_ty nl nr
-  match o with
-  | none =>
-    magnetite_v2_validator.ir_opt.try_var_cancel_right nodes op op_ty nl nr
-  | some _ => ok o
-
-/-- [magnetite_v2_validator::ir_opt::should_swap_comm]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 652:0-668:1 -/
-def magnetite_v2_validator.ir_opt.should_swap_comm
-  (op : BinOpV2) (lc_some : Bool) (rc_some : Bool) (lhs : Std.U32)
-  (rhs : Std.U32) :
-  Result Bool
-  := do
-  let b ← magnetite_v2_validator.ir_opt.is_comm_binop op
-  if b
-  then
-    if rc_some
-    then ok false
-    else if lc_some
-         then ok true
-         else ok (lhs > rhs)
-  else ok false
 
 /-- [magnetite_v2_validator::ir_opt::plan_sym_binary_after_comm]:
     Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 670:0-736:1 -/
@@ -5411,6 +6619,73 @@ def magnetite_v2_validator.ir_opt.plan_sym_binary_after_comm
             | some cancel => ok cancel
       | some reassoc => ok reassoc
 
+/-- [magnetite_v2_validator::ir_opt::is_comm_binop]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 319:0-329:1 -/
+def magnetite_v2_validator.ir_opt.is_comm_binop
+  (op : BinOpV2) : Result Bool := do
+  match op with
+  | BinOpV2.Add => ok true
+  | BinOpV2.Sub => ok false
+  | BinOpV2.And => ok true
+  | BinOpV2.Or => ok true
+  | BinOpV2.Xor => ok true
+  | BinOpV2.Shl => ok false
+  | BinOpV2.ShrU => ok false
+  | BinOpV2.ShrS => ok false
+  | BinOpV2.Eq => ok true
+  | BinOpV2.Ne => ok true
+  | BinOpV2.LtU => ok false
+  | BinOpV2.LeU => ok false
+  | BinOpV2.GtU => ok false
+  | BinOpV2.GeU => ok false
+  | BinOpV2.LtS => ok false
+  | BinOpV2.LeS => ok false
+  | BinOpV2.GtS => ok false
+  | BinOpV2.GeS => ok false
+
+/-- [magnetite_v2_validator::ir_opt::should_swap_comm]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 652:0-668:1 -/
+def magnetite_v2_validator.ir_opt.should_swap_comm
+  (op : BinOpV2) (lc_some : Bool) (rc_some : Bool) (lhs : Std.U32)
+  (rhs : Std.U32) :
+  Result Bool
+  := do
+  let b ← magnetite_v2_validator.ir_opt.is_comm_binop op
+  if b
+  then
+    if rc_some
+    then ok false
+    else if lc_some
+         then ok true
+         else ok (lhs > rhs)
+  else ok false
+
+/-- [magnetite_v2_validator::ir_opt::canonicalize_cmp_op]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 331:0-339:1 -/
+def magnetite_v2_validator.ir_opt.canonicalize_cmp_op
+  (op : BinOpV2) (lhs : Std.U32) (rhs : Std.U32) :
+  Result (BinOpV2 × Std.U32 × Std.U32)
+  := do
+  match op with
+  | BinOpV2.Add => ok (BinOpV2.Add, lhs, rhs)
+  | BinOpV2.Sub => ok (BinOpV2.Sub, lhs, rhs)
+  | BinOpV2.And => ok (BinOpV2.And, lhs, rhs)
+  | BinOpV2.Or => ok (BinOpV2.Or, lhs, rhs)
+  | BinOpV2.Xor => ok (BinOpV2.Xor, lhs, rhs)
+  | BinOpV2.Shl => ok (BinOpV2.Shl, lhs, rhs)
+  | BinOpV2.ShrU => ok (BinOpV2.ShrU, lhs, rhs)
+  | BinOpV2.ShrS => ok (BinOpV2.ShrS, lhs, rhs)
+  | BinOpV2.Eq => ok (BinOpV2.Eq, lhs, rhs)
+  | BinOpV2.Ne => ok (BinOpV2.Ne, lhs, rhs)
+  | BinOpV2.LtU => ok (BinOpV2.LtU, lhs, rhs)
+  | BinOpV2.LeU => ok (BinOpV2.LeU, lhs, rhs)
+  | BinOpV2.GtU => ok (BinOpV2.LtU, rhs, lhs)
+  | BinOpV2.GeU => ok (BinOpV2.LeU, rhs, lhs)
+  | BinOpV2.LtS => ok (BinOpV2.LtS, lhs, rhs)
+  | BinOpV2.LeS => ok (BinOpV2.LeS, lhs, rhs)
+  | BinOpV2.GtS => ok (BinOpV2.LtS, rhs, lhs)
+  | BinOpV2.GeS => ok (BinOpV2.LeS, rhs, lhs)
+
 /-- [magnetite_v2_validator::ir_opt::plan_sym_binary]:
     Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 738:0-783:1 -/
 def magnetite_v2_validator.ir_opt.plan_sym_binary
@@ -5648,464 +6923,6 @@ def magnetite_v2_validator.ir_opt.mk_sym_binary
   | magnetite_v2_validator.ir_opt.SymBinPlan.Node op1 op_ty1 lhs1 rhs1 =>
     magnetite_v2_validator.ir_opt.arena_intern arena
       (magnetite_v2_validator.ir_opt.SymNode.Binary op1 op_ty1 lhs1 rhs1)
-
-/-- [magnetite_v2_validator::ir_opt::SymCastPlan]
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 832:0-836:1 -/
-@[discriminant isize]
-inductive magnetite_v2_validator.ir_opt.SymCastPlan where
-| Existing : Std.U32 → magnetite_v2_validator.ir_opt.SymCastPlan
-| Const : IntTy → Std.U64 → magnetite_v2_validator.ir_opt.SymCastPlan
-| Node :
-  CastOp →
-  IntTy →
-  IntTy →
-  Std.U32 →
-  magnetite_v2_validator.ir_opt.SymCastPlan
-
-/-- [magnetite_v2_validator::ir_opt::plan_sym_cast]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 838:0-931:1 -/
-def magnetite_v2_validator.ir_opt.plan_sym_cast
-  (nodes : Slice magnetite_v2_validator.ir_opt.SymNode) (op : CastOp)
-  (src_ty : IntTy) (dst_ty : IntTy) (src : Std.U32) :
-  Result magnetite_v2_validator.ir_opt.SymCastPlan
-  := do
-  let o ← magnetite_v2_validator.ir_opt.get_sym_const nodes src
-  match o with
-  | none =>
-    let b ← CastOp.Insts.CoreCmpPartialEqCastOp.eq op CastOp.Bitcast
-    if b
-    then
-      let b1 ← IntTy.Insts.CoreCmpPartialEqIntTy.eq src_ty dst_ty
-      if b1
-      then ok (magnetite_v2_validator.ir_opt.SymCastPlan.Existing src)
-      else
-        let o1 ← magnetite_v2_validator.ir_opt.get_sym_node nodes src
-        match o1 with
-        | none =>
-          ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node op src_ty dst_ty
-            src)
-        | some sn =>
-          match sn with
-          | magnetite_v2_validator.ir_opt.SymNode.Const _ _ =>
-            ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node op src_ty dst_ty
-              src)
-          | magnetite_v2_validator.ir_opt.SymNode.Param _ _ =>
-            ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node op src_ty dst_ty
-              src)
-          | magnetite_v2_validator.ir_opt.SymNode.EffectVal _ _ =>
-            ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node op src_ty dst_ty
-              src)
-          | magnetite_v2_validator.ir_opt.SymNode.Binary _ _ _ _ =>
-            ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node op src_ty dst_ty
-              src)
-          | magnetite_v2_validator.ir_opt.SymNode.Cast inner_op inner_src_ty
-            inner_dst_ty inner_src =>
-            let b2 ← IntTy.Insts.CoreCmpPartialEqIntTy.eq inner_dst_ty src_ty
-            if b2
-            then
-              match op with
-              | CastOp.ZExt =>
-                match inner_op with
-                | CastOp.ZExt =>
-                  let i ← IntTy.bit_width inner_src_ty
-                  let i1 ← IntTy.bit_width src_ty
-                  if i < i1
-                  then
-                    let i2 ← IntTy.bit_width dst_ty
-                    if i1 < i2
-                    then
-                      ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
-                        CastOp.ZExt inner_src_ty dst_ty inner_src)
-                    else
-                      ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
-                        CastOp.ZExt src_ty dst_ty src)
-                  else
-                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
-                      CastOp.ZExt src_ty dst_ty src)
-                | CastOp.SExt =>
-                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
-                    CastOp.ZExt src_ty dst_ty src)
-                | CastOp.Trunc =>
-                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
-                    CastOp.ZExt src_ty dst_ty src)
-                | CastOp.Bitcast =>
-                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
-                    CastOp.ZExt src_ty dst_ty src)
-              | CastOp.SExt =>
-                match inner_op with
-                | CastOp.ZExt =>
-                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
-                    CastOp.SExt src_ty dst_ty src)
-                | CastOp.SExt =>
-                  let i ← IntTy.bit_width inner_src_ty
-                  let i1 ← IntTy.bit_width src_ty
-                  if i < i1
-                  then
-                    let i2 ← IntTy.bit_width dst_ty
-                    if i1 < i2
-                    then
-                      ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
-                        CastOp.SExt inner_src_ty dst_ty inner_src)
-                    else
-                      ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
-                        CastOp.SExt src_ty dst_ty src)
-                  else
-                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
-                      CastOp.SExt src_ty dst_ty src)
-                | CastOp.Trunc =>
-                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
-                    CastOp.SExt src_ty dst_ty src)
-                | CastOp.Bitcast =>
-                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
-                    CastOp.SExt src_ty dst_ty src)
-              | CastOp.Trunc =>
-                match inner_op with
-                | CastOp.ZExt =>
-                  let b3 ←
-                    IntTy.Insts.CoreCmpPartialEqIntTy.eq inner_src_ty dst_ty
-                  if b3
-                  then
-                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Existing
-                      inner_src)
-                  else
-                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
-                      CastOp.Trunc src_ty dst_ty src)
-                | CastOp.SExt =>
-                  let b3 ←
-                    IntTy.Insts.CoreCmpPartialEqIntTy.eq inner_src_ty dst_ty
-                  if b3
-                  then
-                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Existing
-                      inner_src)
-                  else
-                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
-                      CastOp.Trunc src_ty dst_ty src)
-                | CastOp.Trunc =>
-                  let i ← IntTy.bit_width dst_ty
-                  let i1 ← IntTy.bit_width src_ty
-                  if i < i1
-                  then
-                    let i2 ← IntTy.bit_width inner_src_ty
-                    if i1 < i2
-                    then
-                      ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
-                        CastOp.Trunc inner_src_ty dst_ty inner_src)
-                    else
-                      ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
-                        CastOp.Trunc src_ty dst_ty src)
-                  else
-                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
-                      CastOp.Trunc src_ty dst_ty src)
-                | CastOp.Bitcast =>
-                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
-                    CastOp.Trunc src_ty dst_ty src)
-              | CastOp.Bitcast =>
-                match inner_op with
-                | CastOp.ZExt =>
-                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
-                    CastOp.Bitcast src_ty dst_ty src)
-                | CastOp.SExt =>
-                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
-                    CastOp.Bitcast src_ty dst_ty src)
-                | CastOp.Trunc =>
-                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
-                    CastOp.Bitcast src_ty dst_ty src)
-                | CastOp.Bitcast =>
-                  let b3 ←
-                    IntTy.Insts.CoreCmpPartialEqIntTy.eq inner_src_ty dst_ty
-                  if b3
-                  then
-                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Existing
-                      inner_src)
-                  else
-                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
-                      CastOp.Bitcast src_ty dst_ty src)
-            else
-              ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node op src_ty
-                dst_ty src)
-    else
-      let o1 ← magnetite_v2_validator.ir_opt.get_sym_node nodes src
-      match o1 with
-      | none =>
-        ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node op src_ty dst_ty
-          src)
-      | some sn =>
-        match sn with
-        | magnetite_v2_validator.ir_opt.SymNode.Const _ _ =>
-          ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node op src_ty dst_ty
-            src)
-        | magnetite_v2_validator.ir_opt.SymNode.Param _ _ =>
-          ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node op src_ty dst_ty
-            src)
-        | magnetite_v2_validator.ir_opt.SymNode.EffectVal _ _ =>
-          ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node op src_ty dst_ty
-            src)
-        | magnetite_v2_validator.ir_opt.SymNode.Binary _ _ _ _ =>
-          ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node op src_ty dst_ty
-            src)
-        | magnetite_v2_validator.ir_opt.SymNode.Cast inner_op inner_src_ty
-          inner_dst_ty inner_src =>
-          let b1 ← IntTy.Insts.CoreCmpPartialEqIntTy.eq inner_dst_ty src_ty
-          if b1
-          then
-            match op with
-            | CastOp.ZExt =>
-              match inner_op with
-              | CastOp.ZExt =>
-                let i ← IntTy.bit_width inner_src_ty
-                let i1 ← IntTy.bit_width src_ty
-                if i < i1
-                then
-                  let i2 ← IntTy.bit_width dst_ty
-                  if i1 < i2
-                  then
-                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
-                      CastOp.ZExt inner_src_ty dst_ty inner_src)
-                  else
-                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
-                      CastOp.ZExt src_ty dst_ty src)
-                else
-                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
-                    CastOp.ZExt src_ty dst_ty src)
-              | CastOp.SExt =>
-                ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node CastOp.ZExt
-                  src_ty dst_ty src)
-              | CastOp.Trunc =>
-                ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node CastOp.ZExt
-                  src_ty dst_ty src)
-              | CastOp.Bitcast =>
-                ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node CastOp.ZExt
-                  src_ty dst_ty src)
-            | CastOp.SExt =>
-              match inner_op with
-              | CastOp.ZExt =>
-                ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node CastOp.SExt
-                  src_ty dst_ty src)
-              | CastOp.SExt =>
-                let i ← IntTy.bit_width inner_src_ty
-                let i1 ← IntTy.bit_width src_ty
-                if i < i1
-                then
-                  let i2 ← IntTy.bit_width dst_ty
-                  if i1 < i2
-                  then
-                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
-                      CastOp.SExt inner_src_ty dst_ty inner_src)
-                  else
-                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
-                      CastOp.SExt src_ty dst_ty src)
-                else
-                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
-                    CastOp.SExt src_ty dst_ty src)
-              | CastOp.Trunc =>
-                ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node CastOp.SExt
-                  src_ty dst_ty src)
-              | CastOp.Bitcast =>
-                ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node CastOp.SExt
-                  src_ty dst_ty src)
-            | CastOp.Trunc =>
-              match inner_op with
-              | CastOp.ZExt =>
-                let b2 ←
-                  IntTy.Insts.CoreCmpPartialEqIntTy.eq inner_src_ty dst_ty
-                if b2
-                then
-                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Existing
-                    inner_src)
-                else
-                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
-                    CastOp.Trunc src_ty dst_ty src)
-              | CastOp.SExt =>
-                let b2 ←
-                  IntTy.Insts.CoreCmpPartialEqIntTy.eq inner_src_ty dst_ty
-                if b2
-                then
-                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Existing
-                    inner_src)
-                else
-                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
-                    CastOp.Trunc src_ty dst_ty src)
-              | CastOp.Trunc =>
-                let i ← IntTy.bit_width dst_ty
-                let i1 ← IntTy.bit_width src_ty
-                if i < i1
-                then
-                  let i2 ← IntTy.bit_width inner_src_ty
-                  if i1 < i2
-                  then
-                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
-                      CastOp.Trunc inner_src_ty dst_ty inner_src)
-                  else
-                    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
-                      CastOp.Trunc src_ty dst_ty src)
-                else
-                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
-                    CastOp.Trunc src_ty dst_ty src)
-              | CastOp.Bitcast =>
-                ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node CastOp.Trunc
-                  src_ty dst_ty src)
-            | CastOp.Bitcast =>
-              match inner_op with
-              | CastOp.ZExt =>
-                ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
-                  CastOp.Bitcast src_ty dst_ty src)
-              | CastOp.SExt =>
-                ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
-                  CastOp.Bitcast src_ty dst_ty src)
-              | CastOp.Trunc =>
-                ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
-                  CastOp.Bitcast src_ty dst_ty src)
-              | CastOp.Bitcast =>
-                let b2 ←
-                  IntTy.Insts.CoreCmpPartialEqIntTy.eq inner_src_ty dst_ty
-                if b2
-                then
-                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Existing
-                    inner_src)
-                else
-                  ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node
-                    CastOp.Bitcast src_ty dst_ty src)
-          else
-            ok (magnetite_v2_validator.ir_opt.SymCastPlan.Node op src_ty dst_ty
-              src)
-  | some p =>
-    let (_, v) := p
-    let folded ← eval_cast_v2 op src_ty dst_ty v
-    let i ← mask_val dst_ty folded
-    ok (magnetite_v2_validator.ir_opt.SymCastPlan.Const dst_ty i)
-
-/-- [magnetite_v2_validator::ir_opt::mk_sym_cast]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 934:0-959:1
-    Visibility: public -/
-def magnetite_v2_validator.ir_opt.mk_sym_cast
-  (arena : magnetite_v2_validator.ir_opt.SymArena) (op : CastOp)
-  (src_ty : IntTy) (dst_ty : IntTy) (src : Std.U32) :
-  Result (Std.U32 × magnetite_v2_validator.ir_opt.SymArena)
-  := do
-  let s := alloc.vec.Vec.deref arena.nodes
-  let scp ←
-    magnetite_v2_validator.ir_opt.plan_sym_cast s op src_ty dst_ty src
-  match scp with
-  | magnetite_v2_validator.ir_opt.SymCastPlan.Existing id => ok (id, arena)
-  | magnetite_v2_validator.ir_opt.SymCastPlan.Const ty val =>
-    magnetite_v2_validator.ir_opt.arena_intern arena
-      (magnetite_v2_validator.ir_opt.SymNode.Const ty val)
-  | magnetite_v2_validator.ir_opt.SymCastPlan.Node op1 src_ty1 dst_ty1 src1 =>
-    magnetite_v2_validator.ir_opt.arena_intern arena
-      (magnetite_v2_validator.ir_opt.SymNode.Cast op1 src_ty1 dst_ty1 src1)
-
-/-- [magnetite_v2_validator::ir_opt::map_sym_ids_at]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 961:0-979:1 -/
-def magnetite_v2_validator.ir_opt.map_sym_ids_at
-  (val_map : Slice Std.U32) (val_defined : Slice Bool) (ids : Slice Std.U32)
-  (i : Std.Usize) (out : alloc.vec.Vec Std.U32) :
-  Result (Option (alloc.vec.Vec Std.U32))
-  := do
-  let i1 := Slice.len ids
-  if i >= i1
-  then ok (some out)
-  else
-    let i2 ← Slice.index_usize ids i
-    let id ← lift (UScalar.cast .Usize i2)
-    let i3 := Slice.len val_map
-    if id >= i3
-    then ok none
-    else
-      let i4 := Slice.len val_defined
-      if id >= i4
-      then ok none
-      else
-        let b ← Slice.index_usize val_defined id
-        if b
-        then
-          let i5 ← Slice.index_usize val_map id
-          let out1 ← alloc.vec.Vec.push out i5
-          let i6 ← i + 1#usize
-          magnetite_v2_validator.ir_opt.map_sym_ids_at val_map val_defined ids
-            i6 out1
-        else ok none
-partial_fixpoint
-
-/-- [magnetite_v2_validator::ir_opt::bind_block_sym_params_at]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 981:0-1008:1 -/
-def magnetite_v2_validator.ir_opt.bind_block_sym_params_at
-  (arena : magnetite_v2_validator.ir_opt.SymArena) (f : FunctionV2)
-  (params : Slice Std.U32) (i : Std.Usize) (val_map : Slice Std.U32)
-  (val_defined : Slice Bool) :
-  Result (Bool × magnetite_v2_validator.ir_opt.SymArena × (Slice Std.U32) ×
-    (Slice Bool))
-  := do
-  let i1 := Slice.len params
-  if i >= i1
-  then ok (true, arena, val_map, val_defined)
-  else
-    let i2 ← Slice.index_usize params i
-    let p ← lift (UScalar.cast .Usize i2)
-    let i3 := alloc.vec.Vec.len f.value_types
-    if p >= i3
-    then ok (false, arena, val_map, val_defined)
-    else
-      let i4 := Slice.len val_map
-      if p >= i4
-      then ok (false, arena, val_map, val_defined)
-      else
-        let i5 := Slice.len val_defined
-        if p >= i5
-        then ok (false, arena, val_map, val_defined)
-        else
-          let i6 ← lift (UScalar.cast .U32 i)
-          let it ←
-            alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice IntTy)
-              f.value_types p
-          let (sid, arena1) ←
-            magnetite_v2_validator.ir_opt.arena_intern arena
-              (magnetite_v2_validator.ir_opt.SymNode.Param i6 it)
-          let val_map1 ← Slice.update val_map p sid
-          let val_defined1 ← Slice.update val_defined p true
-          let i7 ← i + 1#usize
-          magnetite_v2_validator.ir_opt.bind_block_sym_params_at arena1 f
-            params i7 val_map1 val_defined1
-partial_fixpoint
-
-/-- [magnetite_v2_validator::ir_opt::bind_block_sym_args_at]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1010:0-1031:1 -/
-def magnetite_v2_validator.ir_opt.bind_block_sym_args_at
-  (params : Slice Std.U32) (arg_sids : Slice Std.U32) (i : Std.Usize)
-  (val_map : Slice Std.U32) (val_defined : Slice Bool) :
-  Result (Bool × (Slice Std.U32) × (Slice Bool))
-  := do
-  let i1 := Slice.len params
-  if i >= i1
-  then ok (true, val_map, val_defined)
-  else
-    let i2 := Slice.len arg_sids
-    if i >= i2
-    then ok (false, val_map, val_defined)
-    else
-      let i3 ← Slice.index_usize params i
-      let p ← lift (UScalar.cast .Usize i3)
-      let i4 := Slice.len val_map
-      if p >= i4
-      then ok (false, val_map, val_defined)
-      else
-        let i5 := Slice.len val_defined
-        if p >= i5
-        then ok (false, val_map, val_defined)
-        else
-          let i6 ← Slice.index_usize arg_sids i
-          let val_map1 ← Slice.update val_map p i6
-          let val_defined1 ← Slice.update val_defined p true
-          let i7 ← i + 1#usize
-          magnetite_v2_validator.ir_opt.bind_block_sym_args_at params arg_sids
-            i7 val_map1 val_defined1
-partial_fixpoint
-
-/-- [magnetite_v2_validator::ir_opt::IrSymState]
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1033:0-1037:1 -/
-structure magnetite_v2_validator.ir_opt.IrSymState where
-  val_map : alloc.vec.Vec Std.U32
-  val_defined : alloc.vec.Vec Bool
-  effects : alloc.vec.Vec magnetite_v2_validator.ir_opt.SymEffect
 
 /-- [magnetite_v2_validator::ir_opt::sym_exec_one_instr]:
     Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1039:0-1214:1 -/
@@ -6438,6 +7255,61 @@ def magnetite_v2_validator.ir_opt.sym_exec_instrs_at
     else ok (false, arena1, st1)
 partial_fixpoint
 
+/-- [magnetite_v2_validator::ir_opt::arena_get_const]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 315:0-317:1 -/
+def magnetite_v2_validator.ir_opt.arena_get_const
+  (arena : magnetite_v2_validator.ir_opt.SymArena) (id : Std.U32) :
+  Result (Option (IntTy × Std.U64))
+  := do
+  let s := alloc.vec.Vec.deref arena.nodes
+  magnetite_v2_validator.ir_opt.get_sym_const s id
+
+/-- [magnetite_v2_validator::ir_opt::vec_u32_eq_at]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 163:0-171:1 -/
+def magnetite_v2_validator.ir_opt.vec_u32_eq_at
+  (a : Slice Std.U32) (b : Slice Std.U32) (i : Std.Usize) : Result Bool := do
+  let i1 := Slice.len a
+  if i >= i1
+  then ok true
+  else
+    let i2 ← Slice.index_usize a i
+    let i3 ← Slice.index_usize b i
+    if i2 != i3
+    then ok false
+    else
+      let i4 ← i + 1#usize
+      magnetite_v2_validator.ir_opt.vec_u32_eq_at a b i4
+partial_fixpoint
+
+/-- [magnetite_v2_validator::ir_opt::vec_u32_eq]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 173:0-175:1 -/
+def magnetite_v2_validator.ir_opt.vec_u32_eq
+  (a : Slice Std.U32) (b : Slice Std.U32) : Result Bool := do
+  let i := Slice.len a
+  let i1 := Slice.len b
+  if i = i1
+  then magnetite_v2_validator.ir_opt.vec_u32_eq_at a b 0#usize
+  else ok false
+
+/-- [magnetite_v2_validator::ir_opt::CanonTerm]
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 40:0-56:1
+    Visibility: public -/
+@[discriminant isize]
+inductive magnetite_v2_validator.ir_opt.CanonTerm where
+| Jump :
+  Std.U32 →
+  alloc.vec.Vec Std.U32 →
+  magnetite_v2_validator.ir_opt.CanonTerm
+| BrIf :
+  Std.U32 →
+  Std.U32 →
+  alloc.vec.Vec Std.U32 →
+  Std.U32 →
+  alloc.vec.Vec Std.U32 →
+  magnetite_v2_validator.ir_opt.CanonTerm
+| Return : Std.U32 → magnetite_v2_validator.ir_opt.CanonTerm
+| Trap : magnetite_v2_validator.ir_opt.CanonTerm
+
 /-- [magnetite_v2_validator::ir_opt::sym_exec_block_body]:
     Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1232:0-1314:1 -/
 def magnetite_v2_validator.ir_opt.sym_exec_block_body
@@ -6561,35 +7433,38 @@ def magnetite_v2_validator.ir_opt.sym_exec_block_body
         arena1)
   else ok (none, arena1)
 
-/-- [magnetite_v2_validator::ir_opt::sym_exec_block]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1316:0-1339:1 -/
-def magnetite_v2_validator.ir_opt.sym_exec_block
-  (arena : magnetite_v2_validator.ir_opt.SymArena) (m : ModuleV2)
-  (f : FunctionV2) (block : BlockV2) :
-  Result ((Option ((alloc.vec.Vec magnetite_v2_validator.ir_opt.SymEffect) ×
-    magnetite_v2_validator.ir_opt.CanonTerm)) ×
-    magnetite_v2_validator.ir_opt.SymArena)
+/-- [magnetite_v2_validator::ir_opt::bind_block_sym_args_at]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1010:0-1031:1 -/
+def magnetite_v2_validator.ir_opt.bind_block_sym_args_at
+  (params : Slice Std.U32) (arg_sids : Slice Std.U32) (i : Std.Usize)
+  (val_map : Slice Std.U32) (val_defined : Slice Bool) :
+  Result (Bool × (Slice Std.U32) × (Slice Bool))
   := do
-  let n := alloc.vec.Vec.len f.value_types
-  let v ← alloc.vec.from_elem_global core.clone.CloneU32 0#u32 n
-  let v1 ← alloc.vec.from_elem_global core.clone.CloneBool false n
-  let s := alloc.vec.Vec.deref block.params
-  let (s1, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut v)
-  let (s2, deref_mut_back1) ← lift (alloc.vec.Vec.deref_mut v1)
-  let (b, arena1, s3, s4) ←
-    magnetite_v2_validator.ir_opt.bind_block_sym_params_at arena f s 0#usize s1
-      s2
-  if b
-  then
-    let v2 := deref_mut_back s3
-    let v3 := deref_mut_back1 s4
-    magnetite_v2_validator.ir_opt.sym_exec_block_body arena1 m block
-      {
-        val_map := v2,
-        val_defined := v3,
-        effects := (alloc.vec.Vec.new magnetite_v2_validator.ir_opt.SymEffect)
-      }
-  else ok (none, arena1)
+  let i1 := Slice.len params
+  if i >= i1
+  then ok (true, val_map, val_defined)
+  else
+    let i2 := Slice.len arg_sids
+    if i >= i2
+    then ok (false, val_map, val_defined)
+    else
+      let i3 ← Slice.index_usize params i
+      let p ← lift (UScalar.cast .Usize i3)
+      let i4 := Slice.len val_map
+      if p >= i4
+      then ok (false, val_map, val_defined)
+      else
+        let i5 := Slice.len val_defined
+        if p >= i5
+        then ok (false, val_map, val_defined)
+        else
+          let i6 ← Slice.index_usize arg_sids i
+          let val_map1 ← Slice.update val_map p i6
+          let val_defined1 ← Slice.update val_defined p true
+          let i7 ← i + 1#usize
+          magnetite_v2_validator.ir_opt.bind_block_sym_args_at params arg_sids
+            i7 val_map1 val_defined1
+partial_fixpoint
 
 /-- [magnetite_v2_validator::ir_opt::sym_exec_block_with_args]:
     Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1341:0-1367:1 -/
@@ -6626,25 +7501,6 @@ def magnetite_v2_validator.ir_opt.sym_exec_block_with_args
             (alloc.vec.Vec.new magnetite_v2_validator.ir_opt.SymEffect)
         }
     else ok (none, arena)
-
-/-- [magnetite_v2_validator::ir_opt::is_dead_rule]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1369:0-1375:1 -/
-def magnetite_v2_validator.ir_opt.is_dead_rule
-  (rule : magnetite_v2_validator.ir_opt.OptBlockRule) : Result Bool := do
-  match rule with
-  | magnetite_v2_validator.ir_opt.OptBlockRule.Dead => ok true
-  | magnetite_v2_validator.ir_opt.OptBlockRule.FoldedTrampoline => ok false
-  | magnetite_v2_validator.ir_opt.OptBlockRule.Live _ _ _ => ok false
-
-/-- [magnetite_v2_validator::ir_opt::is_entry_rule_ok]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1377:0-1383:1 -/
-def magnetite_v2_validator.ir_opt.is_entry_rule_ok
-  (rule : magnetite_v2_validator.ir_opt.OptBlockRule) : Result Bool := do
-  match rule with
-  | magnetite_v2_validator.ir_opt.OptBlockRule.Dead => ok false
-  | magnetite_v2_validator.ir_opt.OptBlockRule.FoldedTrampoline => ok false
-  | magnetite_v2_validator.ir_opt.OptBlockRule.Live opt_block _ _ =>
-    ok (opt_block = 0#u32)
 
 /-- [magnetite_v2_validator::ir_opt::resolve_edge_hops_at]:
     Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1385:0-1436:1 -/
@@ -6709,27 +7565,6 @@ def magnetite_v2_validator.ir_opt.resolve_edge_hops_at
               | magnetite_v2_validator.ir_opt.CanonTerm.Trap =>
                 ok (none, arena1)
 partial_fixpoint
-
-/-- [magnetite_v2_validator::ir_opt::lookup_live_opt_block]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1438:0-1448:1 -/
-def magnetite_v2_validator.ir_opt.lookup_live_opt_block
-  (func_cert : magnetite_v2_validator.ir_opt.OptFuncCert)
-  (orig_block : Std.U32) :
-  Result (Option Std.U32)
-  := do
-  let bi ← lift (UScalar.cast .Usize orig_block)
-  let i := alloc.vec.Vec.len func_cert.blocks
-  if bi >= i
-  then ok none
-  else
-    let obr ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        magnetite_v2_validator.ir_opt.OptBlockRule) func_cert.blocks bi
-    match obr with
-    | magnetite_v2_validator.ir_opt.OptBlockRule.Dead => ok none
-    | magnetite_v2_validator.ir_opt.OptBlockRule.FoldedTrampoline => ok none
-    | magnetite_v2_validator.ir_opt.OptBlockRule.Live opt_block _ _ =>
-      ok (some opt_block)
 
 /-- [magnetite_v2_validator::ir_opt::remap_orig_term]:
     Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1450:0-1550:1 -/
@@ -6823,49 +7658,223 @@ def magnetite_v2_validator.ir_opt.remap_orig_term
       else ok (none, arena)
     else ok (none, arena)
 
-/-- [magnetite_v2_validator::ir_opt::check_param_types_match_at]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1552:0-1574:1 -/
-def magnetite_v2_validator.ir_opt.check_param_types_match_at
-  (f1 : FunctionV2) (p1 : Slice Std.U32) (f2 : FunctionV2) (p2 : Slice Std.U32)
-  (i : Std.Usize) :
+/-- [magnetite_v2_validator::ir_opt::bind_block_sym_params_at]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 981:0-1008:1 -/
+def magnetite_v2_validator.ir_opt.bind_block_sym_params_at
+  (arena : magnetite_v2_validator.ir_opt.SymArena) (f : FunctionV2)
+  (params : Slice Std.U32) (i : Std.Usize) (val_map : Slice Std.U32)
+  (val_defined : Slice Bool) :
+  Result (Bool × magnetite_v2_validator.ir_opt.SymArena × (Slice Std.U32) ×
+    (Slice Bool))
+  := do
+  let i1 := Slice.len params
+  if i >= i1
+  then ok (true, arena, val_map, val_defined)
+  else
+    let i2 ← Slice.index_usize params i
+    let p ← lift (UScalar.cast .Usize i2)
+    let i3 := alloc.vec.Vec.len f.value_types
+    if p >= i3
+    then ok (false, arena, val_map, val_defined)
+    else
+      let i4 := Slice.len val_map
+      if p >= i4
+      then ok (false, arena, val_map, val_defined)
+      else
+        let i5 := Slice.len val_defined
+        if p >= i5
+        then ok (false, arena, val_map, val_defined)
+        else
+          let i6 ← lift (UScalar.cast .U32 i)
+          let it ←
+            alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice IntTy)
+              f.value_types p
+          let (sid, arena1) ←
+            magnetite_v2_validator.ir_opt.arena_intern arena
+              (magnetite_v2_validator.ir_opt.SymNode.Param i6 it)
+          let val_map1 ← Slice.update val_map p sid
+          let val_defined1 ← Slice.update val_defined p true
+          let i7 ← i + 1#usize
+          magnetite_v2_validator.ir_opt.bind_block_sym_params_at arena1 f
+            params i7 val_map1 val_defined1
+partial_fixpoint
+
+/-- [magnetite_v2_validator::ir_opt::sym_exec_block]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1316:0-1339:1 -/
+def magnetite_v2_validator.ir_opt.sym_exec_block
+  (arena : magnetite_v2_validator.ir_opt.SymArena) (m : ModuleV2)
+  (f : FunctionV2) (block : BlockV2) :
+  Result ((Option ((alloc.vec.Vec magnetite_v2_validator.ir_opt.SymEffect) ×
+    magnetite_v2_validator.ir_opt.CanonTerm)) ×
+    magnetite_v2_validator.ir_opt.SymArena)
+  := do
+  let n := alloc.vec.Vec.len f.value_types
+  let v ← alloc.vec.from_elem_global core.clone.CloneU32 0#u32 n
+  let v1 ← alloc.vec.from_elem_global core.clone.CloneBool false n
+  let s := alloc.vec.Vec.deref block.params
+  let (s1, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut v)
+  let (s2, deref_mut_back1) ← lift (alloc.vec.Vec.deref_mut v1)
+  let (b, arena1, s3, s4) ←
+    magnetite_v2_validator.ir_opt.bind_block_sym_params_at arena f s 0#usize s1
+      s2
+  if b
+  then
+    let v2 := deref_mut_back s3
+    let v3 := deref_mut_back1 s4
+    magnetite_v2_validator.ir_opt.sym_exec_block_body arena1 m block
+      {
+        val_map := v2,
+        val_defined := v3,
+        effects := (alloc.vec.Vec.new magnetite_v2_validator.ir_opt.SymEffect)
+      }
+  else ok (none, arena1)
+
+/-- [magnetite_v2_validator::ir_opt::canon_term_eq]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 233:0-271:1 -/
+def magnetite_v2_validator.ir_opt.canon_term_eq
+  (a : magnetite_v2_validator.ir_opt.CanonTerm)
+  (b : magnetite_v2_validator.ir_opt.CanonTerm) :
   Result Bool
   := do
-  let i1 := Slice.len p1
+  match a with
+  | magnetite_v2_validator.ir_opt.CanonTerm.Jump t1 a1 =>
+    match b with
+    | magnetite_v2_validator.ir_opt.CanonTerm.Jump t2 a2 =>
+      if t1 = t2
+      then
+        let s := alloc.vec.Vec.deref a1
+        let s1 := alloc.vec.Vec.deref a2
+        magnetite_v2_validator.ir_opt.vec_u32_eq s s1
+      else ok false
+    | magnetite_v2_validator.ir_opt.CanonTerm.BrIf _ _ _ _ _ => ok false
+    | magnetite_v2_validator.ir_opt.CanonTerm.Return _ => ok false
+    | magnetite_v2_validator.ir_opt.CanonTerm.Trap => ok false
+  | magnetite_v2_validator.ir_opt.CanonTerm.BrIf c1 tt1 ta1 et1 ea1 =>
+    match b with
+    | magnetite_v2_validator.ir_opt.CanonTerm.Jump _ _ => ok false
+    | magnetite_v2_validator.ir_opt.CanonTerm.BrIf c2 tt2 ta2 et2 ea2 =>
+      if c1 = c2
+      then
+        if tt1 = tt2
+        then
+          if et1 = et2
+          then
+            let s := alloc.vec.Vec.deref ta1
+            let s1 := alloc.vec.Vec.deref ta2
+            let b1 ← magnetite_v2_validator.ir_opt.vec_u32_eq s s1
+            if b1
+            then
+              let s2 := alloc.vec.Vec.deref ea1
+              let s3 := alloc.vec.Vec.deref ea2
+              magnetite_v2_validator.ir_opt.vec_u32_eq s2 s3
+            else ok false
+          else ok false
+        else ok false
+      else ok false
+    | magnetite_v2_validator.ir_opt.CanonTerm.Return _ => ok false
+    | magnetite_v2_validator.ir_opt.CanonTerm.Trap => ok false
+  | magnetite_v2_validator.ir_opt.CanonTerm.Return v1 =>
+    match b with
+    | magnetite_v2_validator.ir_opt.CanonTerm.Jump _ _ => ok false
+    | magnetite_v2_validator.ir_opt.CanonTerm.BrIf _ _ _ _ _ => ok false
+    | magnetite_v2_validator.ir_opt.CanonTerm.Return v2 => ok (v1 = v2)
+    | magnetite_v2_validator.ir_opt.CanonTerm.Trap => ok false
+  | magnetite_v2_validator.ir_opt.CanonTerm.Trap =>
+    match b with
+    | magnetite_v2_validator.ir_opt.CanonTerm.Jump _ _ => ok false
+    | magnetite_v2_validator.ir_opt.CanonTerm.BrIf _ _ _ _ _ => ok false
+    | magnetite_v2_validator.ir_opt.CanonTerm.Return _ => ok false
+    | magnetite_v2_validator.ir_opt.CanonTerm.Trap => ok true
+
+/-- [magnetite_v2_validator::ir_opt::bool_eq]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 155:0-161:1 -/
+def magnetite_v2_validator.ir_opt.bool_eq
+  (a : Bool) (b : Bool) : Result Bool := do
+  if a
+  then ok b
+  else ok (¬ b)
+
+/-- [magnetite_v2_validator::ir_opt::sym_effect_eq]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 177:0-217:1 -/
+def magnetite_v2_validator.ir_opt.sym_effect_eq
+  (a : magnetite_v2_validator.ir_opt.SymEffect)
+  (b : magnetite_v2_validator.ir_opt.SymEffect) :
+  Result Bool
+  := do
+  match a with
+  | magnetite_v2_validator.ir_opt.SymEffect.Load w1 s1 t1 a1 =>
+    match b with
+    | magnetite_v2_validator.ir_opt.SymEffect.Load w2 s2 t2 a2 =>
+      let b1 ← MemWidth.Insts.CoreCmpPartialEqMemWidth.eq w1 w2
+      if b1
+      then
+        let b2 ← magnetite_v2_validator.ir_opt.bool_eq s1 s2
+        if b2
+        then
+          let b3 ← IntTy.Insts.CoreCmpPartialEqIntTy.eq t1 t2
+          if b3
+          then ok (a1 = a2)
+          else ok false
+        else ok false
+      else ok false
+    | magnetite_v2_validator.ir_opt.SymEffect.Store _ _ _ => ok false
+    | magnetite_v2_validator.ir_opt.SymEffect.Call _ _ => ok false
+  | magnetite_v2_validator.ir_opt.SymEffect.Store w1 a1 v1 =>
+    match b with
+    | magnetite_v2_validator.ir_opt.SymEffect.Load _ _ _ _ => ok false
+    | magnetite_v2_validator.ir_opt.SymEffect.Store w2 a2 v2 =>
+      let b1 ← MemWidth.Insts.CoreCmpPartialEqMemWidth.eq w1 w2
+      if b1
+      then if a1 = a2
+           then ok (v1 = v2)
+           else ok false
+      else ok false
+    | magnetite_v2_validator.ir_opt.SymEffect.Call _ _ => ok false
+  | magnetite_v2_validator.ir_opt.SymEffect.Call c1 args1 =>
+    match b with
+    | magnetite_v2_validator.ir_opt.SymEffect.Load _ _ _ _ => ok false
+    | magnetite_v2_validator.ir_opt.SymEffect.Store _ _ _ => ok false
+    | magnetite_v2_validator.ir_opt.SymEffect.Call c2 args2 =>
+      if c1 = c2
+      then
+        let s := alloc.vec.Vec.deref args1
+        let s1 := alloc.vec.Vec.deref args2
+        magnetite_v2_validator.ir_opt.vec_u32_eq s s1
+      else ok false
+
+/-- [magnetite_v2_validator::ir_opt::sym_effects_eq_at]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 219:0-227:1 -/
+def magnetite_v2_validator.ir_opt.sym_effects_eq_at
+  (a : Slice magnetite_v2_validator.ir_opt.SymEffect)
+  (b : Slice magnetite_v2_validator.ir_opt.SymEffect) (i : Std.Usize) :
+  Result Bool
+  := do
+  let i1 := Slice.len a
   if i >= i1
   then ok true
   else
-    let i2 := Slice.len p2
-    if i >= i2
-    then ok false
-    else
-      let i3 ← Slice.index_usize p1 i
-      let a ← lift (UScalar.cast .Usize i3)
-      let i4 ← Slice.index_usize p2 i
-      let b ← lift (UScalar.cast .Usize i4)
-      let i5 := alloc.vec.Vec.len f1.value_types
-      if a >= i5
-      then ok false
-      else
-        let i6 := alloc.vec.Vec.len f2.value_types
-        if b >= i6
-        then ok false
-        else
-          let it ←
-            alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice IntTy)
-              f1.value_types a
-          let it1 ←
-            alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice IntTy)
-              f2.value_types b
-          let b1 ←
-            core.cmp.PartialEq.ne.trait_default
-              IntTy.Insts.CoreCmpPartialEqIntTy it it1
-          if b1
-          then ok false
-          else
-            let i7 ← i + 1#usize
-            magnetite_v2_validator.ir_opt.check_param_types_match_at f1 p1 f2
-              p2 i7
+    let se ← Slice.index_usize a i
+    let se1 ← Slice.index_usize b i
+    let b1 ← magnetite_v2_validator.ir_opt.sym_effect_eq se se1
+    if b1
+    then
+      let i2 ← i + 1#usize
+      magnetite_v2_validator.ir_opt.sym_effects_eq_at a b i2
+    else ok false
 partial_fixpoint
+
+/-- [magnetite_v2_validator::ir_opt::sym_effects_eq]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 229:0-231:1 -/
+def magnetite_v2_validator.ir_opt.sym_effects_eq
+  (a : Slice magnetite_v2_validator.ir_opt.SymEffect)
+  (b : Slice magnetite_v2_validator.ir_opt.SymEffect) :
+  Result Bool
+  := do
+  let i := Slice.len a
+  let i1 := Slice.len b
+  if i = i1
+  then magnetite_v2_validator.ir_opt.sym_effects_eq_at a b 0#usize
+  else ok false
 
 /-- [magnetite_v2_validator::ir_opt::validate_opt_live_block]:
     Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1576:0-1623:1 -/
@@ -6940,101 +7949,6 @@ def magnetite_v2_validator.ir_opt.validate_opt_live_block
                 else ok false
         else ok false
 
-/-- [magnetite_v2_validator::ir_opt::slice_contains_usize]: loop body 0:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1627:4-1634:1 -/
-@[rust_loop_body]
-def magnetite_v2_validator.ir_opt.slice_contains_usize_loop.body
-  (xs : Slice Std.U32) (target : Std.Usize) (i : Std.Usize) :
-  Result (ControlFlow Std.Usize Bool)
-  := do
-  let i1 := Slice.len xs
-  if i < i1
-  then
-    let i2 ← Slice.index_usize xs i
-    let i3 ← lift (UScalar.cast .Usize i2)
-    if i3 = target
-    then ok (done true)
-    else let i4 ← i + 1#usize
-         ok (cont i4)
-  else ok (done false)
-
-/-- [magnetite_v2_validator::ir_opt::slice_contains_usize]: loop 0:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1627:4-1634:1 -/
-@[rust_loop]
-def magnetite_v2_validator.ir_opt.slice_contains_usize_loop
-  (xs : Slice Std.U32) (target : Std.Usize) (i : Std.Usize) : Result Bool := do
-  loop
-    (fun i1 => magnetite_v2_validator.ir_opt.slice_contains_usize_loop.body xs
-      target i1)
-    i
-
-/-- [magnetite_v2_validator::ir_opt::slice_contains_usize]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1625:0-1634:1 -/
-@[reducible]
-def magnetite_v2_validator.ir_opt.slice_contains_usize
-  (xs : Slice Std.U32) (target : Std.Usize) : Result Bool := do
-  magnetite_v2_validator.ir_opt.slice_contains_usize_loop xs target 0#usize
-
-/-- [magnetite_v2_validator::ir_opt::is_hop_referenced_in_live_rules]: loop body 0:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1638:4-1654:1 -/
-@[rust_loop_body]
-def magnetite_v2_validator.ir_opt.is_hop_referenced_in_live_rules_loop.body
-  (func_cert : magnetite_v2_validator.ir_opt.OptFuncCert) (bi : Std.Usize)
-  (j : Std.Usize) :
-  Result (ControlFlow Std.Usize Bool)
-  := do
-  let i := alloc.vec.Vec.len func_cert.blocks
-  if j < i
-  then
-    let obr ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        magnetite_v2_validator.ir_opt.OptBlockRule) func_cert.blocks j
-    match obr with
-    | magnetite_v2_validator.ir_opt.OptBlockRule.Dead =>
-      let j1 ← j + 1#usize
-      ok (cont j1)
-    | magnetite_v2_validator.ir_opt.OptBlockRule.FoldedTrampoline =>
-      let j1 ← j + 1#usize
-      ok (cont j1)
-    | magnetite_v2_validator.ir_opt.OptBlockRule.Live _ edge1_hops edge2_hops
-      =>
-      let s := alloc.vec.Vec.deref edge1_hops
-      let b ← magnetite_v2_validator.ir_opt.slice_contains_usize s bi
-      if b
-      then ok (done true)
-      else
-        let s1 := alloc.vec.Vec.deref edge2_hops
-        let b1 ← magnetite_v2_validator.ir_opt.slice_contains_usize s1 bi
-        if b1
-        then ok (done true)
-        else let j1 ← j + 1#usize
-             ok (cont j1)
-  else ok (done false)
-
-/-- [magnetite_v2_validator::ir_opt::is_hop_referenced_in_live_rules]: loop 0:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1638:4-1654:1 -/
-@[rust_loop]
-def magnetite_v2_validator.ir_opt.is_hop_referenced_in_live_rules_loop
-  (func_cert : magnetite_v2_validator.ir_opt.OptFuncCert) (bi : Std.Usize)
-  (j : Std.Usize) :
-  Result Bool
-  := do
-  loop
-    (fun j1 =>
-      magnetite_v2_validator.ir_opt.is_hop_referenced_in_live_rules_loop.body
-      func_cert bi j1)
-    j
-
-/-- [magnetite_v2_validator::ir_opt::is_hop_referenced_in_live_rules]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1636:0-1654:1 -/
-@[reducible]
-def magnetite_v2_validator.ir_opt.is_hop_referenced_in_live_rules
-  (func_cert : magnetite_v2_validator.ir_opt.OptFuncCert) (bi : Std.Usize) :
-  Result Bool
-  := do
-  magnetite_v2_validator.ir_opt.is_hop_referenced_in_live_rules_loop func_cert
-    bi 0#usize
-
 /-- [magnetite_v2_validator::ir_opt::validate_opt_block_rule]:
     Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1656:0-1686:1 -/
 def magnetite_v2_validator.ir_opt.validate_opt_block_rule
@@ -7090,6 +8004,22 @@ def magnetite_v2_validator.ir_opt.validate_opt_blocks_at
           opt_m opt_f func_cert i2
       else ok false
 partial_fixpoint
+
+/-- [magnetite_v2_validator::ir_opt::is_entry_rule_ok]:
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1377:0-1383:1 -/
+def magnetite_v2_validator.ir_opt.is_entry_rule_ok
+  (rule : magnetite_v2_validator.ir_opt.OptBlockRule) : Result Bool := do
+  match rule with
+  | magnetite_v2_validator.ir_opt.OptBlockRule.Dead => ok false
+  | magnetite_v2_validator.ir_opt.OptBlockRule.FoldedTrampoline => ok false
+  | magnetite_v2_validator.ir_opt.OptBlockRule.Live opt_block _ _ =>
+    ok (opt_block = 0#u32)
+
+/-- [magnetite_v2_validator::ir_opt::OptCert]
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 93:0-95:1
+    Visibility: public -/
+structure magnetite_v2_validator.ir_opt.OptCert where
+  funcs : alloc.vec.Vec magnetite_v2_validator.ir_opt.OptFuncCert
 
 /-- [magnetite_v2_validator::ir_opt::validate_opt_funcs_at]:
     Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1715:0-1744:1 -/
@@ -7194,6 +8124,6498 @@ def magnetite_v2_validator.ir_opt.validate_ir_opt
                 0#usize
     else ok false
   else ok false
+
+/-- [magnetite_v2_validator::aarch64_val::choose_u32]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1881:0-1887:1 -/
+def magnetite_v2_validator.aarch64_val.choose_u32
+  (cond : Bool) (a : Std.U32) (b : Std.U32) : Result Std.U32 := do
+  if cond
+  then ok a
+  else ok b
+
+/-- [magnetite_v2_validator::aarch64_val::check_epilogue_restores]: loop body 0:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1862:4-1877:5 -/
+@[rust_loop_body]
+def magnetite_v2_validator.aarch64_val.check_epilogue_restores_loop.body
+  (prog : Slice magnetite_v2_validator.aarch64_isa.A64Instr)
+  (saved_regs : Slice Std.U8) (frame_bytes : Std.U32) (base_idx : Std.Usize)
+  (ok1 : Bool) (k : Std.Usize) :
+  Result (ControlFlow (Bool × Std.Usize) Bool)
+  := do
+  if ok1
+  then
+    let i := Slice.len saved_regs
+    if k < i
+    then
+      let i1 ← base_idx + k
+      let i2 := Slice.len prog
+      let ok2 ←
+        if i1 >= i2
+        then ok false
+        else
+          do
+          let i3 ← frame_bytes - 24#u32
+          let i4 ← lift (UScalar.cast .U32 k)
+          let i5 ← i4 * 8#u32
+          let off_bytes ← i3 - i5
+          let i6 ← Slice.index_usize saved_regs k
+          let i7 ← off_bytes / 8#u32
+          let i8 ← lift (UScalar.cast .U16 i7)
+          let expected ←
+            magnetite_v2_validator.aarch64_isa.encode_a64_instr
+              (magnetite_v2_validator.aarch64_isa.A64Instr.LdrXImm i6
+              magnetite_v2_validator.aarch64_isa.REG_SP i8)
+          let ai ← Slice.index_usize prog i1
+          let i9 ← magnetite_v2_validator.aarch64_isa.encode_a64_instr ai
+          if i9 != expected
+          then ok false
+          else ok ok1
+      let k1 ← k + 1#usize
+      ok (cont (ok2, k1))
+    else ok (done ok1)
+  else ok (done ok1)
+
+/-- [magnetite_v2_validator::aarch64_val::check_epilogue_restores]: loop 0:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1862:4-1877:5 -/
+@[rust_loop]
+def magnetite_v2_validator.aarch64_val.check_epilogue_restores_loop
+  (prog : Slice magnetite_v2_validator.aarch64_isa.A64Instr)
+  (saved_regs : Slice Std.U8) (frame_bytes : Std.U32) (base_idx : Std.Usize)
+  (ok1 : Bool) (k : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun (ok2, k1) =>
+      magnetite_v2_validator.aarch64_val.check_epilogue_restores_loop.body prog
+      saved_regs frame_bytes base_idx ok2 k1)
+    (ok1, k)
+
+/-- [magnetite_v2_validator::aarch64_val::check_epilogue_restores]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1854:0-1879:1 -/
+@[reducible]
+def magnetite_v2_validator.aarch64_val.check_epilogue_restores
+  (prog : Slice magnetite_v2_validator.aarch64_isa.A64Instr)
+  (saved_regs : Slice Std.U8) (frame_bytes : Std.U32) (base_idx : Std.Usize) :
+  Result Bool
+  := do
+  magnetite_v2_validator.aarch64_val.check_epilogue_restores_loop prog
+    saved_regs frame_bytes base_idx true 0#usize
+
+/-- [magnetite_v2_validator::aarch64_isa::as_b_imm26]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_isa.rs', lines 688:0-693:1
+    Visibility: public -/
+def magnetite_v2_validator.aarch64_isa.as_b_imm26
+  (instr : magnetite_v2_validator.aarch64_isa.A64Instr) :
+  Result (Option Std.U32)
+  := do
+  match instr with
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Movz _ _ _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Movk _ _ _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.OrrReg _ _ _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.AndReg _ _ _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.EorReg _ _ _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.AddReg _ _ _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.SubReg _ _ _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.SubsReg _ _ _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.AddExtUxtw _ _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.AddImm _ _ _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.SubImm _ _ _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Lslv _ _ _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Lsrv _ _ _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Asrv _ _ _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Csinc _ _ _ _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Sbfm _ _ _ _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Ldrb _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Ldrh _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.LdrW _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.LdrsbW _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.LdrshW _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.LdrsbX _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.LdrshX _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.LdrswX _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Strb _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Strh _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.StrW _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.LdrXImm _ _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.StrXImm _ _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.B imm26 => ok (some imm26)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Bl _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Cbz _ _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Cbnz _ _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Ret => ok none
+
+/-- [magnetite_v2_validator::aarch64_isa::sext26]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_isa.rs', lines 259:0-266:1
+    Visibility: public -/
+def magnetite_v2_validator.aarch64_isa.sext26
+  (imm26 : Std.U32) : Result Std.U64 := do
+  let i ← lift (imm26 &&& 67108863#u32)
+  let m ← lift (UScalar.cast .U64 i)
+  let i1 ← lift (m &&& 33554432#u64)
+  if i1 != 0#u64
+  then ok (m ||| 18446744073642442752#u64)
+  else ok m
+
+/-- [magnetite_v2_validator::aarch64_val::check_edge_jump]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1768:0-1786:1 -/
+def magnetite_v2_validator.aarch64_val.check_edge_jump
+  (prog : Slice magnetite_v2_validator.aarch64_isa.A64Instr)
+  (start : Std.Usize) («end» : Std.Usize) (target_start : Std.Usize) :
+  Result (Std.Usize × Bool)
+  := do
+  if «end» > start
+  then
+    let last ← «end» - 1#usize
+    let ai ← Slice.index_usize prog last
+    let o ← magnetite_v2_validator.aarch64_isa.as_b_imm26 ai
+    match o with
+    | none => ok («end», «end» = target_start)
+    | some imm26 =>
+      let i ← lift (UScalar.cast .U64 last)
+      let i1 ← magnetite_v2_validator.aarch64_isa.sext26 imm26
+      let dst ← lift (core.num.U64.wrapping_add i i1)
+      let i2 ← lift (UScalar.cast .U64 target_start)
+      ok (last, dst = i2)
+  else ok («end», «end» = target_start)
+
+/-- [magnetite_v2_validator::aarch64_val::CmpState]
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1035:0-1039:1 -/
+structure magnetite_v2_validator.aarch64_val.CmpState where
+  sf : Bool
+  lhs : Std.U32
+  rhs : Std.U32
+
+/-- [magnetite_v2_validator::aarch64_val::A64MachEffect]
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 115:0-131:1
+    Visibility: public -/
+@[discriminant isize]
+inductive magnetite_v2_validator.aarch64_val.A64MachEffect where
+| Load64 :
+  MemWidth →
+  Bool →
+  Bool →
+  Std.U32 →
+  magnetite_v2_validator.aarch64_val.A64MachEffect
+| Store64 :
+  MemWidth →
+  Std.U32 →
+  Std.U32 →
+  magnetite_v2_validator.aarch64_val.A64MachEffect
+| Call :
+  Std.U32 →
+  alloc.vec.Vec Std.U32 →
+  magnetite_v2_validator.aarch64_val.A64MachEffect
+
+/-- [magnetite_v2_validator::aarch64_val::SymMachState]
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1041:0-1046:1 -/
+structure magnetite_v2_validator.aarch64_val.SymMachState where
+  regs : alloc.vec.Vec Std.U32
+  spills : alloc.vec.Vec Std.U32
+  effects : alloc.vec.Vec magnetite_v2_validator.aarch64_val.A64MachEffect
+  flags : Option magnetite_v2_validator.aarch64_val.CmpState
+
+/-- [magnetite_v2_validator::aarch64_val::NO_SYM]
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 138:0-138:32 -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.aarch64_val.NO_SYM : Std.U32 := 4294967295#u32
+
+/-- [magnetite_v2_validator::aarch64_val::check_loc_matches_sym]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1732:0-1745:1 -/
+def magnetite_v2_validator.aarch64_val.check_loc_matches_sym
+  (st : magnetite_v2_validator.aarch64_val.SymMachState)
+  (loc : magnetite_v2_validator.aarch64_val.AArch64ValLoc) (expected : Std.U32)
+  :
+  Result Bool
+  := do
+  match loc with
+  | magnetite_v2_validator.aarch64_val.AArch64ValLoc.Reg64 r =>
+    let i ← lift (UScalar.cast .Usize r)
+    let i1 := alloc.vec.Vec.len st.regs
+    if i < i1
+    then
+      let i2 ← lift (UScalar.cast .Usize r)
+      let i3 ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32)
+          st.regs i2
+      if i3 != magnetite_v2_validator.aarch64_val.NO_SYM
+      then
+        let i4 ← lift (UScalar.cast .Usize r)
+        let i5 ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32)
+            st.regs i4
+        ok (i5 = expected)
+      else ok false
+    else ok false
+  | magnetite_v2_validator.aarch64_val.AArch64ValLoc.Spill64 s =>
+    let i ← lift (UScalar.cast .Usize s)
+    let i1 := alloc.vec.Vec.len st.spills
+    if i < i1
+    then
+      let i2 ← lift (UScalar.cast .Usize s)
+      let i3 ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32)
+          st.spills i2
+      if i3 != magnetite_v2_validator.aarch64_val.NO_SYM
+      then
+        let i4 ← lift (UScalar.cast .Usize s)
+        let i5 ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32)
+            st.spills i4
+        ok (i5 = expected)
+      else ok false
+    else ok false
+
+/-- [magnetite_v2_validator::aarch64_val::check_locs_match_syms_at]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1747:0-1762:1 -/
+def magnetite_v2_validator.aarch64_val.check_locs_match_syms_at
+  (st : magnetite_v2_validator.aarch64_val.SymMachState)
+  (locs : Slice magnetite_v2_validator.aarch64_val.AArch64ValLoc)
+  (syms : Slice Std.U32) (i : Std.Usize) :
+  Result Bool
+  := do
+  let i1 := Slice.len locs
+  if i >= i1
+  then let i2 := Slice.len syms
+       ok (i = i2)
+  else
+    let i2 := Slice.len syms
+    if i >= i2
+    then ok false
+    else
+      let avl ← Slice.index_usize locs i
+      let i3 ← Slice.index_usize syms i
+      let b ←
+        magnetite_v2_validator.aarch64_val.check_loc_matches_sym st avl i3
+      if b
+      then
+        let i4 ← i + 1#usize
+        magnetite_v2_validator.aarch64_val.check_locs_match_syms_at st locs
+          syms i4
+      else ok false
+partial_fixpoint
+
+/-- [magnetite_v2_validator::aarch64_val::check_locs_match_syms]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1764:0-1766:1 -/
+def magnetite_v2_validator.aarch64_val.check_locs_match_syms
+  (st : magnetite_v2_validator.aarch64_val.SymMachState)
+  (locs : Slice magnetite_v2_validator.aarch64_val.AArch64ValLoc)
+  (syms : Slice Std.U32) :
+  Result Bool
+  := do
+  let i := Slice.len locs
+  let i1 := Slice.len syms
+  if i = i1
+  then
+    magnetite_v2_validator.aarch64_val.check_locs_match_syms_at st locs syms
+      0#usize
+  else ok false
+
+/-- [magnetite_v2_validator::aarch64_val::A64AluOp]
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 58:0-101:1
+    Visibility: public -/
+@[discriminant isize]
+inductive magnetite_v2_validator.aarch64_val.A64AluOp where
+| Add64 : magnetite_v2_validator.aarch64_val.A64AluOp
+| Sub64 : magnetite_v2_validator.aarch64_val.A64AluOp
+| And64 : magnetite_v2_validator.aarch64_val.A64AluOp
+| Or64 : magnetite_v2_validator.aarch64_val.A64AluOp
+| Xor64 : magnetite_v2_validator.aarch64_val.A64AluOp
+| Shl64 : magnetite_v2_validator.aarch64_val.A64AluOp
+| ShrU64 : magnetite_v2_validator.aarch64_val.A64AluOp
+| ShrS64 : magnetite_v2_validator.aarch64_val.A64AluOp
+| Add32 : magnetite_v2_validator.aarch64_val.A64AluOp
+| Sub32 : magnetite_v2_validator.aarch64_val.A64AluOp
+| And32 : magnetite_v2_validator.aarch64_val.A64AluOp
+| Or32 : magnetite_v2_validator.aarch64_val.A64AluOp
+| Xor32 : magnetite_v2_validator.aarch64_val.A64AluOp
+| Shl32 : magnetite_v2_validator.aarch64_val.A64AluOp
+| ShrU32 : magnetite_v2_validator.aarch64_val.A64AluOp
+| ShrS32 : magnetite_v2_validator.aarch64_val.A64AluOp
+| AddExtUxtw : magnetite_v2_validator.aarch64_val.A64AluOp
+| Sxtb32 : magnetite_v2_validator.aarch64_val.A64AluOp
+| Sxth32 : magnetite_v2_validator.aarch64_val.A64AluOp
+| Sxtb64 : magnetite_v2_validator.aarch64_val.A64AluOp
+| Sxth64 : magnetite_v2_validator.aarch64_val.A64AluOp
+| Sxtw64 : magnetite_v2_validator.aarch64_val.A64AluOp
+| Eq32 : magnetite_v2_validator.aarch64_val.A64AluOp
+| Ne32 : magnetite_v2_validator.aarch64_val.A64AluOp
+| LtU32 : magnetite_v2_validator.aarch64_val.A64AluOp
+| LeU32 : magnetite_v2_validator.aarch64_val.A64AluOp
+| GtU32 : magnetite_v2_validator.aarch64_val.A64AluOp
+| GeU32 : magnetite_v2_validator.aarch64_val.A64AluOp
+| LtS32 : magnetite_v2_validator.aarch64_val.A64AluOp
+| LeS32 : magnetite_v2_validator.aarch64_val.A64AluOp
+| GtS32 : magnetite_v2_validator.aarch64_val.A64AluOp
+| GeS32 : magnetite_v2_validator.aarch64_val.A64AluOp
+| Eq64 : magnetite_v2_validator.aarch64_val.A64AluOp
+| Ne64 : magnetite_v2_validator.aarch64_val.A64AluOp
+| LtU64 : magnetite_v2_validator.aarch64_val.A64AluOp
+| LeU64 : magnetite_v2_validator.aarch64_val.A64AluOp
+| GtU64 : magnetite_v2_validator.aarch64_val.A64AluOp
+| GeU64 : magnetite_v2_validator.aarch64_val.A64AluOp
+| LtS64 : magnetite_v2_validator.aarch64_val.A64AluOp
+| LeS64 : magnetite_v2_validator.aarch64_val.A64AluOp
+| GtS64 : magnetite_v2_validator.aarch64_val.A64AluOp
+| GeS64 : magnetite_v2_validator.aarch64_val.A64AluOp
+
+/-- [magnetite_v2_validator::aarch64_val::Sym64]
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 105:0-111:1
+    Visibility: public -/
+@[discriminant isize]
+inductive magnetite_v2_validator.aarch64_val.Sym64 where
+| Const : Std.U64 → magnetite_v2_validator.aarch64_val.Sym64
+| Param : Std.U32 → magnetite_v2_validator.aarch64_val.Sym64
+| Eff : Std.U32 → magnetite_v2_validator.aarch64_val.Sym64
+| MemBase : magnetite_v2_validator.aarch64_val.Sym64
+| Op :
+  magnetite_v2_validator.aarch64_val.A64AluOp →
+  Std.U32 →
+  Std.U32 →
+  magnetite_v2_validator.aarch64_val.Sym64
+
+/-- [magnetite_v2_validator::aarch64_val::{impl core::cmp::PartialEq<magnetite_v2_validator::aarch64_val::A64AluOp> for magnetite_v2_validator::aarch64_val::A64AluOp}::eq]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 57:29-57:38
+    Visibility: public -/
+def
+  magnetite_v2_validator.aarch64_val.A64AluOp.Insts.CoreCmpPartialEqA64AluOp.eq
+  (self : magnetite_v2_validator.aarch64_val.A64AluOp)
+  (other : magnetite_v2_validator.aarch64_val.A64AluOp) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [magnetite_v2_validator::aarch64_val::{impl core::cmp::PartialEq<magnetite_v2_validator::aarch64_val::A64AluOp> for magnetite_v2_validator::aarch64_val::A64AluOp}]
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 57:29-57:38 -/
+@[reducible]
+impl_def
+  magnetite_v2_validator.aarch64_val.A64AluOp.Insts.CoreCmpPartialEqA64AluOp :
+  core.cmp.PartialEq magnetite_v2_validator.aarch64_val.A64AluOp
+  magnetite_v2_validator.aarch64_val.A64AluOp := {
+  eq :=
+    magnetite_v2_validator.aarch64_val.A64AluOp.Insts.CoreCmpPartialEqA64AluOp.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    magnetite_v2_validator.aarch64_val.A64AluOp.Insts.CoreCmpPartialEqA64AluOp
+}
+
+/-- [magnetite_v2_validator::aarch64_val::{impl core::cmp::PartialEq<magnetite_v2_validator::aarch64_val::Sym64> for magnetite_v2_validator::aarch64_val::Sym64}::eq]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 104:29-104:38
+    Visibility: public -/
+def magnetite_v2_validator.aarch64_val.Sym64.Insts.CoreCmpPartialEqSym64.eq
+  (self : magnetite_v2_validator.aarch64_val.Sym64)
+  (other : magnetite_v2_validator.aarch64_val.Sym64) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | magnetite_v2_validator.aarch64_val.Sym64.Const __self_0 =>
+      match other with
+      | magnetite_v2_validator.aarch64_val.Sym64.Const __arg1_0 =>
+        lift (core.cmp.impls.PartialEqU64.eq __self_0 __arg1_0)
+      | magnetite_v2_validator.aarch64_val.Sym64.Param _ => ok true
+      | magnetite_v2_validator.aarch64_val.Sym64.Eff _ => ok true
+      | magnetite_v2_validator.aarch64_val.Sym64.MemBase => ok true
+      | magnetite_v2_validator.aarch64_val.Sym64.Op _ _ _ => ok true
+    | magnetite_v2_validator.aarch64_val.Sym64.Param __self_0 =>
+      match other with
+      | magnetite_v2_validator.aarch64_val.Sym64.Const _ => ok true
+      | magnetite_v2_validator.aarch64_val.Sym64.Param __arg1_0 =>
+        lift (core.cmp.impls.PartialEqU32.eq __self_0 __arg1_0)
+      | magnetite_v2_validator.aarch64_val.Sym64.Eff _ => ok true
+      | magnetite_v2_validator.aarch64_val.Sym64.MemBase => ok true
+      | magnetite_v2_validator.aarch64_val.Sym64.Op _ _ _ => ok true
+    | magnetite_v2_validator.aarch64_val.Sym64.Eff __self_0 =>
+      match other with
+      | magnetite_v2_validator.aarch64_val.Sym64.Const _ => ok true
+      | magnetite_v2_validator.aarch64_val.Sym64.Param _ => ok true
+      | magnetite_v2_validator.aarch64_val.Sym64.Eff __arg1_0 =>
+        lift (core.cmp.impls.PartialEqU32.eq __self_0 __arg1_0)
+      | magnetite_v2_validator.aarch64_val.Sym64.MemBase => ok true
+      | magnetite_v2_validator.aarch64_val.Sym64.Op _ _ _ => ok true
+    | magnetite_v2_validator.aarch64_val.Sym64.MemBase => ok true
+    | magnetite_v2_validator.aarch64_val.Sym64.Op __self_0 __self_1 __self_2 =>
+      match other with
+      | magnetite_v2_validator.aarch64_val.Sym64.Const _ => ok true
+      | magnetite_v2_validator.aarch64_val.Sym64.Param _ => ok true
+      | magnetite_v2_validator.aarch64_val.Sym64.Eff _ => ok true
+      | magnetite_v2_validator.aarch64_val.Sym64.MemBase => ok true
+      | magnetite_v2_validator.aarch64_val.Sym64.Op __arg1_0 __arg1_1 __arg1_2
+        =>
+        let b ← lift (core.cmp.impls.PartialEqU32.eq __self_1 __arg1_1)
+        if b
+        then
+          let b1 ← lift (core.cmp.impls.PartialEqU32.eq __self_2 __arg1_2)
+          if b1
+          then
+            magnetite_v2_validator.aarch64_val.A64AluOp.Insts.CoreCmpPartialEqA64AluOp.eq
+              __self_0 __arg1_0
+          else ok false
+        else ok false
+  else ok false
+
+/-- [magnetite_v2_validator::aarch64_val::find_sym64]: loop body 0:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 357:4-362:5 -/
+@[rust_loop_body]
+def magnetite_v2_validator.aarch64_val.find_sym64_loop.body
+  (nodes : Slice magnetite_v2_validator.aarch64_val.Sym64)
+  (target : magnetite_v2_validator.aarch64_val.Sym64) (found : Option Std.U32)
+  (i : Std.Usize) :
+  Result (ControlFlow ((Option Std.U32) × Std.Usize) (Option Std.U32))
+  := do
+  let b := core.option.Option.is_none found
+  if b
+  then
+    let i1 := Slice.len nodes
+    if i < i1
+    then
+      let s ← Slice.index_usize nodes i
+      let b1 ←
+        magnetite_v2_validator.aarch64_val.Sym64.Insts.CoreCmpPartialEqSym64.eq
+          s target
+      let found1 ←
+        if b1
+        then do
+             let i2 ← lift (UScalar.cast .U32 i)
+             ok (some i2)
+        else ok found
+      let i2 ← i + 1#usize
+      ok (cont (found1, i2))
+    else ok (done found)
+  else ok (done found)
+
+/-- [magnetite_v2_validator::aarch64_val::find_sym64]: loop 0:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 357:4-362:5 -/
+@[rust_loop]
+def magnetite_v2_validator.aarch64_val.find_sym64_loop
+  (nodes : Slice magnetite_v2_validator.aarch64_val.Sym64)
+  (target : magnetite_v2_validator.aarch64_val.Sym64) (found : Option Std.U32)
+  (i : Std.Usize) :
+  Result (Option Std.U32)
+  := do
+  loop
+    (fun (found1, i1) =>
+      magnetite_v2_validator.aarch64_val.find_sym64_loop.body nodes target
+      found1 i1)
+    (found, i)
+
+/-- [magnetite_v2_validator::aarch64_val::find_sym64]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 354:0-364:1 -/
+@[reducible]
+def magnetite_v2_validator.aarch64_val.find_sym64
+  (nodes : Slice magnetite_v2_validator.aarch64_val.Sym64)
+  (target : magnetite_v2_validator.aarch64_val.Sym64) :
+  Result (Option Std.U32)
+  := do
+  magnetite_v2_validator.aarch64_val.find_sym64_loop nodes target none 0#usize
+
+/-- [magnetite_v2_validator::aarch64_val::Sym64Arena]
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 134:0-136:1
+    Visibility: public -/
+structure magnetite_v2_validator.aarch64_val.Sym64Arena where
+  nodes : alloc.vec.Vec magnetite_v2_validator.aarch64_val.Sym64
+
+/-- [magnetite_v2_validator::aarch64_val::intern64]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 366:0-375:1
+    Visibility: public -/
+def magnetite_v2_validator.aarch64_val.intern64
+  (arena : magnetite_v2_validator.aarch64_val.Sym64Arena)
+  (node : magnetite_v2_validator.aarch64_val.Sym64) :
+  Result (Std.U32 × magnetite_v2_validator.aarch64_val.Sym64Arena)
+  := do
+  let s := alloc.vec.Vec.deref arena.nodes
+  let o ← magnetite_v2_validator.aarch64_val.find_sym64 s node
+  match o with
+  | none =>
+    let i := alloc.vec.Vec.len arena.nodes
+    let idx ← lift (UScalar.cast .U32 i)
+    let v ← alloc.vec.Vec.push arena.nodes node
+    ok (idx, { nodes := v })
+  | some idx => ok (idx, arena)
+
+/-- [magnetite_v2_validator::aarch64_val::c64]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 393:0-395:1 -/
+def magnetite_v2_validator.aarch64_val.c64
+  (arena : magnetite_v2_validator.aarch64_val.Sym64Arena) (v : Std.U64) :
+  Result (Std.U32 × magnetite_v2_validator.aarch64_val.Sym64Arena)
+  := do
+  magnetite_v2_validator.aarch64_val.intern64 arena
+    (magnetite_v2_validator.aarch64_val.Sym64.Const v)
+
+/-- [magnetite_v2_validator::aarch64_isa::REG_ZR]
+    Source: 'crates/magnetite-v2-validator/src/aarch64_isa.rs', lines 39:0-39:26
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.aarch64_isa.REG_ZR : Std.U8 := 31#u8
+
+/-- [magnetite_v2_validator::aarch64_isa::REG_X18]
+    Source: 'crates/magnetite-v2-validator/src/aarch64_isa.rs', lines 22:0-22:27
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.aarch64_isa.REG_X18 : Std.U8 := 18#u8
+
+/-- [magnetite_v2_validator::aarch64_val::read_sym_reg]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1118:0-1131:1 -/
+def magnetite_v2_validator.aarch64_val.read_sym_reg
+  (arena : magnetite_v2_validator.aarch64_val.Sym64Arena)
+  (st : magnetite_v2_validator.aarch64_val.SymMachState) (r : Std.U8) :
+  Result ((Option Std.U32) × magnetite_v2_validator.aarch64_val.Sym64Arena)
+  := do
+  if r = magnetite_v2_validator.aarch64_isa.REG_ZR
+  then
+    let (i, arena1) ← magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+    ok (some i, arena1)
+  else
+    if r = magnetite_v2_validator.aarch64_isa.REG_X18
+    then ok (none, arena)
+    else
+      let i ← lift (UScalar.cast .Usize r)
+      let i1 := alloc.vec.Vec.len st.regs
+      if i >= i1
+      then ok (none, arena)
+      else
+        let i2 ← lift (UScalar.cast .Usize r)
+        let v ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32)
+            st.regs i2
+        if v = magnetite_v2_validator.aarch64_val.NO_SYM
+        then ok (none, arena)
+        else ok (some v, arena)
+
+/-- [magnetite_v2_validator::aarch64_val::read_abi_call_args]: loop body 0:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1185:4-1194:5 -/
+@[rust_loop_body]
+def magnetite_v2_validator.aarch64_val.read_abi_call_args_loop.body
+  (st : magnetite_v2_validator.aarch64_val.SymMachState) (start_reg : Std.U8)
+  (count : Std.Usize) (arena : magnetite_v2_validator.aarch64_val.Sym64Arena)
+  (out : alloc.vec.Vec Std.U32) (ok1 : Bool) (k : Std.Usize) :
+  Result (ControlFlow (magnetite_v2_validator.aarch64_val.Sym64Arena ×
+    (alloc.vec.Vec Std.U32) × Bool × Std.Usize)
+    (magnetite_v2_validator.aarch64_val.Sym64Arena × (alloc.vec.Vec Std.U32)
+    × Bool))
+  := do
+  if ok1
+  then
+    if k < count
+    then
+      let i ← lift (UScalar.cast .U8 k)
+      let reg ← start_reg + i
+      let (o, arena1) ←
+        magnetite_v2_validator.aarch64_val.read_sym_reg arena st reg
+      let (out1, ok2) ←
+        match o with
+        | none => ok (out, false)
+        | some sym => do
+                      let out2 ← alloc.vec.Vec.push out sym
+                      ok (out2, ok1)
+      let k1 ← k + 1#usize
+      ok (cont (arena1, out1, ok2, k1))
+    else ok (done (arena, out, ok1))
+  else ok (done (arena, out, ok1))
+
+/-- [magnetite_v2_validator::aarch64_val::read_abi_call_args]: loop 0:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1185:4-1194:5 -/
+@[rust_loop]
+def magnetite_v2_validator.aarch64_val.read_abi_call_args_loop
+  (arena : magnetite_v2_validator.aarch64_val.Sym64Arena)
+  (st : magnetite_v2_validator.aarch64_val.SymMachState) (start_reg : Std.U8)
+  (count : Std.Usize) (out : alloc.vec.Vec Std.U32) (ok1 : Bool)
+  (k : Std.Usize) :
+  Result (magnetite_v2_validator.aarch64_val.Sym64Arena × (alloc.vec.Vec
+    Std.U32) × Bool)
+  := do
+  loop
+    (fun (arena1, out1, ok2, k1) =>
+      magnetite_v2_validator.aarch64_val.read_abi_call_args_loop.body st
+      start_reg count arena1 out1 ok2 k1)
+    (arena, out, ok1, k)
+
+/-- [magnetite_v2_validator::aarch64_val::read_abi_call_args]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1176:0-1200:1 -/
+def magnetite_v2_validator.aarch64_val.read_abi_call_args
+  (arena : magnetite_v2_validator.aarch64_val.Sym64Arena)
+  (st : magnetite_v2_validator.aarch64_val.SymMachState) (start_reg : Std.U8)
+  (count : Std.Usize) :
+  Result ((Option (alloc.vec.Vec Std.U32)) ×
+    magnetite_v2_validator.aarch64_val.Sym64Arena)
+  := do
+  let (arena1, out, ok1) ←
+    magnetite_v2_validator.aarch64_val.read_abi_call_args_loop arena st
+      start_reg count (alloc.vec.Vec.new Std.U32) true 0#usize
+  if ok1
+  then ok (some out, arena1)
+  else ok (none, arena1)
+
+/-- [magnetite_v2_validator::aarch64_val::find_callee_by_entry]: loop body 0:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1167:4-1172:5 -/
+@[rust_loop_body]
+def magnetite_v2_validator.aarch64_val.find_callee_by_entry_loop.body
+  (funcs : Slice magnetite_v2_validator.aarch64_val.AArch64FuncPlan)
+  (target_idx : Std.U32) (found : Option Std.U32) (i : Std.Usize) :
+  Result (ControlFlow ((Option Std.U32) × Std.Usize) (Option Std.U32))
+  := do
+  let b := core.option.Option.is_none found
+  if b
+  then
+    let i1 := Slice.len funcs
+    if i < i1
+    then
+      let afp ← Slice.index_usize funcs i
+      let found1 ←
+        if afp.entry_idx = target_idx
+        then do
+             let i2 ← lift (UScalar.cast .U32 i)
+             ok (some i2)
+        else ok found
+      let i2 ← i + 1#usize
+      ok (cont (found1, i2))
+    else ok (done found)
+  else ok (done found)
+
+/-- [magnetite_v2_validator::aarch64_val::find_callee_by_entry]: loop 0:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1167:4-1172:5 -/
+@[rust_loop]
+def magnetite_v2_validator.aarch64_val.find_callee_by_entry_loop
+  (funcs : Slice magnetite_v2_validator.aarch64_val.AArch64FuncPlan)
+  (target_idx : Std.U32) (found : Option Std.U32) (i : Std.Usize) :
+  Result (Option Std.U32)
+  := do
+  loop
+    (fun (found1, i1) =>
+      magnetite_v2_validator.aarch64_val.find_callee_by_entry_loop.body funcs
+      target_idx found1 i1)
+    (found, i)
+
+/-- [magnetite_v2_validator::aarch64_val::find_callee_by_entry]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1164:0-1174:1 -/
+@[reducible]
+def magnetite_v2_validator.aarch64_val.find_callee_by_entry
+  (funcs : Slice magnetite_v2_validator.aarch64_val.AArch64FuncPlan)
+  (target_idx : Std.U32) :
+  Result (Option Std.U32)
+  := do
+  magnetite_v2_validator.aarch64_val.find_callee_by_entry_loop funcs target_idx
+    none 0#usize
+
+/-- [magnetite_v2_validator::aarch64_isa::REG_X17]
+    Source: 'crates/magnetite-v2-validator/src/aarch64_isa.rs', lines 20:0-20:27
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.aarch64_isa.REG_X17 : Std.U8 := 17#u8
+
+/-- [magnetite_v2_validator::aarch64_isa::is_caller_saved_reg_a64]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_isa.rs', lines 244:0-246:1
+    Visibility: public -/
+def magnetite_v2_validator.aarch64_isa.is_caller_saved_reg_a64
+  (r : Std.U8) : Result Bool := do
+  ok (r <= magnetite_v2_validator.aarch64_isa.REG_X17)
+
+/-- [magnetite_v2_validator::aarch64_val::clobber_caller_saved]: loop body 0:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1141:4-1146:5 -/
+@[rust_loop_body]
+def magnetite_v2_validator.aarch64_val.clobber_caller_saved_loop.body
+  (regs : Slice Std.U32) (r : Std.Usize) :
+  Result (ControlFlow ((Slice Std.U32) × Std.Usize) (Slice Std.U32))
+  := do
+  let i := Slice.len regs
+  if r < i
+  then
+    let i1 ← lift (UScalar.cast .U8 r)
+    let b ← magnetite_v2_validator.aarch64_isa.is_caller_saved_reg_a64 i1
+    let regs1 ←
+      if b
+      then Slice.update regs r magnetite_v2_validator.aarch64_val.NO_SYM
+      else ok regs
+    let r1 ← r + 1#usize
+    ok (cont (regs1, r1))
+  else ok (done regs)
+
+/-- [magnetite_v2_validator::aarch64_val::clobber_caller_saved]: loop 0:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1141:4-1146:5 -/
+@[rust_loop]
+def magnetite_v2_validator.aarch64_val.clobber_caller_saved_loop
+  (regs : Slice Std.U32) (r : Std.Usize) : Result (Slice Std.U32) := do
+  loop
+    (fun (regs1, r1) =>
+      magnetite_v2_validator.aarch64_val.clobber_caller_saved_loop.body regs1
+      r1)
+    (regs, r)
+
+/-- [magnetite_v2_validator::aarch64_val::clobber_caller_saved]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1139:0-1147:1 -/
+@[reducible]
+def magnetite_v2_validator.aarch64_val.clobber_caller_saved
+  (regs : Slice Std.U32) : Result (Slice Std.U32) := do
+  magnetite_v2_validator.aarch64_val.clobber_caller_saved_loop regs 0#usize
+
+/-- [magnetite_v2_validator::aarch64_val::get_sym64]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 377:0-384:1 -/
+def magnetite_v2_validator.aarch64_val.get_sym64
+  (nodes : Slice magnetite_v2_validator.aarch64_val.Sym64) (id : Std.U32) :
+  Result (Option magnetite_v2_validator.aarch64_val.Sym64)
+  := do
+  let i ← lift (UScalar.cast .Usize id)
+  let i1 := Slice.len nodes
+  if i < i1
+  then let s ← Slice.index_usize nodes i
+       ok (some s)
+  else ok none
+
+/-- [magnetite_v2_validator::aarch64_val::sym_step_call]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1333:0-1391:1 -/
+def magnetite_v2_validator.aarch64_val.sym_step_call
+  (arena : magnetite_v2_validator.aarch64_val.Sym64Arena) (m : ModuleV2)
+  (plan : magnetite_v2_validator.aarch64_val.AArch64Plan)
+  (prog_len : Std.Usize) (pc_idx : Std.Usize) (imm26 : Std.U32)
+  (allow_effects : Bool) (st : magnetite_v2_validator.aarch64_val.SymMachState)
+  :
+  Result (Bool × magnetite_v2_validator.aarch64_val.Sym64Arena ×
+    magnetite_v2_validator.aarch64_val.SymMachState)
+  := do
+  if allow_effects
+  then
+    let i ← lift (UScalar.cast .U64 pc_idx)
+    let i1 ← magnetite_v2_validator.aarch64_isa.sext26 imm26
+    let target_idx64 ← lift (core.num.U64.wrapping_add i i1)
+    let i2 ← lift (UScalar.cast .U64 prog_len)
+    if target_idx64 >= i2
+    then ok (false, arena, st)
+    else
+      let s := alloc.vec.Vec.deref plan.funcs
+      let i3 ← lift (UScalar.cast .U32 target_idx64)
+      let o ← magnetite_v2_validator.aarch64_val.find_callee_by_entry s i3
+      match o with
+      | none => ok (false, arena, st)
+      | some c =>
+        let ci ← lift (UScalar.cast .Usize c)
+        let i4 := alloc.vec.Vec.len m.functions
+        if ci >= i4
+        then ok (false, arena, st)
+        else
+          let fv ←
+            alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+              FunctionV2) m.functions ci
+          let b ← alloc.vec.Vec.is_empty fv.blocks
+          if b
+          then ok (false, arena, st)
+          else
+            let bv ←
+              alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                BlockV2) fv.blocks 0#usize
+            let arg_count := alloc.vec.Vec.len bv.params
+            if m.mem_size > 0#u32
+            then
+              let (o1, arena1) ←
+                magnetite_v2_validator.aarch64_val.read_sym_reg arena st
+                  magnetite_v2_validator.aarch64_isa.REG_X0
+              let (arena2, x0_is_mem_base) ←
+                match o1 with
+                | none => ok (arena1, false)
+                | some id =>
+                  do
+                  let s1 := alloc.vec.Vec.deref arena1.nodes
+                  let o2 ← magnetite_v2_validator.aarch64_val.get_sym64 s1 id
+                  let b1 ←
+                    match o2 with
+                    | none => ok false
+                    | some s2 =>
+                      match s2 with
+                      | magnetite_v2_validator.aarch64_val.Sym64.Const _ =>
+                        ok false
+                      | magnetite_v2_validator.aarch64_val.Sym64.Param _ =>
+                        ok false
+                      | magnetite_v2_validator.aarch64_val.Sym64.Eff _ =>
+                        ok false
+                      | magnetite_v2_validator.aarch64_val.Sym64.MemBase =>
+                        ok true
+                      | magnetite_v2_validator.aarch64_val.Sym64.Op _ _ _ =>
+                        ok false
+                  ok (arena1, b1)
+              if x0_is_mem_base
+              then
+                if arg_count > 7#usize
+                then ok (false, arena2, st)
+                else
+                  let (o2, arena3) ←
+                    magnetite_v2_validator.aarch64_val.read_abi_call_args
+                      arena2 st magnetite_v2_validator.aarch64_isa.REG_X1
+                      arg_count
+                  match o2 with
+                  | none => ok (false, arena3, st)
+                  | some v =>
+                    let i5 := alloc.vec.Vec.len st.effects
+                    let k ← lift (UScalar.cast .U32 i5)
+                    let v1 ←
+                      alloc.vec.Vec.push st.effects
+                        (magnetite_v2_validator.aarch64_val.A64MachEffect.Call
+                        c v)
+                    let (s1, deref_mut_back) ←
+                      lift (alloc.vec.Vec.deref_mut st.regs)
+                    let s2 ←
+                      magnetite_v2_validator.aarch64_val.clobber_caller_saved
+                        s1
+                    let (i6, arena4) ←
+                      magnetite_v2_validator.aarch64_val.intern64 arena3
+                        (magnetite_v2_validator.aarch64_val.Sym64.Eff k)
+                    let v2 := deref_mut_back s2
+                    let i7 ←
+                      lift (UScalar.cast .Usize
+                        magnetite_v2_validator.aarch64_isa.REG_X0)
+                    let (_, index_mut_back) ←
+                      alloc.vec.Vec.index_mut
+                        (core.slice.index.SliceIndexUsizeSlice Std.U32) v2 i7
+                    let v3 := index_mut_back i6
+                    ok (true, arena4,
+                      { st with regs := v3, effects := v1, flags := none })
+              else ok (false, arena2, st)
+            else
+              if arg_count > 8#usize
+              then ok (false, arena, st)
+              else
+                let (o1, arena1) ←
+                  magnetite_v2_validator.aarch64_val.read_abi_call_args arena
+                    st magnetite_v2_validator.aarch64_isa.REG_X0 arg_count
+                match o1 with
+                | none => ok (false, arena1, st)
+                | some v =>
+                  let i5 := alloc.vec.Vec.len st.effects
+                  let k ← lift (UScalar.cast .U32 i5)
+                  let v1 ←
+                    alloc.vec.Vec.push st.effects
+                      (magnetite_v2_validator.aarch64_val.A64MachEffect.Call c
+                      v)
+                  let (s1, deref_mut_back) ←
+                    lift (alloc.vec.Vec.deref_mut st.regs)
+                  let s2 ←
+                    magnetite_v2_validator.aarch64_val.clobber_caller_saved s1
+                  let (i6, arena2) ←
+                    magnetite_v2_validator.aarch64_val.intern64 arena1
+                      (magnetite_v2_validator.aarch64_val.Sym64.Eff k)
+                  let v2 := deref_mut_back s2
+                  let i7 ←
+                    lift (UScalar.cast .Usize
+                      magnetite_v2_validator.aarch64_isa.REG_X0)
+                  let (_, index_mut_back) ←
+                    alloc.vec.Vec.index_mut
+                      (core.slice.index.SliceIndexUsizeSlice Std.U32) v2 i7
+                  let v3 := index_mut_back i6
+                  ok (true, arena2,
+                    { st with regs := v3, effects := v1, flags := none })
+  else ok (false, arena, st)
+
+/-- [magnetite_v2_validator::aarch64_val::extract_a64_mem_offset]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1149:0-1162:1 -/
+def magnetite_v2_validator.aarch64_val.extract_a64_mem_offset
+  (arena : magnetite_v2_validator.aarch64_val.Sym64Arena) (addr_sym : Std.U32)
+  :
+  Result ((Option Std.U32) × magnetite_v2_validator.aarch64_val.Sym64Arena)
+  := do
+  let s := alloc.vec.Vec.deref arena.nodes
+  let o ← magnetite_v2_validator.aarch64_val.get_sym64 s addr_sym
+  match o with
+  | none => ok (none, arena)
+  | some s1 =>
+    match s1 with
+    | magnetite_v2_validator.aarch64_val.Sym64.Const _ => ok (none, arena)
+    | magnetite_v2_validator.aarch64_val.Sym64.Param _ => ok (none, arena)
+    | magnetite_v2_validator.aarch64_val.Sym64.Eff _ => ok (none, arena)
+    | magnetite_v2_validator.aarch64_val.Sym64.MemBase =>
+      let (i, arena1) ← magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+      ok (some i, arena1)
+    | magnetite_v2_validator.aarch64_val.Sym64.Op aao lhs rhs =>
+      match aao with
+      | magnetite_v2_validator.aarch64_val.A64AluOp.Add64 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.Sub64 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.And64 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.Or64 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.Xor64 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.Shl64 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.ShrU64 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.ShrS64 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.Add32 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.Sub32 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.And32 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.Or32 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.Xor32 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.Shl32 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.ShrU32 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.ShrS32 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.AddExtUxtw =>
+        let s2 := alloc.vec.Vec.deref arena.nodes
+        let o1 ← magnetite_v2_validator.aarch64_val.get_sym64 s2 lhs
+        match o1 with
+        | none => ok (none, arena)
+        | some s3 =>
+          match s3 with
+          | magnetite_v2_validator.aarch64_val.Sym64.Const _ =>
+            ok (none, arena)
+          | magnetite_v2_validator.aarch64_val.Sym64.Param _ =>
+            ok (none, arena)
+          | magnetite_v2_validator.aarch64_val.Sym64.Eff _ => ok (none, arena)
+          | magnetite_v2_validator.aarch64_val.Sym64.MemBase =>
+            ok (some rhs, arena)
+          | magnetite_v2_validator.aarch64_val.Sym64.Op _ _ _ =>
+            ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.Sxtb32 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.Sxth32 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.Sxtb64 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.Sxth64 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.Sxtw64 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.Eq32 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.Ne32 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.LtU32 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.LeU32 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.GtU32 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.GeU32 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.LtS32 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.LeS32 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.GtS32 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.GeS32 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.Eq64 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.Ne64 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.LtU64 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.LeU64 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.GtU64 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.GeU64 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.LtS64 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.LeS64 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.GtS64 => ok (none, arena)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.GeS64 => ok (none, arena)
+
+/-- [magnetite_v2_validator::aarch64_val::sym_step_mem_store]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1301:0-1331:1 -/
+def magnetite_v2_validator.aarch64_val.sym_step_mem_store
+  (arena : magnetite_v2_validator.aarch64_val.Sym64Arena) (has_mem : Bool)
+  (allow_effects : Bool) (width : MemWidth) (rt : Std.U8) (rn : Std.U8)
+  (st : magnetite_v2_validator.aarch64_val.SymMachState) :
+  Result (Bool × magnetite_v2_validator.aarch64_val.Sym64Arena ×
+    magnetite_v2_validator.aarch64_val.SymMachState)
+  := do
+  if allow_effects
+  then
+    if has_mem
+    then
+      if rn = magnetite_v2_validator.aarch64_isa.REG_SP
+      then ok (false, arena, st)
+      else
+        let (o, arena1) ←
+          magnetite_v2_validator.aarch64_val.read_sym_reg arena st rn
+        match o with
+        | none => ok (false, arena1, st)
+        | some x =>
+          let (o1, arena2) ←
+            magnetite_v2_validator.aarch64_val.read_sym_reg arena1 st rt
+          match o1 with
+          | none => ok (false, arena2, st)
+          | some x1 =>
+            let (o2, arena3) ←
+              magnetite_v2_validator.aarch64_val.extract_a64_mem_offset arena2
+                x
+            match o2 with
+            | none => ok (false, arena3, st)
+            | some o3 =>
+              let v ←
+                alloc.vec.Vec.push st.effects
+                  (magnetite_v2_validator.aarch64_val.A64MachEffect.Store64
+                  width o3 x1)
+              ok (true, arena3, { st with effects := v })
+    else ok (false, arena, st)
+  else ok (false, arena, st)
+
+/-- [magnetite_v2_validator::aarch64_val::write_sym_reg]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1133:0-1137:1 -/
+def magnetite_v2_validator.aarch64_val.write_sym_reg
+  (st : magnetite_v2_validator.aarch64_val.SymMachState) (rd : Std.U8)
+  (v : Std.U32) :
+  Result magnetite_v2_validator.aarch64_val.SymMachState
+  := do
+  if rd != magnetite_v2_validator.aarch64_isa.REG_ZR
+  then
+    let i ← lift (UScalar.cast .Usize rd)
+    let i1 := alloc.vec.Vec.len st.regs
+    if i < i1
+    then
+      let i2 ← lift (UScalar.cast .Usize rd)
+      let (_, index_mut_back) ←
+        alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice Std.U32)
+          st.regs i2
+      let v1 := index_mut_back v
+      ok { st with regs := v1 }
+    else ok st
+  else ok st
+
+/-- [magnetite_v2_validator::aarch64_val::reg_in_list]: loop body 0:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1070:4-1075:5 -/
+@[rust_loop_body]
+def magnetite_v2_validator.aarch64_val.reg_in_list_loop.body
+  (list : Slice Std.U8) (r : Std.U8) (found : Bool) (i : Std.Usize) :
+  Result (ControlFlow (Bool × Std.Usize) Bool)
+  := do
+  if found
+  then ok (done found)
+  else
+    let i1 := Slice.len list
+    if i < i1
+    then
+      let i2 ← Slice.index_usize list i
+      let found1 ← if i2 = r
+                     then ok true
+                     else ok found
+      let i3 ← i + 1#usize
+      ok (cont (found1, i3))
+    else ok (done found)
+
+/-- [magnetite_v2_validator::aarch64_val::reg_in_list]: loop 0:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1070:4-1075:5 -/
+@[rust_loop]
+def magnetite_v2_validator.aarch64_val.reg_in_list_loop
+  (list : Slice Std.U8) (r : Std.U8) (found : Bool) (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun (found1, i1) =>
+      magnetite_v2_validator.aarch64_val.reg_in_list_loop.body list r found1
+      i1)
+    (found, i)
+
+/-- [magnetite_v2_validator::aarch64_val::reg_in_list]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1067:0-1077:1 -/
+@[reducible]
+def magnetite_v2_validator.aarch64_val.reg_in_list
+  (list : Slice Std.U8) (r : Std.U8) : Result Bool := do
+  magnetite_v2_validator.aarch64_val.reg_in_list_loop list r false 0#usize
+
+/-- [magnetite_v2_validator::aarch64_isa::REG_X28]
+    Source: 'crates/magnetite-v2-validator/src/aarch64_isa.rs', lines 33:0-33:27
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.aarch64_isa.REG_X28 : Std.U8 := 28#u8
+
+/-- [magnetite_v2_validator::aarch64_isa::REG_X19]
+    Source: 'crates/magnetite-v2-validator/src/aarch64_isa.rs', lines 23:0-23:27
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.aarch64_isa.REG_X19 : Std.U8 := 19#u8
+
+/-- [magnetite_v2_validator::aarch64_isa::is_callee_saved_reg_a64]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_isa.rs', lines 240:0-242:1
+    Visibility: public -/
+def magnetite_v2_validator.aarch64_isa.is_callee_saved_reg_a64
+  (r : Std.U8) : Result Bool := do
+  if r >= magnetite_v2_validator.aarch64_isa.REG_X19
+  then ok (r <= magnetite_v2_validator.aarch64_isa.REG_X28)
+  else ok false
+
+/-- [magnetite_v2_validator::aarch64_isa::REG_LR]
+    Source: 'crates/magnetite-v2-validator/src/aarch64_isa.rs', lines 35:0-35:26
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.aarch64_isa.REG_LR : Std.U8 := 30#u8
+
+/-- [magnetite_v2_validator::aarch64_isa::REG_FP]
+    Source: 'crates/magnetite-v2-validator/src/aarch64_isa.rs', lines 34:0-34:26
+    Visibility: public -/
+@[global_simps, irreducible]
+def magnetite_v2_validator.aarch64_isa.REG_FP : Std.U8 := 29#u8
+
+/-- [magnetite_v2_validator::aarch64_val::reg_writable]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1101:0-1116:1 -/
+def magnetite_v2_validator.aarch64_val.reg_writable
+  (rd : Std.U8) (saved_regs : Slice Std.U8) (has_mem : Bool) (allow_x28 : Bool)
+  :
+  Result Bool
+  := do
+  if rd = magnetite_v2_validator.aarch64_isa.REG_ZR
+  then ok true
+  else
+    if rd >= 32#u8
+    then ok false
+    else
+      if rd = magnetite_v2_validator.aarch64_isa.REG_X18
+      then ok false
+      else
+        if rd = magnetite_v2_validator.aarch64_isa.REG_FP
+        then ok false
+        else
+          if rd = magnetite_v2_validator.aarch64_isa.REG_LR
+          then ok false
+          else
+            if has_mem
+            then
+              if rd = magnetite_v2_validator.aarch64_isa.REG_X28
+              then
+                if allow_x28
+                then
+                  let b ←
+                    magnetite_v2_validator.aarch64_isa.is_callee_saved_reg_a64
+                      rd
+                  if b
+                  then
+                    magnetite_v2_validator.aarch64_val.reg_in_list saved_regs
+                      rd
+                  else ok true
+                else ok false
+              else
+                let b ←
+                  magnetite_v2_validator.aarch64_isa.is_callee_saved_reg_a64 rd
+                if b
+                then
+                  magnetite_v2_validator.aarch64_val.reg_in_list saved_regs rd
+                else ok true
+            else
+              let b ←
+                magnetite_v2_validator.aarch64_isa.is_callee_saved_reg_a64 rd
+              if b
+              then magnetite_v2_validator.aarch64_val.reg_in_list saved_regs rd
+              else ok true
+
+/-- [magnetite_v2_validator::aarch64_val::sym_step_mem_load]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1261:0-1299:1 -/
+def magnetite_v2_validator.aarch64_val.sym_step_mem_load
+  (arena : magnetite_v2_validator.aarch64_val.Sym64Arena)
+  (fplan : magnetite_v2_validator.aarch64_val.AArch64FuncPlan) (has_mem : Bool)
+  (allow_effects : Bool) (allow_x28 : Bool) (width : MemWidth) (signed : Bool)
+  (dst_64 : Bool) (rt : Std.U8) (rn : Std.U8)
+  (st : magnetite_v2_validator.aarch64_val.SymMachState) :
+  Result (Bool × magnetite_v2_validator.aarch64_val.Sym64Arena ×
+    magnetite_v2_validator.aarch64_val.SymMachState)
+  := do
+  if allow_effects
+  then
+    if has_mem
+    then
+      if rn = magnetite_v2_validator.aarch64_isa.REG_SP
+      then ok (false, arena, st)
+      else
+        let s := alloc.vec.Vec.deref fplan.saved_regs
+        let b ←
+          magnetite_v2_validator.aarch64_val.reg_writable rt s has_mem
+            allow_x28
+        if b
+        then
+          let (o, arena1) ←
+            magnetite_v2_validator.aarch64_val.read_sym_reg arena st rn
+          match o with
+          | none => ok (false, arena1, st)
+          | some x =>
+            let (o1, arena2) ←
+              magnetite_v2_validator.aarch64_val.extract_a64_mem_offset arena1
+                x
+            match o1 with
+            | none => ok (false, arena2, st)
+            | some o2 =>
+              let i := alloc.vec.Vec.len st.effects
+              let k ← lift (UScalar.cast .U32 i)
+              let v ←
+                alloc.vec.Vec.push st.effects
+                  (magnetite_v2_validator.aarch64_val.A64MachEffect.Load64
+                  width signed dst_64 o2)
+              let (v1, arena3) ←
+                magnetite_v2_validator.aarch64_val.intern64 arena2
+                  (magnetite_v2_validator.aarch64_val.Sym64.Eff k)
+              let st1 ←
+                magnetite_v2_validator.aarch64_val.write_sym_reg
+                  { st with effects := v } rt v1
+              ok (true, arena3, st1)
+        else ok (false, arena, st)
+    else ok (false, arena, st)
+  else ok (false, arena, st)
+
+/-- [magnetite_v2_validator::aarch64_val::is_const_sym64]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 386:0-391:1 -/
+def magnetite_v2_validator.aarch64_val.is_const_sym64
+  (n : Option magnetite_v2_validator.aarch64_val.Sym64) :
+  Result (Option Std.U64)
+  := do
+  match n with
+  | none => ok none
+  | some s =>
+    match s with
+    | magnetite_v2_validator.aarch64_val.Sym64.Const v => ok (some v)
+    | magnetite_v2_validator.aarch64_val.Sym64.Param _ => ok none
+    | magnetite_v2_validator.aarch64_val.Sym64.Eff _ => ok none
+    | magnetite_v2_validator.aarch64_val.Sym64.MemBase => ok none
+    | magnetite_v2_validator.aarch64_val.Sym64.Op _ _ _ => ok none
+
+/-- [magnetite_v2_validator::aarch64_val::cmp_bool]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 294:0-300:1 -/
+def magnetite_v2_validator.aarch64_val.cmp_bool
+  (b : Bool) : Result Std.U64 := do
+  if b
+  then ok 1#u64
+  else ok 0#u64
+
+/-- [magnetite_v2_validator::aarch64_val::sext32_to_64]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 285:0-292:1 -/
+def magnetite_v2_validator.aarch64_val.sext32_to_64
+  (a : Std.U32) : Result Std.U64 := do
+  let m ← lift (UScalar.cast .U64 a)
+  let i ← lift (a &&& 2147483648#u32)
+  if i != 0#u32
+  then ok (m ||| 18446744069414584320#u64)
+  else ok m
+
+/-- [magnetite_v2_validator::aarch64_val::sext16_to_64]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 276:0-283:1 -/
+def magnetite_v2_validator.aarch64_val.sext16_to_64
+  (a : Std.U64) : Result Std.U64 := do
+  let m ← lift (a &&& 65535#u64)
+  let i ← lift (m &&& 32768#u64)
+  if i != 0#u64
+  then ok (m ||| 18446744073709486080#u64)
+  else ok m
+
+/-- [magnetite_v2_validator::aarch64_val::sext8_to_64]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 267:0-274:1 -/
+def magnetite_v2_validator.aarch64_val.sext8_to_64
+  (a : Std.U64) : Result Std.U64 := do
+  let m ← lift (a &&& 255#u64)
+  let i ← lift (m &&& 128#u64)
+  if i != 0#u64
+  then ok (m ||| 18446744073709551360#u64)
+  else ok m
+
+/-- [magnetite_v2_validator::aarch64_val::sext16_to_32]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 258:0-265:1 -/
+def magnetite_v2_validator.aarch64_val.sext16_to_32
+  (a : Std.U32) : Result Std.U32 := do
+  let m ← lift (a &&& 65535#u32)
+  let i ← lift (m &&& 32768#u32)
+  if i != 0#u32
+  then ok (m ||| 4294901760#u32)
+  else ok m
+
+/-- [magnetite_v2_validator::aarch64_val::sext8_to_32]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 249:0-256:1 -/
+def magnetite_v2_validator.aarch64_val.sext8_to_32
+  (a : Std.U32) : Result Std.U32 := do
+  let m ← lift (a &&& 255#u32)
+  let i ← lift (m &&& 128#u32)
+  if i != 0#u32
+  then ok (m ||| 4294967040#u32)
+  else ok m
+
+/-- [magnetite_v2_validator::aarch64_val::sra64]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 238:0-247:1 -/
+def magnetite_v2_validator.aarch64_val.sra64
+  (a : Std.U64) (sh_raw : Std.U64) : Result Std.U64 := do
+  let i ← lift (UScalar.cast .U32 sh_raw)
+  let sh ← lift (i &&& 63#u32)
+  if sh = 0#u32
+  then ok a
+  else
+    let i1 ← lift (a &&& 9223372036854775808#u64)
+    if i1 != 0#u64
+    then
+      let i2 ← a >>> sh
+      let i3 ← lift (~~~ 0#u64)
+      let i4 ← 64#u32 - sh
+      let i5 ← i3 <<< i4
+      ok (i2 ||| i5)
+    else a >>> sh
+
+/-- [magnetite_v2_validator::aarch64_val::sra32]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 227:0-236:1 -/
+def magnetite_v2_validator.aarch64_val.sra32
+  (a : Std.U32) (sh_raw : Std.U32) : Result Std.U32 := do
+  let sh ← lift (sh_raw &&& 31#u32)
+  if sh = 0#u32
+  then ok a
+  else
+    let i ← lift (a &&& 2147483648#u32)
+    if i != 0#u32
+    then
+      let i1 ← a >>> sh
+      let i2 ← lift (~~~ 0#u32)
+      let i3 ← 32#u32 - sh
+      let i4 ← i2 <<< i3
+      ok (i1 ||| i4)
+    else a >>> sh
+
+/-- [magnetite_v2_validator::aarch64_val::eval_a64_alu]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 303:0-352:1
+    Visibility: public -/
+def magnetite_v2_validator.aarch64_val.eval_a64_alu
+  (op : magnetite_v2_validator.aarch64_val.A64AluOp) (a : Std.U64)
+  (b : Std.U64) :
+  Result Std.U64
+  := do
+  let a32 ← lift (UScalar.cast .U32 a)
+  let b32 ← lift (UScalar.cast .U32 b)
+  let sh32 ← lift (b32 &&& 31#u32)
+  let i ← lift (UScalar.cast .U32 b)
+  let sh64 ← lift (i &&& 63#u32)
+  match op with
+  | magnetite_v2_validator.aarch64_val.A64AluOp.Add64 =>
+    ok (core.num.U64.wrapping_add a b)
+  | magnetite_v2_validator.aarch64_val.A64AluOp.Sub64 =>
+    ok (core.num.U64.wrapping_sub a b)
+  | magnetite_v2_validator.aarch64_val.A64AluOp.And64 => ok (a &&& b)
+  | magnetite_v2_validator.aarch64_val.A64AluOp.Or64 => ok (a ||| b)
+  | magnetite_v2_validator.aarch64_val.A64AluOp.Xor64 => ok (a ^^^ b)
+  | magnetite_v2_validator.aarch64_val.A64AluOp.Shl64 => a <<< sh64
+  | magnetite_v2_validator.aarch64_val.A64AluOp.ShrU64 => a >>> sh64
+  | magnetite_v2_validator.aarch64_val.A64AluOp.ShrS64 =>
+    magnetite_v2_validator.aarch64_val.sra64 a b
+  | magnetite_v2_validator.aarch64_val.A64AluOp.Add32 =>
+    let i1 ← lift (core.num.U32.wrapping_add a32 b32)
+    ok (UScalar.cast .U64 i1)
+  | magnetite_v2_validator.aarch64_val.A64AluOp.Sub32 =>
+    let i1 ← lift (core.num.U32.wrapping_sub a32 b32)
+    ok (UScalar.cast .U64 i1)
+  | magnetite_v2_validator.aarch64_val.A64AluOp.And32 =>
+    let i1 ← lift (a32 &&& b32)
+    ok (UScalar.cast .U64 i1)
+  | magnetite_v2_validator.aarch64_val.A64AluOp.Or32 =>
+    let i1 ← lift (a32 ||| b32)
+    ok (UScalar.cast .U64 i1)
+  | magnetite_v2_validator.aarch64_val.A64AluOp.Xor32 =>
+    let i1 ← lift (a32 ^^^ b32)
+    ok (UScalar.cast .U64 i1)
+  | magnetite_v2_validator.aarch64_val.A64AluOp.Shl32 =>
+    let i1 ← a32 <<< sh32
+    ok (UScalar.cast .U64 i1)
+  | magnetite_v2_validator.aarch64_val.A64AluOp.ShrU32 =>
+    let i1 ← a32 >>> sh32
+    ok (UScalar.cast .U64 i1)
+  | magnetite_v2_validator.aarch64_val.A64AluOp.ShrS32 =>
+    let i1 ← magnetite_v2_validator.aarch64_val.sra32 a32 b32
+    ok (UScalar.cast .U64 i1)
+  | magnetite_v2_validator.aarch64_val.A64AluOp.AddExtUxtw =>
+    let i1 ← lift (UScalar.cast .U64 b32)
+    ok (core.num.U64.wrapping_add a i1)
+  | magnetite_v2_validator.aarch64_val.A64AluOp.Sxtb32 =>
+    let i1 ← magnetite_v2_validator.aarch64_val.sext8_to_32 a32
+    ok (UScalar.cast .U64 i1)
+  | magnetite_v2_validator.aarch64_val.A64AluOp.Sxth32 =>
+    let i1 ← magnetite_v2_validator.aarch64_val.sext16_to_32 a32
+    ok (UScalar.cast .U64 i1)
+  | magnetite_v2_validator.aarch64_val.A64AluOp.Sxtb64 =>
+    magnetite_v2_validator.aarch64_val.sext8_to_64 a
+  | magnetite_v2_validator.aarch64_val.A64AluOp.Sxth64 =>
+    magnetite_v2_validator.aarch64_val.sext16_to_64 a
+  | magnetite_v2_validator.aarch64_val.A64AluOp.Sxtw64 =>
+    magnetite_v2_validator.aarch64_val.sext32_to_64 a32
+  | magnetite_v2_validator.aarch64_val.A64AluOp.Eq32 =>
+    magnetite_v2_validator.aarch64_val.cmp_bool (a32 = b32)
+  | magnetite_v2_validator.aarch64_val.A64AluOp.Ne32 =>
+    magnetite_v2_validator.aarch64_val.cmp_bool (a32 != b32)
+  | magnetite_v2_validator.aarch64_val.A64AluOp.LtU32 =>
+    magnetite_v2_validator.aarch64_val.cmp_bool (a32 < b32)
+  | magnetite_v2_validator.aarch64_val.A64AluOp.LeU32 =>
+    magnetite_v2_validator.aarch64_val.cmp_bool (a32 <= b32)
+  | magnetite_v2_validator.aarch64_val.A64AluOp.GtU32 =>
+    magnetite_v2_validator.aarch64_val.cmp_bool (a32 > b32)
+  | magnetite_v2_validator.aarch64_val.A64AluOp.GeU32 =>
+    magnetite_v2_validator.aarch64_val.cmp_bool (a32 >= b32)
+  | magnetite_v2_validator.aarch64_val.A64AluOp.LtS32 =>
+    let i1 ← lift (a32 ^^^ 2147483648#u32)
+    let i2 ← lift (b32 ^^^ 2147483648#u32)
+    magnetite_v2_validator.aarch64_val.cmp_bool (i1 < i2)
+  | magnetite_v2_validator.aarch64_val.A64AluOp.LeS32 =>
+    let i1 ← lift (a32 ^^^ 2147483648#u32)
+    let i2 ← lift (b32 ^^^ 2147483648#u32)
+    magnetite_v2_validator.aarch64_val.cmp_bool (i1 <= i2)
+  | magnetite_v2_validator.aarch64_val.A64AluOp.GtS32 =>
+    let i1 ← lift (a32 ^^^ 2147483648#u32)
+    let i2 ← lift (b32 ^^^ 2147483648#u32)
+    magnetite_v2_validator.aarch64_val.cmp_bool (i1 > i2)
+  | magnetite_v2_validator.aarch64_val.A64AluOp.GeS32 =>
+    let i1 ← lift (a32 ^^^ 2147483648#u32)
+    let i2 ← lift (b32 ^^^ 2147483648#u32)
+    magnetite_v2_validator.aarch64_val.cmp_bool (i1 >= i2)
+  | magnetite_v2_validator.aarch64_val.A64AluOp.Eq64 =>
+    magnetite_v2_validator.aarch64_val.cmp_bool (a = b)
+  | magnetite_v2_validator.aarch64_val.A64AluOp.Ne64 =>
+    magnetite_v2_validator.aarch64_val.cmp_bool (a != b)
+  | magnetite_v2_validator.aarch64_val.A64AluOp.LtU64 =>
+    magnetite_v2_validator.aarch64_val.cmp_bool (a < b)
+  | magnetite_v2_validator.aarch64_val.A64AluOp.LeU64 =>
+    magnetite_v2_validator.aarch64_val.cmp_bool (a <= b)
+  | magnetite_v2_validator.aarch64_val.A64AluOp.GtU64 =>
+    magnetite_v2_validator.aarch64_val.cmp_bool (a > b)
+  | magnetite_v2_validator.aarch64_val.A64AluOp.GeU64 =>
+    magnetite_v2_validator.aarch64_val.cmp_bool (a >= b)
+  | magnetite_v2_validator.aarch64_val.A64AluOp.LtS64 =>
+    let i1 ← lift (a ^^^ 9223372036854775808#u64)
+    let i2 ← lift (b ^^^ 9223372036854775808#u64)
+    magnetite_v2_validator.aarch64_val.cmp_bool (i1 < i2)
+  | magnetite_v2_validator.aarch64_val.A64AluOp.LeS64 =>
+    let i1 ← lift (a ^^^ 9223372036854775808#u64)
+    let i2 ← lift (b ^^^ 9223372036854775808#u64)
+    magnetite_v2_validator.aarch64_val.cmp_bool (i1 <= i2)
+  | magnetite_v2_validator.aarch64_val.A64AluOp.GtS64 =>
+    let i1 ← lift (a ^^^ 9223372036854775808#u64)
+    let i2 ← lift (b ^^^ 9223372036854775808#u64)
+    magnetite_v2_validator.aarch64_val.cmp_bool (i1 > i2)
+  | magnetite_v2_validator.aarch64_val.A64AluOp.GeS64 =>
+    let i1 ← lift (a ^^^ 9223372036854775808#u64)
+    let i2 ← lift (b ^^^ 9223372036854775808#u64)
+    magnetite_v2_validator.aarch64_val.cmp_bool (i1 >= i2)
+
+/-- [magnetite_v2_validator::aarch64_val::mk_op64]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 401:0-466:1
+    Visibility: public -/
+def magnetite_v2_validator.aarch64_val.mk_op64
+  (arena : magnetite_v2_validator.aarch64_val.Sym64Arena)
+  (op : magnetite_v2_validator.aarch64_val.A64AluOp) (lhs : Std.U32)
+  (rhs : Std.U32) :
+  Result (Std.U32 × magnetite_v2_validator.aarch64_val.Sym64Arena)
+  := do
+  let s := alloc.vec.Vec.deref arena.nodes
+  let ln ← magnetite_v2_validator.aarch64_val.get_sym64 s lhs
+  let s1 := alloc.vec.Vec.deref arena.nodes
+  let rn ← magnetite_v2_validator.aarch64_val.get_sym64 s1 rhs
+  let o ← magnetite_v2_validator.aarch64_val.is_const_sym64 ln
+  let o1 ← magnetite_v2_validator.aarch64_val.is_const_sym64 rn
+  match o with
+  | none =>
+    match op with
+    | magnetite_v2_validator.aarch64_val.A64AluOp.Add64 =>
+      match o with
+      | none =>
+        match o1 with
+        | none =>
+          magnetite_v2_validator.aarch64_val.intern64 arena
+            (magnetite_v2_validator.aarch64_val.Sym64.Op
+            magnetite_v2_validator.aarch64_val.A64AluOp.Add64 lhs rhs)
+        | some i =>
+          match i with
+          | 0#uscalar => ok (lhs, arena)
+          | _ =>
+            magnetite_v2_validator.aarch64_val.intern64 arena
+              (magnetite_v2_validator.aarch64_val.Sym64.Op
+              magnetite_v2_validator.aarch64_val.A64AluOp.Add64 lhs rhs)
+      | some i =>
+        match i with
+        | 0#uscalar => ok (rhs, arena)
+        | _ =>
+          match o1 with
+          | none =>
+            magnetite_v2_validator.aarch64_val.intern64 arena
+              (magnetite_v2_validator.aarch64_val.Sym64.Op
+              magnetite_v2_validator.aarch64_val.A64AluOp.Add64 lhs rhs)
+          | some i1 =>
+            match i1 with
+            | 0#uscalar => ok (lhs, arena)
+            | _ =>
+              magnetite_v2_validator.aarch64_val.intern64 arena
+                (magnetite_v2_validator.aarch64_val.Sym64.Op
+                magnetite_v2_validator.aarch64_val.A64AluOp.Add64 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.Sub64 =>
+      match o1 with
+      | none =>
+        if lhs = rhs
+        then magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+        else
+          magnetite_v2_validator.aarch64_val.intern64 arena
+            (magnetite_v2_validator.aarch64_val.Sym64.Op
+            magnetite_v2_validator.aarch64_val.A64AluOp.Sub64 lhs rhs)
+      | some i =>
+        match i with
+        | 0#uscalar => ok (lhs, arena)
+        | _ =>
+          if lhs = rhs
+          then magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+          else
+            magnetite_v2_validator.aarch64_val.intern64 arena
+              (magnetite_v2_validator.aarch64_val.Sym64.Op
+              magnetite_v2_validator.aarch64_val.A64AluOp.Sub64 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.And64 =>
+      match o with
+      | none =>
+        match o1 with
+        | none =>
+          match o with
+          | none =>
+            match o1 with
+            | none =>
+              if lhs = rhs
+              then ok (lhs, arena)
+              else
+                magnetite_v2_validator.aarch64_val.intern64 arena
+                  (magnetite_v2_validator.aarch64_val.Sym64.Op
+                  magnetite_v2_validator.aarch64_val.A64AluOp.And64 lhs rhs)
+            | some i =>
+              match i with
+              | 0#uscalar => magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+              | _ =>
+                if lhs = rhs
+                then ok (lhs, arena)
+                else
+                  magnetite_v2_validator.aarch64_val.intern64 arena
+                    (magnetite_v2_validator.aarch64_val.Sym64.Op
+                    magnetite_v2_validator.aarch64_val.A64AluOp.And64 lhs rhs)
+          | some i =>
+            match i with
+            | 0#uscalar => magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+            | _ =>
+              match o1 with
+              | none =>
+                if lhs = rhs
+                then ok (lhs, arena)
+                else
+                  magnetite_v2_validator.aarch64_val.intern64 arena
+                    (magnetite_v2_validator.aarch64_val.Sym64.Op
+                    magnetite_v2_validator.aarch64_val.A64AluOp.And64 lhs rhs)
+              | some i1 =>
+                match i1 with
+                | 0#uscalar =>
+                  magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+                | _ =>
+                  if lhs = rhs
+                  then ok (lhs, arena)
+                  else
+                    magnetite_v2_validator.aarch64_val.intern64 arena
+                      (magnetite_v2_validator.aarch64_val.Sym64.Op
+                      magnetite_v2_validator.aarch64_val.A64AluOp.And64 lhs
+                      rhs)
+        | some i =>
+          match i with
+          | 18446744073709551615#uscalar => ok (lhs, arena)
+          | _ =>
+            match o with
+            | none =>
+              match o1 with
+              | none =>
+                if lhs = rhs
+                then ok (lhs, arena)
+                else
+                  magnetite_v2_validator.aarch64_val.intern64 arena
+                    (magnetite_v2_validator.aarch64_val.Sym64.Op
+                    magnetite_v2_validator.aarch64_val.A64AluOp.And64 lhs rhs)
+              | some i1 =>
+                match i1 with
+                | 0#uscalar =>
+                  magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+                | _ =>
+                  if lhs = rhs
+                  then ok (lhs, arena)
+                  else
+                    magnetite_v2_validator.aarch64_val.intern64 arena
+                      (magnetite_v2_validator.aarch64_val.Sym64.Op
+                      magnetite_v2_validator.aarch64_val.A64AluOp.And64 lhs
+                      rhs)
+            | some i1 =>
+              match i1 with
+              | 0#uscalar => magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+              | _ =>
+                match o1 with
+                | none =>
+                  if lhs = rhs
+                  then ok (lhs, arena)
+                  else
+                    magnetite_v2_validator.aarch64_val.intern64 arena
+                      (magnetite_v2_validator.aarch64_val.Sym64.Op
+                      magnetite_v2_validator.aarch64_val.A64AluOp.And64 lhs
+                      rhs)
+                | some i2 =>
+                  match i2 with
+                  | 0#uscalar =>
+                    magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+                  | _ =>
+                    if lhs = rhs
+                    then ok (lhs, arena)
+                    else
+                      magnetite_v2_validator.aarch64_val.intern64 arena
+                        (magnetite_v2_validator.aarch64_val.Sym64.Op
+                        magnetite_v2_validator.aarch64_val.A64AluOp.And64 lhs
+                        rhs)
+      | some i =>
+        match i with
+        | 18446744073709551615#uscalar => ok (rhs, arena)
+        | _ =>
+          match o1 with
+          | none =>
+            match o with
+            | none =>
+              match o1 with
+              | none =>
+                if lhs = rhs
+                then ok (lhs, arena)
+                else
+                  magnetite_v2_validator.aarch64_val.intern64 arena
+                    (magnetite_v2_validator.aarch64_val.Sym64.Op
+                    magnetite_v2_validator.aarch64_val.A64AluOp.And64 lhs rhs)
+              | some i1 =>
+                match i1 with
+                | 0#uscalar =>
+                  magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+                | _ =>
+                  if lhs = rhs
+                  then ok (lhs, arena)
+                  else
+                    magnetite_v2_validator.aarch64_val.intern64 arena
+                      (magnetite_v2_validator.aarch64_val.Sym64.Op
+                      magnetite_v2_validator.aarch64_val.A64AluOp.And64 lhs
+                      rhs)
+            | some i1 =>
+              match i1 with
+              | 0#uscalar => magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+              | _ =>
+                match o1 with
+                | none =>
+                  if lhs = rhs
+                  then ok (lhs, arena)
+                  else
+                    magnetite_v2_validator.aarch64_val.intern64 arena
+                      (magnetite_v2_validator.aarch64_val.Sym64.Op
+                      magnetite_v2_validator.aarch64_val.A64AluOp.And64 lhs
+                      rhs)
+                | some i2 =>
+                  match i2 with
+                  | 0#uscalar =>
+                    magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+                  | _ =>
+                    if lhs = rhs
+                    then ok (lhs, arena)
+                    else
+                      magnetite_v2_validator.aarch64_val.intern64 arena
+                        (magnetite_v2_validator.aarch64_val.Sym64.Op
+                        magnetite_v2_validator.aarch64_val.A64AluOp.And64 lhs
+                        rhs)
+          | some i1 =>
+            match i1 with
+            | 18446744073709551615#uscalar => ok (lhs, arena)
+            | _ =>
+              match o with
+              | none =>
+                match o1 with
+                | none =>
+                  if lhs = rhs
+                  then ok (lhs, arena)
+                  else
+                    magnetite_v2_validator.aarch64_val.intern64 arena
+                      (magnetite_v2_validator.aarch64_val.Sym64.Op
+                      magnetite_v2_validator.aarch64_val.A64AluOp.And64 lhs
+                      rhs)
+                | some i2 =>
+                  match i2 with
+                  | 0#uscalar =>
+                    magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+                  | _ =>
+                    if lhs = rhs
+                    then ok (lhs, arena)
+                    else
+                      magnetite_v2_validator.aarch64_val.intern64 arena
+                        (magnetite_v2_validator.aarch64_val.Sym64.Op
+                        magnetite_v2_validator.aarch64_val.A64AluOp.And64 lhs
+                        rhs)
+              | some i2 =>
+                match i2 with
+                | 0#uscalar =>
+                  magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+                | _ =>
+                  match o1 with
+                  | none =>
+                    if lhs = rhs
+                    then ok (lhs, arena)
+                    else
+                      magnetite_v2_validator.aarch64_val.intern64 arena
+                        (magnetite_v2_validator.aarch64_val.Sym64.Op
+                        magnetite_v2_validator.aarch64_val.A64AluOp.And64 lhs
+                        rhs)
+                  | some i3 =>
+                    match i3 with
+                    | 0#uscalar =>
+                      magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+                    | _ =>
+                      if lhs = rhs
+                      then ok (lhs, arena)
+                      else
+                        magnetite_v2_validator.aarch64_val.intern64 arena
+                          (magnetite_v2_validator.aarch64_val.Sym64.Op
+                          magnetite_v2_validator.aarch64_val.A64AluOp.And64 lhs
+                          rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.Or64 =>
+      match o with
+      | none =>
+        match o1 with
+        | none =>
+          if lhs = rhs
+          then ok (lhs, arena)
+          else
+            magnetite_v2_validator.aarch64_val.intern64 arena
+              (magnetite_v2_validator.aarch64_val.Sym64.Op
+              magnetite_v2_validator.aarch64_val.A64AluOp.Or64 lhs rhs)
+        | some i =>
+          match i with
+          | 0#uscalar => ok (lhs, arena)
+          | _ =>
+            if lhs = rhs
+            then ok (lhs, arena)
+            else
+              magnetite_v2_validator.aarch64_val.intern64 arena
+                (magnetite_v2_validator.aarch64_val.Sym64.Op
+                magnetite_v2_validator.aarch64_val.A64AluOp.Or64 lhs rhs)
+      | some i =>
+        match i with
+        | 0#uscalar => ok (rhs, arena)
+        | _ =>
+          match o1 with
+          | none =>
+            if lhs = rhs
+            then ok (lhs, arena)
+            else
+              magnetite_v2_validator.aarch64_val.intern64 arena
+                (magnetite_v2_validator.aarch64_val.Sym64.Op
+                magnetite_v2_validator.aarch64_val.A64AluOp.Or64 lhs rhs)
+          | some i1 =>
+            match i1 with
+            | 0#uscalar => ok (lhs, arena)
+            | _ =>
+              if lhs = rhs
+              then ok (lhs, arena)
+              else
+                magnetite_v2_validator.aarch64_val.intern64 arena
+                  (magnetite_v2_validator.aarch64_val.Sym64.Op
+                  magnetite_v2_validator.aarch64_val.A64AluOp.Or64 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.Xor64 =>
+      match o with
+      | none =>
+        match o1 with
+        | none =>
+          if lhs = rhs
+          then magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+          else
+            magnetite_v2_validator.aarch64_val.intern64 arena
+              (magnetite_v2_validator.aarch64_val.Sym64.Op
+              magnetite_v2_validator.aarch64_val.A64AluOp.Xor64 lhs rhs)
+        | some i =>
+          match i with
+          | 0#uscalar => ok (lhs, arena)
+          | _ =>
+            if lhs = rhs
+            then magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+            else
+              magnetite_v2_validator.aarch64_val.intern64 arena
+                (magnetite_v2_validator.aarch64_val.Sym64.Op
+                magnetite_v2_validator.aarch64_val.A64AluOp.Xor64 lhs rhs)
+      | some i =>
+        match i with
+        | 0#uscalar => ok (rhs, arena)
+        | _ =>
+          match o1 with
+          | none =>
+            if lhs = rhs
+            then magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+            else
+              magnetite_v2_validator.aarch64_val.intern64 arena
+                (magnetite_v2_validator.aarch64_val.Sym64.Op
+                magnetite_v2_validator.aarch64_val.A64AluOp.Xor64 lhs rhs)
+          | some i1 =>
+            match i1 with
+            | 0#uscalar => ok (lhs, arena)
+            | _ =>
+              if lhs = rhs
+              then magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+              else
+                magnetite_v2_validator.aarch64_val.intern64 arena
+                  (magnetite_v2_validator.aarch64_val.Sym64.Op
+                  magnetite_v2_validator.aarch64_val.A64AluOp.Xor64 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.Shl64 =>
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Op
+        magnetite_v2_validator.aarch64_val.A64AluOp.Shl64 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.ShrU64 =>
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Op
+        magnetite_v2_validator.aarch64_val.A64AluOp.ShrU64 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.ShrS64 =>
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Op
+        magnetite_v2_validator.aarch64_val.A64AluOp.ShrS64 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.Add32 =>
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Op
+        magnetite_v2_validator.aarch64_val.A64AluOp.Add32 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.Sub32 =>
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Op
+        magnetite_v2_validator.aarch64_val.A64AluOp.Sub32 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.And32 =>
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Op
+        magnetite_v2_validator.aarch64_val.A64AluOp.And32 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.Or32 =>
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Op
+        magnetite_v2_validator.aarch64_val.A64AluOp.Or32 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.Xor32 =>
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Op
+        magnetite_v2_validator.aarch64_val.A64AluOp.Xor32 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.Shl32 =>
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Op
+        magnetite_v2_validator.aarch64_val.A64AluOp.Shl32 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.ShrU32 =>
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Op
+        magnetite_v2_validator.aarch64_val.A64AluOp.ShrU32 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.ShrS32 =>
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Op
+        magnetite_v2_validator.aarch64_val.A64AluOp.ShrS32 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.AddExtUxtw =>
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Op
+        magnetite_v2_validator.aarch64_val.A64AluOp.AddExtUxtw lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.Sxtb32 =>
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Op
+        magnetite_v2_validator.aarch64_val.A64AluOp.Sxtb32 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.Sxth32 =>
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Op
+        magnetite_v2_validator.aarch64_val.A64AluOp.Sxth32 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.Sxtb64 =>
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Op
+        magnetite_v2_validator.aarch64_val.A64AluOp.Sxtb64 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.Sxth64 =>
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Op
+        magnetite_v2_validator.aarch64_val.A64AluOp.Sxth64 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.Sxtw64 =>
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Op
+        magnetite_v2_validator.aarch64_val.A64AluOp.Sxtw64 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.Eq32 =>
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Op
+        magnetite_v2_validator.aarch64_val.A64AluOp.Eq32 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.Ne32 =>
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Op
+        magnetite_v2_validator.aarch64_val.A64AluOp.Ne32 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.LtU32 =>
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Op
+        magnetite_v2_validator.aarch64_val.A64AluOp.LtU32 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.LeU32 =>
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Op
+        magnetite_v2_validator.aarch64_val.A64AluOp.LeU32 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.GtU32 =>
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Op
+        magnetite_v2_validator.aarch64_val.A64AluOp.GtU32 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.GeU32 =>
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Op
+        magnetite_v2_validator.aarch64_val.A64AluOp.GeU32 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.LtS32 =>
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Op
+        magnetite_v2_validator.aarch64_val.A64AluOp.LtS32 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.LeS32 =>
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Op
+        magnetite_v2_validator.aarch64_val.A64AluOp.LeS32 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.GtS32 =>
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Op
+        magnetite_v2_validator.aarch64_val.A64AluOp.GtS32 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.GeS32 =>
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Op
+        magnetite_v2_validator.aarch64_val.A64AluOp.GeS32 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.Eq64 =>
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Op
+        magnetite_v2_validator.aarch64_val.A64AluOp.Eq64 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.Ne64 =>
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Op
+        magnetite_v2_validator.aarch64_val.A64AluOp.Ne64 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.LtU64 =>
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Op
+        magnetite_v2_validator.aarch64_val.A64AluOp.LtU64 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.LeU64 =>
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Op
+        magnetite_v2_validator.aarch64_val.A64AluOp.LeU64 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.GtU64 =>
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Op
+        magnetite_v2_validator.aarch64_val.A64AluOp.GtU64 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.GeU64 =>
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Op
+        magnetite_v2_validator.aarch64_val.A64AluOp.GeU64 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.LtS64 =>
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Op
+        magnetite_v2_validator.aarch64_val.A64AluOp.LtS64 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.LeS64 =>
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Op
+        magnetite_v2_validator.aarch64_val.A64AluOp.LeS64 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.GtS64 =>
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Op
+        magnetite_v2_validator.aarch64_val.A64AluOp.GtS64 lhs rhs)
+    | magnetite_v2_validator.aarch64_val.A64AluOp.GeS64 =>
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Op
+        magnetite_v2_validator.aarch64_val.A64AluOp.GeS64 lhs rhs)
+  | some a =>
+    match o1 with
+    | none =>
+      match op with
+      | magnetite_v2_validator.aarch64_val.A64AluOp.Add64 =>
+        match o with
+        | none =>
+          match o1 with
+          | none =>
+            magnetite_v2_validator.aarch64_val.intern64 arena
+              (magnetite_v2_validator.aarch64_val.Sym64.Op
+              magnetite_v2_validator.aarch64_val.A64AluOp.Add64 lhs rhs)
+          | some i =>
+            match i with
+            | 0#uscalar => ok (lhs, arena)
+            | _ =>
+              magnetite_v2_validator.aarch64_val.intern64 arena
+                (magnetite_v2_validator.aarch64_val.Sym64.Op
+                magnetite_v2_validator.aarch64_val.A64AluOp.Add64 lhs rhs)
+        | some i =>
+          match i with
+          | 0#uscalar => ok (rhs, arena)
+          | _ =>
+            match o1 with
+            | none =>
+              magnetite_v2_validator.aarch64_val.intern64 arena
+                (magnetite_v2_validator.aarch64_val.Sym64.Op
+                magnetite_v2_validator.aarch64_val.A64AluOp.Add64 lhs rhs)
+            | some i1 =>
+              match i1 with
+              | 0#uscalar => ok (lhs, arena)
+              | _ =>
+                magnetite_v2_validator.aarch64_val.intern64 arena
+                  (magnetite_v2_validator.aarch64_val.Sym64.Op
+                  magnetite_v2_validator.aarch64_val.A64AluOp.Add64 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.Sub64 =>
+        match o1 with
+        | none =>
+          if lhs = rhs
+          then magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+          else
+            magnetite_v2_validator.aarch64_val.intern64 arena
+              (magnetite_v2_validator.aarch64_val.Sym64.Op
+              magnetite_v2_validator.aarch64_val.A64AluOp.Sub64 lhs rhs)
+        | some i =>
+          match i with
+          | 0#uscalar => ok (lhs, arena)
+          | _ =>
+            if lhs = rhs
+            then magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+            else
+              magnetite_v2_validator.aarch64_val.intern64 arena
+                (magnetite_v2_validator.aarch64_val.Sym64.Op
+                magnetite_v2_validator.aarch64_val.A64AluOp.Sub64 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.And64 =>
+        match o with
+        | none =>
+          match o1 with
+          | none =>
+            match o with
+            | none =>
+              match o1 with
+              | none =>
+                if lhs = rhs
+                then ok (lhs, arena)
+                else
+                  magnetite_v2_validator.aarch64_val.intern64 arena
+                    (magnetite_v2_validator.aarch64_val.Sym64.Op
+                    magnetite_v2_validator.aarch64_val.A64AluOp.And64 lhs rhs)
+              | some i =>
+                match i with
+                | 0#uscalar =>
+                  magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+                | _ =>
+                  if lhs = rhs
+                  then ok (lhs, arena)
+                  else
+                    magnetite_v2_validator.aarch64_val.intern64 arena
+                      (magnetite_v2_validator.aarch64_val.Sym64.Op
+                      magnetite_v2_validator.aarch64_val.A64AluOp.And64 lhs
+                      rhs)
+            | some i =>
+              match i with
+              | 0#uscalar => magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+              | _ =>
+                match o1 with
+                | none =>
+                  if lhs = rhs
+                  then ok (lhs, arena)
+                  else
+                    magnetite_v2_validator.aarch64_val.intern64 arena
+                      (magnetite_v2_validator.aarch64_val.Sym64.Op
+                      magnetite_v2_validator.aarch64_val.A64AluOp.And64 lhs
+                      rhs)
+                | some i1 =>
+                  match i1 with
+                  | 0#uscalar =>
+                    magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+                  | _ =>
+                    if lhs = rhs
+                    then ok (lhs, arena)
+                    else
+                      magnetite_v2_validator.aarch64_val.intern64 arena
+                        (magnetite_v2_validator.aarch64_val.Sym64.Op
+                        magnetite_v2_validator.aarch64_val.A64AluOp.And64 lhs
+                        rhs)
+          | some i =>
+            match i with
+            | 18446744073709551615#uscalar => ok (lhs, arena)
+            | _ =>
+              match o with
+              | none =>
+                match o1 with
+                | none =>
+                  if lhs = rhs
+                  then ok (lhs, arena)
+                  else
+                    magnetite_v2_validator.aarch64_val.intern64 arena
+                      (magnetite_v2_validator.aarch64_val.Sym64.Op
+                      magnetite_v2_validator.aarch64_val.A64AluOp.And64 lhs
+                      rhs)
+                | some i1 =>
+                  match i1 with
+                  | 0#uscalar =>
+                    magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+                  | _ =>
+                    if lhs = rhs
+                    then ok (lhs, arena)
+                    else
+                      magnetite_v2_validator.aarch64_val.intern64 arena
+                        (magnetite_v2_validator.aarch64_val.Sym64.Op
+                        magnetite_v2_validator.aarch64_val.A64AluOp.And64 lhs
+                        rhs)
+              | some i1 =>
+                match i1 with
+                | 0#uscalar =>
+                  magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+                | _ =>
+                  match o1 with
+                  | none =>
+                    if lhs = rhs
+                    then ok (lhs, arena)
+                    else
+                      magnetite_v2_validator.aarch64_val.intern64 arena
+                        (magnetite_v2_validator.aarch64_val.Sym64.Op
+                        magnetite_v2_validator.aarch64_val.A64AluOp.And64 lhs
+                        rhs)
+                  | some i2 =>
+                    match i2 with
+                    | 0#uscalar =>
+                      magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+                    | _ =>
+                      if lhs = rhs
+                      then ok (lhs, arena)
+                      else
+                        magnetite_v2_validator.aarch64_val.intern64 arena
+                          (magnetite_v2_validator.aarch64_val.Sym64.Op
+                          magnetite_v2_validator.aarch64_val.A64AluOp.And64 lhs
+                          rhs)
+        | some i =>
+          match i with
+          | 18446744073709551615#uscalar => ok (rhs, arena)
+          | _ =>
+            match o1 with
+            | none =>
+              match o with
+              | none =>
+                match o1 with
+                | none =>
+                  if lhs = rhs
+                  then ok (lhs, arena)
+                  else
+                    magnetite_v2_validator.aarch64_val.intern64 arena
+                      (magnetite_v2_validator.aarch64_val.Sym64.Op
+                      magnetite_v2_validator.aarch64_val.A64AluOp.And64 lhs
+                      rhs)
+                | some i1 =>
+                  match i1 with
+                  | 0#uscalar =>
+                    magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+                  | _ =>
+                    if lhs = rhs
+                    then ok (lhs, arena)
+                    else
+                      magnetite_v2_validator.aarch64_val.intern64 arena
+                        (magnetite_v2_validator.aarch64_val.Sym64.Op
+                        magnetite_v2_validator.aarch64_val.A64AluOp.And64 lhs
+                        rhs)
+              | some i1 =>
+                match i1 with
+                | 0#uscalar =>
+                  magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+                | _ =>
+                  match o1 with
+                  | none =>
+                    if lhs = rhs
+                    then ok (lhs, arena)
+                    else
+                      magnetite_v2_validator.aarch64_val.intern64 arena
+                        (magnetite_v2_validator.aarch64_val.Sym64.Op
+                        magnetite_v2_validator.aarch64_val.A64AluOp.And64 lhs
+                        rhs)
+                  | some i2 =>
+                    match i2 with
+                    | 0#uscalar =>
+                      magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+                    | _ =>
+                      if lhs = rhs
+                      then ok (lhs, arena)
+                      else
+                        magnetite_v2_validator.aarch64_val.intern64 arena
+                          (magnetite_v2_validator.aarch64_val.Sym64.Op
+                          magnetite_v2_validator.aarch64_val.A64AluOp.And64 lhs
+                          rhs)
+            | some i1 =>
+              match i1 with
+              | 18446744073709551615#uscalar => ok (lhs, arena)
+              | _ =>
+                match o with
+                | none =>
+                  match o1 with
+                  | none =>
+                    if lhs = rhs
+                    then ok (lhs, arena)
+                    else
+                      magnetite_v2_validator.aarch64_val.intern64 arena
+                        (magnetite_v2_validator.aarch64_val.Sym64.Op
+                        magnetite_v2_validator.aarch64_val.A64AluOp.And64 lhs
+                        rhs)
+                  | some i2 =>
+                    match i2 with
+                    | 0#uscalar =>
+                      magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+                    | _ =>
+                      if lhs = rhs
+                      then ok (lhs, arena)
+                      else
+                        magnetite_v2_validator.aarch64_val.intern64 arena
+                          (magnetite_v2_validator.aarch64_val.Sym64.Op
+                          magnetite_v2_validator.aarch64_val.A64AluOp.And64 lhs
+                          rhs)
+                | some i2 =>
+                  match i2 with
+                  | 0#uscalar =>
+                    magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+                  | _ =>
+                    match o1 with
+                    | none =>
+                      if lhs = rhs
+                      then ok (lhs, arena)
+                      else
+                        magnetite_v2_validator.aarch64_val.intern64 arena
+                          (magnetite_v2_validator.aarch64_val.Sym64.Op
+                          magnetite_v2_validator.aarch64_val.A64AluOp.And64 lhs
+                          rhs)
+                    | some i3 =>
+                      match i3 with
+                      | 0#uscalar =>
+                        magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+                      | _ =>
+                        if lhs = rhs
+                        then ok (lhs, arena)
+                        else
+                          magnetite_v2_validator.aarch64_val.intern64 arena
+                            (magnetite_v2_validator.aarch64_val.Sym64.Op
+                            magnetite_v2_validator.aarch64_val.A64AluOp.And64
+                            lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.Or64 =>
+        match o with
+        | none =>
+          match o1 with
+          | none =>
+            if lhs = rhs
+            then ok (lhs, arena)
+            else
+              magnetite_v2_validator.aarch64_val.intern64 arena
+                (magnetite_v2_validator.aarch64_val.Sym64.Op
+                magnetite_v2_validator.aarch64_val.A64AluOp.Or64 lhs rhs)
+          | some i =>
+            match i with
+            | 0#uscalar => ok (lhs, arena)
+            | _ =>
+              if lhs = rhs
+              then ok (lhs, arena)
+              else
+                magnetite_v2_validator.aarch64_val.intern64 arena
+                  (magnetite_v2_validator.aarch64_val.Sym64.Op
+                  magnetite_v2_validator.aarch64_val.A64AluOp.Or64 lhs rhs)
+        | some i =>
+          match i with
+          | 0#uscalar => ok (rhs, arena)
+          | _ =>
+            match o1 with
+            | none =>
+              if lhs = rhs
+              then ok (lhs, arena)
+              else
+                magnetite_v2_validator.aarch64_val.intern64 arena
+                  (magnetite_v2_validator.aarch64_val.Sym64.Op
+                  magnetite_v2_validator.aarch64_val.A64AluOp.Or64 lhs rhs)
+            | some i1 =>
+              match i1 with
+              | 0#uscalar => ok (lhs, arena)
+              | _ =>
+                if lhs = rhs
+                then ok (lhs, arena)
+                else
+                  magnetite_v2_validator.aarch64_val.intern64 arena
+                    (magnetite_v2_validator.aarch64_val.Sym64.Op
+                    magnetite_v2_validator.aarch64_val.A64AluOp.Or64 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.Xor64 =>
+        match o with
+        | none =>
+          match o1 with
+          | none =>
+            if lhs = rhs
+            then magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+            else
+              magnetite_v2_validator.aarch64_val.intern64 arena
+                (magnetite_v2_validator.aarch64_val.Sym64.Op
+                magnetite_v2_validator.aarch64_val.A64AluOp.Xor64 lhs rhs)
+          | some i =>
+            match i with
+            | 0#uscalar => ok (lhs, arena)
+            | _ =>
+              if lhs = rhs
+              then magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+              else
+                magnetite_v2_validator.aarch64_val.intern64 arena
+                  (magnetite_v2_validator.aarch64_val.Sym64.Op
+                  magnetite_v2_validator.aarch64_val.A64AluOp.Xor64 lhs rhs)
+        | some i =>
+          match i with
+          | 0#uscalar => ok (rhs, arena)
+          | _ =>
+            match o1 with
+            | none =>
+              if lhs = rhs
+              then magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+              else
+                magnetite_v2_validator.aarch64_val.intern64 arena
+                  (magnetite_v2_validator.aarch64_val.Sym64.Op
+                  magnetite_v2_validator.aarch64_val.A64AluOp.Xor64 lhs rhs)
+            | some i1 =>
+              match i1 with
+              | 0#uscalar => ok (lhs, arena)
+              | _ =>
+                if lhs = rhs
+                then magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+                else
+                  magnetite_v2_validator.aarch64_val.intern64 arena
+                    (magnetite_v2_validator.aarch64_val.Sym64.Op
+                    magnetite_v2_validator.aarch64_val.A64AluOp.Xor64 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.Shl64 =>
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Op
+          magnetite_v2_validator.aarch64_val.A64AluOp.Shl64 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.ShrU64 =>
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Op
+          magnetite_v2_validator.aarch64_val.A64AluOp.ShrU64 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.ShrS64 =>
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Op
+          magnetite_v2_validator.aarch64_val.A64AluOp.ShrS64 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.Add32 =>
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Op
+          magnetite_v2_validator.aarch64_val.A64AluOp.Add32 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.Sub32 =>
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Op
+          magnetite_v2_validator.aarch64_val.A64AluOp.Sub32 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.And32 =>
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Op
+          magnetite_v2_validator.aarch64_val.A64AluOp.And32 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.Or32 =>
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Op
+          magnetite_v2_validator.aarch64_val.A64AluOp.Or32 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.Xor32 =>
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Op
+          magnetite_v2_validator.aarch64_val.A64AluOp.Xor32 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.Shl32 =>
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Op
+          magnetite_v2_validator.aarch64_val.A64AluOp.Shl32 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.ShrU32 =>
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Op
+          magnetite_v2_validator.aarch64_val.A64AluOp.ShrU32 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.ShrS32 =>
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Op
+          magnetite_v2_validator.aarch64_val.A64AluOp.ShrS32 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.AddExtUxtw =>
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Op
+          magnetite_v2_validator.aarch64_val.A64AluOp.AddExtUxtw lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.Sxtb32 =>
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Op
+          magnetite_v2_validator.aarch64_val.A64AluOp.Sxtb32 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.Sxth32 =>
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Op
+          magnetite_v2_validator.aarch64_val.A64AluOp.Sxth32 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.Sxtb64 =>
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Op
+          magnetite_v2_validator.aarch64_val.A64AluOp.Sxtb64 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.Sxth64 =>
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Op
+          magnetite_v2_validator.aarch64_val.A64AluOp.Sxth64 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.Sxtw64 =>
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Op
+          magnetite_v2_validator.aarch64_val.A64AluOp.Sxtw64 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.Eq32 =>
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Op
+          magnetite_v2_validator.aarch64_val.A64AluOp.Eq32 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.Ne32 =>
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Op
+          magnetite_v2_validator.aarch64_val.A64AluOp.Ne32 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.LtU32 =>
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Op
+          magnetite_v2_validator.aarch64_val.A64AluOp.LtU32 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.LeU32 =>
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Op
+          magnetite_v2_validator.aarch64_val.A64AluOp.LeU32 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.GtU32 =>
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Op
+          magnetite_v2_validator.aarch64_val.A64AluOp.GtU32 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.GeU32 =>
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Op
+          magnetite_v2_validator.aarch64_val.A64AluOp.GeU32 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.LtS32 =>
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Op
+          magnetite_v2_validator.aarch64_val.A64AluOp.LtS32 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.LeS32 =>
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Op
+          magnetite_v2_validator.aarch64_val.A64AluOp.LeS32 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.GtS32 =>
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Op
+          magnetite_v2_validator.aarch64_val.A64AluOp.GtS32 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.GeS32 =>
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Op
+          magnetite_v2_validator.aarch64_val.A64AluOp.GeS32 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.Eq64 =>
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Op
+          magnetite_v2_validator.aarch64_val.A64AluOp.Eq64 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.Ne64 =>
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Op
+          magnetite_v2_validator.aarch64_val.A64AluOp.Ne64 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.LtU64 =>
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Op
+          magnetite_v2_validator.aarch64_val.A64AluOp.LtU64 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.LeU64 =>
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Op
+          magnetite_v2_validator.aarch64_val.A64AluOp.LeU64 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.GtU64 =>
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Op
+          magnetite_v2_validator.aarch64_val.A64AluOp.GtU64 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.GeU64 =>
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Op
+          magnetite_v2_validator.aarch64_val.A64AluOp.GeU64 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.LtS64 =>
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Op
+          magnetite_v2_validator.aarch64_val.A64AluOp.LtS64 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.LeS64 =>
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Op
+          magnetite_v2_validator.aarch64_val.A64AluOp.LeS64 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.GtS64 =>
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Op
+          magnetite_v2_validator.aarch64_val.A64AluOp.GtS64 lhs rhs)
+      | magnetite_v2_validator.aarch64_val.A64AluOp.GeS64 =>
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Op
+          magnetite_v2_validator.aarch64_val.A64AluOp.GeS64 lhs rhs)
+    | some b =>
+      let i ← magnetite_v2_validator.aarch64_val.eval_a64_alu op a b
+      magnetite_v2_validator.aarch64_val.c64 arena i
+
+/-- [magnetite_v2_validator::aarch64_val::sym_step_rr]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1234:0-1259:1 -/
+def magnetite_v2_validator.aarch64_val.sym_step_rr
+  (arena : magnetite_v2_validator.aarch64_val.Sym64Arena)
+  (fplan : magnetite_v2_validator.aarch64_val.AArch64FuncPlan) (has_mem : Bool)
+  (allow_x28 : Bool) (op : magnetite_v2_validator.aarch64_val.A64AluOp)
+  (rd : Std.U8) (rn : Std.U8) (rm : Std.U8)
+  (st : magnetite_v2_validator.aarch64_val.SymMachState) :
+  Result (Bool × magnetite_v2_validator.aarch64_val.Sym64Arena ×
+    magnetite_v2_validator.aarch64_val.SymMachState)
+  := do
+  let s := alloc.vec.Vec.deref fplan.saved_regs
+  let b ←
+    magnetite_v2_validator.aarch64_val.reg_writable rd s has_mem allow_x28
+  if b
+  then
+    let (o, arena1) ←
+      magnetite_v2_validator.aarch64_val.read_sym_reg arena st rn
+    match o with
+    | none => ok (false, arena1, st)
+    | some x =>
+      let (o1, arena2) ←
+        magnetite_v2_validator.aarch64_val.read_sym_reg arena1 st rm
+      match o1 with
+      | none => ok (false, arena2, st)
+      | some y =>
+        let (v, arena3) ←
+          magnetite_v2_validator.aarch64_val.mk_op64 arena2 op x y
+        let st1 ← magnetite_v2_validator.aarch64_val.write_sym_reg st rd v
+        ok (true, arena3, st1)
+  else ok (false, arena, st)
+
+/-- [magnetite_v2_validator::aarch64_val::cond_to_cmp_op]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1202:0-1232:1 -/
+def magnetite_v2_validator.aarch64_val.cond_to_cmp_op
+  (sf : Bool) (cond : Std.U8) :
+  Result (Option magnetite_v2_validator.aarch64_val.A64AluOp)
+  := do
+  if sf
+  then
+    match cond with
+    | 1#uscalar => ok (some magnetite_v2_validator.aarch64_val.A64AluOp.Eq64)
+    | 0#uscalar => ok (some magnetite_v2_validator.aarch64_val.A64AluOp.Ne64)
+    | 2#uscalar => ok (some magnetite_v2_validator.aarch64_val.A64AluOp.LtU64)
+    | 8#uscalar => ok (some magnetite_v2_validator.aarch64_val.A64AluOp.LeU64)
+    | 9#uscalar => ok (some magnetite_v2_validator.aarch64_val.A64AluOp.GtU64)
+    | 3#uscalar => ok (some magnetite_v2_validator.aarch64_val.A64AluOp.GeU64)
+    | 10#uscalar => ok (some magnetite_v2_validator.aarch64_val.A64AluOp.LtS64)
+    | 12#uscalar => ok (some magnetite_v2_validator.aarch64_val.A64AluOp.LeS64)
+    | 13#uscalar => ok (some magnetite_v2_validator.aarch64_val.A64AluOp.GtS64)
+    | 11#uscalar => ok (some magnetite_v2_validator.aarch64_val.A64AluOp.GeS64)
+    | _ => ok none
+  else
+    match cond with
+    | 1#uscalar => ok (some magnetite_v2_validator.aarch64_val.A64AluOp.Eq32)
+    | 0#uscalar => ok (some magnetite_v2_validator.aarch64_val.A64AluOp.Ne32)
+    | 2#uscalar => ok (some magnetite_v2_validator.aarch64_val.A64AluOp.LtU32)
+    | 8#uscalar => ok (some magnetite_v2_validator.aarch64_val.A64AluOp.LeU32)
+    | 9#uscalar => ok (some magnetite_v2_validator.aarch64_val.A64AluOp.GtU32)
+    | 3#uscalar => ok (some magnetite_v2_validator.aarch64_val.A64AluOp.GeU32)
+    | 10#uscalar => ok (some magnetite_v2_validator.aarch64_val.A64AluOp.LtS32)
+    | 12#uscalar => ok (some magnetite_v2_validator.aarch64_val.A64AluOp.LeS32)
+    | 13#uscalar => ok (some magnetite_v2_validator.aarch64_val.A64AluOp.GtS32)
+    | 11#uscalar => ok (some magnetite_v2_validator.aarch64_val.A64AluOp.GeS32)
+    | _ => ok none
+
+/-- [magnetite_v2_validator::aarch64_val::sym_step_instr]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1393:0-1644:1 -/
+def magnetite_v2_validator.aarch64_val.sym_step_instr
+  (arena : magnetite_v2_validator.aarch64_val.Sym64Arena) (m : ModuleV2)
+  (plan : magnetite_v2_validator.aarch64_val.AArch64Plan)
+  (fplan : magnetite_v2_validator.aarch64_val.AArch64FuncPlan)
+  (prog_len : Std.Usize) (pc_idx : Std.Usize)
+  (instr : magnetite_v2_validator.aarch64_isa.A64Instr) (allow_effects : Bool)
+  (allow_x28 : Bool) (st : magnetite_v2_validator.aarch64_val.SymMachState) :
+  Result (Bool × magnetite_v2_validator.aarch64_val.Sym64Arena ×
+    magnetite_v2_validator.aarch64_val.SymMachState)
+  := do
+  match instr with
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Movz sf rd imm16 hw =>
+    let s := alloc.vec.Vec.deref fplan.saved_regs
+    let b ←
+      magnetite_v2_validator.aarch64_val.reg_writable rd s (m.mem_size > 0#u32)
+        allow_x28
+    if b
+    then
+      if sf
+      then
+        let i ← lift (UScalar.cast .U64 imm16)
+        let i1 ← lift (UScalar.cast .U32 hw)
+        let i2 ← i1 * 16#u32
+        let raw ← i <<< i2
+        let val ← if sf
+                    then ok raw
+                    else ok (raw &&& 4294967295#u64)
+        let (id, arena1) ← magnetite_v2_validator.aarch64_val.c64 arena val
+        let st1 ← magnetite_v2_validator.aarch64_val.write_sym_reg st rd id
+        ok (true, arena1, st1)
+      else
+        if hw >= 2#u8
+        then ok (false, arena, st)
+        else
+          let i ← lift (UScalar.cast .U64 imm16)
+          let i1 ← lift (UScalar.cast .U32 hw)
+          let i2 ← i1 * 16#u32
+          let raw ← i <<< i2
+          let val ← if sf
+                      then ok raw
+                      else ok (raw &&& 4294967295#u64)
+          let (id, arena1) ← magnetite_v2_validator.aarch64_val.c64 arena val
+          let st1 ← magnetite_v2_validator.aarch64_val.write_sym_reg st rd id
+          ok (true, arena1, st1)
+    else ok (false, arena, st)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Movk sf rd imm16 hw =>
+    let s := alloc.vec.Vec.deref fplan.saved_regs
+    let b ←
+      magnetite_v2_validator.aarch64_val.reg_writable rd s (m.mem_size > 0#u32)
+        allow_x28
+    if b
+    then
+      if sf
+      then
+        let (o, arena1) ←
+          magnetite_v2_validator.aarch64_val.read_sym_reg arena st rd
+        match o with
+        | none => ok (false, arena1, st)
+        | some id =>
+          let s1 := alloc.vec.Vec.deref arena1.nodes
+          let o1 ← magnetite_v2_validator.aarch64_val.get_sym64 s1 id
+          let o2 ← magnetite_v2_validator.aarch64_val.is_const_sym64 o1
+          match o2 with
+          | none => ok (false, arena1, st)
+          | some v =>
+            let i ← lift (UScalar.cast .U32 hw)
+            let shift ← i * 16#u32
+            let i1 ← 65535#u64 <<< shift
+            let clear ← lift (~~~ i1)
+            let i2 ← lift (v &&& clear)
+            let i3 ← lift (UScalar.cast .U64 imm16)
+            let i4 ← i3 <<< shift
+            let next ← lift (i2 ||| i4)
+            let val ← if sf
+                        then ok next
+                        else ok (next &&& 4294967295#u64)
+            let (id1, arena2) ←
+              magnetite_v2_validator.aarch64_val.c64 arena1 val
+            let st1 ←
+              magnetite_v2_validator.aarch64_val.write_sym_reg st rd id1
+            ok (true, arena2, st1)
+      else
+        if hw >= 2#u8
+        then ok (false, arena, st)
+        else
+          let (o, arena1) ←
+            magnetite_v2_validator.aarch64_val.read_sym_reg arena st rd
+          match o with
+          | none => ok (false, arena1, st)
+          | some id =>
+            let s1 := alloc.vec.Vec.deref arena1.nodes
+            let o1 ← magnetite_v2_validator.aarch64_val.get_sym64 s1 id
+            let o2 ← magnetite_v2_validator.aarch64_val.is_const_sym64 o1
+            match o2 with
+            | none => ok (false, arena1, st)
+            | some v =>
+              let i ← lift (UScalar.cast .U32 hw)
+              let shift ← i * 16#u32
+              let i1 ← 65535#u64 <<< shift
+              let clear ← lift (~~~ i1)
+              let i2 ← lift (v &&& clear)
+              let i3 ← lift (UScalar.cast .U64 imm16)
+              let i4 ← i3 <<< shift
+              let next ← lift (i2 ||| i4)
+              let val ← if sf
+                          then ok next
+                          else ok (next &&& 4294967295#u64)
+              let (id1, arena2) ←
+                magnetite_v2_validator.aarch64_val.c64 arena1 val
+              let st1 ←
+                magnetite_v2_validator.aarch64_val.write_sym_reg st rd id1
+              ok (true, arena2, st1)
+    else ok (false, arena, st)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.OrrReg sf rd rn rm =>
+    let op ←
+      if sf
+      then ok magnetite_v2_validator.aarch64_val.A64AluOp.Or64
+      else ok magnetite_v2_validator.aarch64_val.A64AluOp.Or32
+    magnetite_v2_validator.aarch64_val.sym_step_rr arena fplan (m.mem_size >
+      0#u32) allow_x28 op rd rn rm st
+  | magnetite_v2_validator.aarch64_isa.A64Instr.AndReg sf rd rn rm =>
+    let op ←
+      if sf
+      then ok magnetite_v2_validator.aarch64_val.A64AluOp.And64
+      else ok magnetite_v2_validator.aarch64_val.A64AluOp.And32
+    magnetite_v2_validator.aarch64_val.sym_step_rr arena fplan (m.mem_size >
+      0#u32) allow_x28 op rd rn rm st
+  | magnetite_v2_validator.aarch64_isa.A64Instr.EorReg sf rd rn rm =>
+    let op ←
+      if sf
+      then ok magnetite_v2_validator.aarch64_val.A64AluOp.Xor64
+      else ok magnetite_v2_validator.aarch64_val.A64AluOp.Xor32
+    magnetite_v2_validator.aarch64_val.sym_step_rr arena fplan (m.mem_size >
+      0#u32) allow_x28 op rd rn rm st
+  | magnetite_v2_validator.aarch64_isa.A64Instr.AddReg sf rd rn rm =>
+    let op ←
+      if sf
+      then ok magnetite_v2_validator.aarch64_val.A64AluOp.Add64
+      else ok magnetite_v2_validator.aarch64_val.A64AluOp.Add32
+    magnetite_v2_validator.aarch64_val.sym_step_rr arena fplan (m.mem_size >
+      0#u32) allow_x28 op rd rn rm st
+  | magnetite_v2_validator.aarch64_isa.A64Instr.SubReg sf rd rn rm =>
+    let op ←
+      if sf
+      then ok magnetite_v2_validator.aarch64_val.A64AluOp.Sub64
+      else ok magnetite_v2_validator.aarch64_val.A64AluOp.Sub32
+    magnetite_v2_validator.aarch64_val.sym_step_rr arena fplan (m.mem_size >
+      0#u32) allow_x28 op rd rn rm st
+  | magnetite_v2_validator.aarch64_isa.A64Instr.SubsReg sf rd rn rm =>
+    if rd != magnetite_v2_validator.aarch64_isa.REG_ZR
+    then ok (false, arena, st)
+    else
+      let (o, arena1) ←
+        magnetite_v2_validator.aarch64_val.read_sym_reg arena st rn
+      match o with
+      | none => ok (false, arena1, st)
+      | some x =>
+        let (o1, arena2) ←
+          magnetite_v2_validator.aarch64_val.read_sym_reg arena1 st rm
+        match o1 with
+        | none => ok (false, arena2, st)
+        | some y =>
+          ok (true, arena2,
+            { st with flags := (some { sf, lhs := x, rhs := y }) })
+  | magnetite_v2_validator.aarch64_isa.A64Instr.AddExtUxtw rd rn rm =>
+    if rd = magnetite_v2_validator.aarch64_isa.REG_SP
+    then ok (false, arena, st)
+    else
+      if rn = magnetite_v2_validator.aarch64_isa.REG_SP
+      then ok (false, arena, st)
+      else
+        magnetite_v2_validator.aarch64_val.sym_step_rr arena fplan (m.mem_size
+          > 0#u32) allow_x28
+          magnetite_v2_validator.aarch64_val.A64AluOp.AddExtUxtw rd rn rm st
+  | magnetite_v2_validator.aarch64_isa.A64Instr.AddImm _ _ _ _ =>
+    ok (false, arena, st)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.SubImm _ _ _ _ =>
+    ok (false, arena, st)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Lslv sf rd rn rm =>
+    let op ←
+      if sf
+      then ok magnetite_v2_validator.aarch64_val.A64AluOp.Shl64
+      else ok magnetite_v2_validator.aarch64_val.A64AluOp.Shl32
+    magnetite_v2_validator.aarch64_val.sym_step_rr arena fplan (m.mem_size >
+      0#u32) allow_x28 op rd rn rm st
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Lsrv sf rd rn rm =>
+    let op ←
+      if sf
+      then ok magnetite_v2_validator.aarch64_val.A64AluOp.ShrU64
+      else ok magnetite_v2_validator.aarch64_val.A64AluOp.ShrU32
+    magnetite_v2_validator.aarch64_val.sym_step_rr arena fplan (m.mem_size >
+      0#u32) allow_x28 op rd rn rm st
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Asrv sf rd rn rm =>
+    let op ←
+      if sf
+      then ok magnetite_v2_validator.aarch64_val.A64AluOp.ShrS64
+      else ok magnetite_v2_validator.aarch64_val.A64AluOp.ShrS32
+    magnetite_v2_validator.aarch64_val.sym_step_rr arena fplan (m.mem_size >
+      0#u32) allow_x28 op rd rn rm st
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Csinc _ rd rn rm cond =>
+    if rn != magnetite_v2_validator.aarch64_isa.REG_ZR
+    then ok (false, arena, st)
+    else
+      if rm != magnetite_v2_validator.aarch64_isa.REG_ZR
+      then ok (false, arena, st)
+      else
+        let s := alloc.vec.Vec.deref fplan.saved_regs
+        let b ←
+          magnetite_v2_validator.aarch64_val.reg_writable rd s (m.mem_size >
+            0#u32) allow_x28
+        if b
+        then
+          match st.flags with
+          | none => ok (false, arena, st)
+          | some c =>
+            let o ←
+              magnetite_v2_validator.aarch64_val.cond_to_cmp_op c.sf cond
+            match o with
+            | none => ok (false, arena, st)
+            | some o1 =>
+              let (v, arena1) ←
+                magnetite_v2_validator.aarch64_val.mk_op64 arena o1 c.lhs c.rhs
+              let st1 ←
+                magnetite_v2_validator.aarch64_val.write_sym_reg st rd v
+              ok (true, arena1, st1)
+        else ok (false, arena, st)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Sbfm sf rd rn immr imms =>
+    if immr != 0#u8
+    then ok (false, arena, st)
+    else
+      let s := alloc.vec.Vec.deref fplan.saved_regs
+      let b ←
+        magnetite_v2_validator.aarch64_val.reg_writable rd s (m.mem_size >
+          0#u32) allow_x28
+      if b
+      then
+        if sf
+        then
+          match imms with
+          | 7#uscalar =>
+            let (o, arena1) ←
+              magnetite_v2_validator.aarch64_val.read_sym_reg arena st rn
+            match o with
+            | none => ok (false, arena1, st)
+            | some x =>
+              let (zero, arena2) ←
+                magnetite_v2_validator.aarch64_val.c64 arena1 0#u64
+              let (v, arena3) ←
+                magnetite_v2_validator.aarch64_val.mk_op64 arena2
+                  magnetite_v2_validator.aarch64_val.A64AluOp.Sxtb64 x zero
+              let st1 ←
+                magnetite_v2_validator.aarch64_val.write_sym_reg st rd v
+              ok (true, arena3, st1)
+          | 15#uscalar =>
+            let (o, arena1) ←
+              magnetite_v2_validator.aarch64_val.read_sym_reg arena st rn
+            match o with
+            | none => ok (false, arena1, st)
+            | some x =>
+              let (zero, arena2) ←
+                magnetite_v2_validator.aarch64_val.c64 arena1 0#u64
+              let (v, arena3) ←
+                magnetite_v2_validator.aarch64_val.mk_op64 arena2
+                  magnetite_v2_validator.aarch64_val.A64AluOp.Sxth64 x zero
+              let st1 ←
+                magnetite_v2_validator.aarch64_val.write_sym_reg st rd v
+              ok (true, arena3, st1)
+          | 31#uscalar =>
+            let (o, arena1) ←
+              magnetite_v2_validator.aarch64_val.read_sym_reg arena st rn
+            match o with
+            | none => ok (false, arena1, st)
+            | some x =>
+              let (zero, arena2) ←
+                magnetite_v2_validator.aarch64_val.c64 arena1 0#u64
+              let (v, arena3) ←
+                magnetite_v2_validator.aarch64_val.mk_op64 arena2
+                  magnetite_v2_validator.aarch64_val.A64AluOp.Sxtw64 x zero
+              let st1 ←
+                magnetite_v2_validator.aarch64_val.write_sym_reg st rd v
+              ok (true, arena3, st1)
+          | _ => ok (false, arena, st)
+        else
+          match imms with
+          | 7#uscalar =>
+            let (o, arena1) ←
+              magnetite_v2_validator.aarch64_val.read_sym_reg arena st rn
+            match o with
+            | none => ok (false, arena1, st)
+            | some x =>
+              let (zero, arena2) ←
+                magnetite_v2_validator.aarch64_val.c64 arena1 0#u64
+              let (v, arena3) ←
+                magnetite_v2_validator.aarch64_val.mk_op64 arena2
+                  magnetite_v2_validator.aarch64_val.A64AluOp.Sxtb32 x zero
+              let st1 ←
+                magnetite_v2_validator.aarch64_val.write_sym_reg st rd v
+              ok (true, arena3, st1)
+          | 15#uscalar =>
+            let (o, arena1) ←
+              magnetite_v2_validator.aarch64_val.read_sym_reg arena st rn
+            match o with
+            | none => ok (false, arena1, st)
+            | some x =>
+              let (zero, arena2) ←
+                magnetite_v2_validator.aarch64_val.c64 arena1 0#u64
+              let (v, arena3) ←
+                magnetite_v2_validator.aarch64_val.mk_op64 arena2
+                  magnetite_v2_validator.aarch64_val.A64AluOp.Sxth32 x zero
+              let st1 ←
+                magnetite_v2_validator.aarch64_val.write_sym_reg st rd v
+              ok (true, arena3, st1)
+          | _ => ok (false, arena, st)
+      else ok (false, arena, st)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Ldrb rt rn =>
+    magnetite_v2_validator.aarch64_val.sym_step_mem_load arena fplan
+      (m.mem_size > 0#u32) allow_effects allow_x28 MemWidth.Byte false false rt
+      rn st
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Ldrh rt rn =>
+    magnetite_v2_validator.aarch64_val.sym_step_mem_load arena fplan
+      (m.mem_size > 0#u32) allow_effects allow_x28 MemWidth.Half false false rt
+      rn st
+  | magnetite_v2_validator.aarch64_isa.A64Instr.LdrW rt rn =>
+    magnetite_v2_validator.aarch64_val.sym_step_mem_load arena fplan
+      (m.mem_size > 0#u32) allow_effects allow_x28 MemWidth.Word false false rt
+      rn st
+  | magnetite_v2_validator.aarch64_isa.A64Instr.LdrsbW rt rn =>
+    magnetite_v2_validator.aarch64_val.sym_step_mem_load arena fplan
+      (m.mem_size > 0#u32) allow_effects allow_x28 MemWidth.Byte true false rt
+      rn st
+  | magnetite_v2_validator.aarch64_isa.A64Instr.LdrshW rt rn =>
+    magnetite_v2_validator.aarch64_val.sym_step_mem_load arena fplan
+      (m.mem_size > 0#u32) allow_effects allow_x28 MemWidth.Half true false rt
+      rn st
+  | magnetite_v2_validator.aarch64_isa.A64Instr.LdrsbX rt rn =>
+    magnetite_v2_validator.aarch64_val.sym_step_mem_load arena fplan
+      (m.mem_size > 0#u32) allow_effects allow_x28 MemWidth.Byte true true rt
+      rn st
+  | magnetite_v2_validator.aarch64_isa.A64Instr.LdrshX rt rn =>
+    magnetite_v2_validator.aarch64_val.sym_step_mem_load arena fplan
+      (m.mem_size > 0#u32) allow_effects allow_x28 MemWidth.Half true true rt
+      rn st
+  | magnetite_v2_validator.aarch64_isa.A64Instr.LdrswX rt rn =>
+    magnetite_v2_validator.aarch64_val.sym_step_mem_load arena fplan
+      (m.mem_size > 0#u32) allow_effects allow_x28 MemWidth.Word true true rt
+      rn st
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Strb rt rn =>
+    magnetite_v2_validator.aarch64_val.sym_step_mem_store arena (m.mem_size >
+      0#u32) allow_effects MemWidth.Byte rt rn st
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Strh rt rn =>
+    magnetite_v2_validator.aarch64_val.sym_step_mem_store arena (m.mem_size >
+      0#u32) allow_effects MemWidth.Half rt rn st
+  | magnetite_v2_validator.aarch64_isa.A64Instr.StrW rt rn =>
+    magnetite_v2_validator.aarch64_val.sym_step_mem_store arena (m.mem_size >
+      0#u32) allow_effects MemWidth.Word rt rn st
+  | magnetite_v2_validator.aarch64_isa.A64Instr.LdrXImm rt rn imm12 =>
+    if rn = magnetite_v2_validator.aarch64_isa.REG_SP
+    then
+      let s := alloc.vec.Vec.deref fplan.saved_regs
+      let b ←
+        magnetite_v2_validator.aarch64_val.reg_writable rt s (m.mem_size >
+          0#u32) allow_x28
+      if b
+      then
+        let slot ← lift (UScalar.cast .Usize imm12)
+        let i := alloc.vec.Vec.len st.spills
+        if slot >= i
+        then ok (false, arena, st)
+        else
+          let v ←
+            alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32)
+              st.spills slot
+          if v = magnetite_v2_validator.aarch64_val.NO_SYM
+          then ok (false, arena, st)
+          else
+            let st1 ←
+              magnetite_v2_validator.aarch64_val.write_sym_reg st rt v
+            ok (true, arena, st1)
+      else ok (false, arena, st)
+    else
+      if imm12 = 0#u16
+      then
+        magnetite_v2_validator.aarch64_val.sym_step_mem_load arena fplan
+          (m.mem_size > 0#u32) allow_effects allow_x28 MemWidth.DWord false
+          true rt rn st
+      else ok (false, arena, st)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.StrXImm rt rn imm12 =>
+    if rn = magnetite_v2_validator.aarch64_isa.REG_SP
+    then
+      let (o, arena1) ←
+        magnetite_v2_validator.aarch64_val.read_sym_reg arena st rt
+      match o with
+      | none => ok (false, arena1, st)
+      | some x =>
+        let slot ← lift (UScalar.cast .Usize imm12)
+        let i := alloc.vec.Vec.len st.spills
+        if slot >= i
+        then ok (false, arena1, st)
+        else
+          let (_, index_mut_back) ←
+            alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+              Std.U32) st.spills slot
+          let v := index_mut_back x
+          ok (true, arena1, { st with spills := v })
+    else
+      if imm12 = 0#u16
+      then
+        magnetite_v2_validator.aarch64_val.sym_step_mem_store arena (
+          m.mem_size > 0#u32) allow_effects MemWidth.DWord rt rn st
+      else ok (false, arena, st)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.B _ => ok (false, arena, st)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Bl imm26 =>
+    magnetite_v2_validator.aarch64_val.sym_step_call arena m plan prog_len
+      pc_idx imm26 allow_effects st
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Cbz _ _ _ =>
+    ok (false, arena, st)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Cbnz _ _ _ =>
+    ok (false, arena, st)
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Ret => ok (false, arena, st)
+
+/-- [magnetite_v2_validator::aarch64_val::sym_exec_range]: loop body 0:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1660:4-1678:5 -/
+@[rust_loop_body]
+def magnetite_v2_validator.aarch64_val.sym_exec_range_loop.body
+  (m : ModuleV2) (plan : magnetite_v2_validator.aarch64_val.AArch64Plan)
+  (fplan : magnetite_v2_validator.aarch64_val.AArch64FuncPlan)
+  (prog : Slice magnetite_v2_validator.aarch64_isa.A64Instr)
+  («end» : Std.Usize) (allow_effects : Bool) (allow_x28 : Bool)
+  (arena : magnetite_v2_validator.aarch64_val.Sym64Arena)
+  (st : magnetite_v2_validator.aarch64_val.SymMachState) (ok1 : Bool)
+  (cur : Std.Usize) :
+  Result (ControlFlow (magnetite_v2_validator.aarch64_val.Sym64Arena ×
+    magnetite_v2_validator.aarch64_val.SymMachState × Bool × Std.Usize) (Bool
+    × magnetite_v2_validator.aarch64_val.Sym64Arena ×
+    magnetite_v2_validator.aarch64_val.SymMachState))
+  := do
+  if ok1
+  then
+    if cur < «end»
+    then
+      let i := Slice.len prog
+      let (arena1, st1, ok2) ←
+        if cur >= i
+        then ok (arena, st, false)
+        else
+          do
+          let i1 := Slice.len prog
+          let ai ← Slice.index_usize prog cur
+          let (b, arena2, st2) ←
+            magnetite_v2_validator.aarch64_val.sym_step_instr arena m plan
+              fplan i1 cur ai allow_effects allow_x28 st
+          let b1 ← if b
+                     then ok ok1
+                     else ok false
+          ok (arena2, st2, b1)
+      let cur1 ← cur + 1#usize
+      ok (cont (arena1, st1, ok2, cur1))
+    else ok (done (ok1, arena, st))
+  else ok (done (ok1, arena, st))
+
+/-- [magnetite_v2_validator::aarch64_val::sym_exec_range]: loop 0:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1660:4-1678:5 -/
+@[rust_loop]
+def magnetite_v2_validator.aarch64_val.sym_exec_range_loop
+  (arena : magnetite_v2_validator.aarch64_val.Sym64Arena) (m : ModuleV2)
+  (plan : magnetite_v2_validator.aarch64_val.AArch64Plan)
+  (fplan : magnetite_v2_validator.aarch64_val.AArch64FuncPlan)
+  (prog : Slice magnetite_v2_validator.aarch64_isa.A64Instr)
+  («end» : Std.Usize) (allow_effects : Bool) (allow_x28 : Bool)
+  (st : magnetite_v2_validator.aarch64_val.SymMachState) (ok1 : Bool)
+  (cur : Std.Usize) :
+  Result (Bool × magnetite_v2_validator.aarch64_val.Sym64Arena ×
+    magnetite_v2_validator.aarch64_val.SymMachState)
+  := do
+  loop
+    (fun (arena1, st1, ok2, cur1) =>
+      magnetite_v2_validator.aarch64_val.sym_exec_range_loop.body m plan fplan
+      prog «end» allow_effects allow_x28 arena1 st1 ok2 cur1)
+    (arena, st, ok1, cur)
+
+/-- [magnetite_v2_validator::aarch64_val::sym_exec_range]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1646:0-1680:1 -/
+@[reducible]
+def magnetite_v2_validator.aarch64_val.sym_exec_range
+  (arena : magnetite_v2_validator.aarch64_val.Sym64Arena) (m : ModuleV2)
+  (plan : magnetite_v2_validator.aarch64_val.AArch64Plan)
+  (fplan : magnetite_v2_validator.aarch64_val.AArch64FuncPlan)
+  (prog : Slice magnetite_v2_validator.aarch64_isa.A64Instr)
+  (start : Std.Usize) («end» : Std.Usize) (allow_effects : Bool)
+  (allow_x28 : Bool) (st : magnetite_v2_validator.aarch64_val.SymMachState) :
+  Result (Bool × magnetite_v2_validator.aarch64_val.Sym64Arena ×
+    magnetite_v2_validator.aarch64_val.SymMachState)
+  := do
+  magnetite_v2_validator.aarch64_val.sym_exec_range_loop arena m plan fplan
+    prog «end» allow_effects allow_x28 st true start
+
+/-- [magnetite_v2_validator::aarch64_val::validate_edge_slice]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1788:0-1825:1 -/
+def magnetite_v2_validator.aarch64_val.validate_edge_slice
+  (arena : magnetite_v2_validator.aarch64_val.Sym64Arena) (m : ModuleV2)
+  (plan : magnetite_v2_validator.aarch64_val.AArch64Plan)
+  (fplan : magnetite_v2_validator.aarch64_val.AArch64FuncPlan)
+  (prog : Slice magnetite_v2_validator.aarch64_isa.A64Instr)
+  (slice_start : Std.Usize) (slice_end : Std.Usize) (target : Std.U32)
+  (expected_syms : Slice Std.U32)
+  (st : magnetite_v2_validator.aarch64_val.SymMachState) :
+  Result (Bool × magnetite_v2_validator.aarch64_val.Sym64Arena)
+  := do
+  let ti ← lift (UScalar.cast .Usize target)
+  let i := alloc.vec.Vec.len fplan.blocks
+  if ti >= i
+  then ok (false, arena)
+  else
+    if slice_start > slice_end
+    then ok (false, arena)
+    else
+      let i1 := Slice.len prog
+      if slice_end > i1
+      then ok (false, arena)
+      else
+        let abp ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+            magnetite_v2_validator.aarch64_val.AArch64BlockPlan) fplan.blocks
+            ti
+        let target_start ← lift (UScalar.cast .Usize abp.start_idx)
+        let (move_end, jump_ok) ←
+          magnetite_v2_validator.aarch64_val.check_edge_jump prog slice_start
+            slice_end target_start
+        if jump_ok
+        then
+          let (b, arena1, st1) ←
+            magnetite_v2_validator.aarch64_val.sym_exec_range arena m plan
+              fplan prog slice_start move_end false false st
+          if b
+          then
+            let i2 := alloc.vec.Vec.len arena1.nodes
+            let i3 ←
+              lift (UScalar.cast .Usize
+                magnetite_v2_validator.aarch64_val.NO_SYM)
+            if i2 < i3
+            then
+              let s := alloc.vec.Vec.deref abp.param_locs
+              let b1 ←
+                magnetite_v2_validator.aarch64_val.check_locs_match_syms st1 s
+                  expected_syms
+              ok (b1, arena1)
+            else ok (false, arena1)
+          else ok (false, arena1)
+        else ok (false, arena)
+
+/-- [magnetite_v2_validator::aarch64_val::check_loc_valid]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1682:0-1689:1 -/
+def magnetite_v2_validator.aarch64_val.check_loc_valid
+  (loc : magnetite_v2_validator.aarch64_val.AArch64ValLoc)
+  (fplan : magnetite_v2_validator.aarch64_val.AArch64FuncPlan) (has_mem : Bool)
+  :
+  Result Bool
+  := do
+  match loc with
+  | magnetite_v2_validator.aarch64_val.AArch64ValLoc.Reg64 r =>
+    if r != magnetite_v2_validator.aarch64_isa.REG_ZR
+    then
+      let s := alloc.vec.Vec.deref fplan.saved_regs
+      magnetite_v2_validator.aarch64_val.reg_writable r s has_mem false
+    else ok false
+  | magnetite_v2_validator.aarch64_val.AArch64ValLoc.Spill64 s =>
+    ok (s < fplan.spill_slots)
+
+/-- [magnetite_v2_validator::aarch64_val::init_param_locs]: loop body 0:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1704:4-1728:5 -/
+@[rust_loop_body]
+def magnetite_v2_validator.aarch64_val.init_param_locs_loop.body
+  (fplan : magnetite_v2_validator.aarch64_val.AArch64FuncPlan)
+  (params : Slice Std.U32)
+  (locs : Slice magnetite_v2_validator.aarch64_val.AArch64ValLoc)
+  (has_mem : Bool) (arena : magnetite_v2_validator.aarch64_val.Sym64Arena)
+  (st : magnetite_v2_validator.aarch64_val.SymMachState) (ok1 : Bool)
+  (i : Std.Usize) :
+  Result (ControlFlow (magnetite_v2_validator.aarch64_val.Sym64Arena ×
+    magnetite_v2_validator.aarch64_val.SymMachState × Bool × Std.Usize) (Bool
+    × magnetite_v2_validator.aarch64_val.Sym64Arena ×
+    magnetite_v2_validator.aarch64_val.SymMachState))
+  := do
+  if ok1
+  then
+    let i1 := Slice.len params
+    if i < i1
+    then
+      let loc ← Slice.index_usize locs i
+      let b ←
+        magnetite_v2_validator.aarch64_val.check_loc_valid loc fplan has_mem
+      let (arena1, st1, ok2) ←
+        if b
+        then
+          do
+          let i2 ← lift (UScalar.cast .U32 i)
+          let (id, arena2) ←
+            magnetite_v2_validator.aarch64_val.intern64 arena
+              (magnetite_v2_validator.aarch64_val.Sym64.Param i2)
+          let (sa, v, v1, b1) ←
+            match loc with
+            | magnetite_v2_validator.aarch64_val.AArch64ValLoc.Reg64 r =>
+              do
+              let i3 ← lift (UScalar.cast .Usize r)
+              let i4 ←
+                alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                  Std.U32) st.regs i3
+              let (v2, b2) ←
+                if i4 != magnetite_v2_validator.aarch64_val.NO_SYM
+                then ok (st.regs, false)
+                else
+                  do
+                  let i5 ← lift (UScalar.cast .Usize r)
+                  let (_, index_mut_back) ←
+                    alloc.vec.Vec.index_mut
+                      (core.slice.index.SliceIndexUsizeSlice Std.U32) 
+                      st.regs i5
+                  let v3 := index_mut_back id
+                  ok (v3, ok1)
+              ok (arena2, v2, st.spills, b2)
+            | magnetite_v2_validator.aarch64_val.AArch64ValLoc.Spill64 s =>
+              do
+              let i3 ← lift (UScalar.cast .Usize s)
+              let i4 ←
+                alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                  Std.U32) st.spills i3
+              let (v2, b2) ←
+                if i4 != magnetite_v2_validator.aarch64_val.NO_SYM
+                then ok (st.spills, false)
+                else
+                  do
+                  let i5 ← lift (UScalar.cast .Usize s)
+                  let (_, index_mut_back) ←
+                    alloc.vec.Vec.index_mut
+                      (core.slice.index.SliceIndexUsizeSlice Std.U32) 
+                      st.spills i5
+                  let v3 := index_mut_back id
+                  ok (v3, ok1)
+              ok (arena2, st.regs, v2, b2)
+          ok (sa, { st with regs := v, spills := v1 }, b1)
+        else ok (arena, st, false)
+      let i2 ← i + 1#usize
+      ok (cont (arena1, st1, ok2, i2))
+    else ok (done (ok1, arena, st))
+  else ok (done (ok1, arena, st))
+
+/-- [magnetite_v2_validator::aarch64_val::init_param_locs]: loop 0:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1704:4-1728:5 -/
+@[rust_loop]
+def magnetite_v2_validator.aarch64_val.init_param_locs_loop
+  (arena : magnetite_v2_validator.aarch64_val.Sym64Arena)
+  (fplan : magnetite_v2_validator.aarch64_val.AArch64FuncPlan)
+  (params : Slice Std.U32)
+  (locs : Slice magnetite_v2_validator.aarch64_val.AArch64ValLoc)
+  (has_mem : Bool) (st : magnetite_v2_validator.aarch64_val.SymMachState)
+  (ok1 : Bool) (i : Std.Usize) :
+  Result (Bool × magnetite_v2_validator.aarch64_val.Sym64Arena ×
+    magnetite_v2_validator.aarch64_val.SymMachState)
+  := do
+  loop
+    (fun (arena1, st1, ok2, i1) =>
+      magnetite_v2_validator.aarch64_val.init_param_locs_loop.body fplan params
+      locs has_mem arena1 st1 ok2 i1)
+    (arena, st, ok1, i)
+
+/-- [magnetite_v2_validator::aarch64_val::init_param_locs]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1691:0-1730:1 -/
+def magnetite_v2_validator.aarch64_val.init_param_locs
+  (arena : magnetite_v2_validator.aarch64_val.Sym64Arena)
+  (fplan : magnetite_v2_validator.aarch64_val.AArch64FuncPlan)
+  (params : Slice Std.U32)
+  (locs : Slice magnetite_v2_validator.aarch64_val.AArch64ValLoc)
+  (has_mem : Bool) (st : magnetite_v2_validator.aarch64_val.SymMachState) :
+  Result (Bool × magnetite_v2_validator.aarch64_val.Sym64Arena ×
+    magnetite_v2_validator.aarch64_val.SymMachState)
+  := do
+  let i := Slice.len params
+  let i1 := Slice.len locs
+  if i != i1
+  then ok (false, arena, st)
+  else
+    magnetite_v2_validator.aarch64_val.init_param_locs_loop arena fplan params
+      locs has_mem st true 0#usize
+
+/-- [magnetite_v2_validator::aarch64_val::clone_u32_vec]: loop body 0:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1051:4-1054:5 -/
+@[rust_loop_body]
+def magnetite_v2_validator.aarch64_val.clone_u32_vec_loop.body
+  (src : Slice Std.U32) (out : alloc.vec.Vec Std.U32) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.U32) × Std.Usize) (alloc.vec.Vec
+    Std.U32))
+  := do
+  let i1 := Slice.len src
+  if i < i1
+  then
+    let i2 ← Slice.index_usize src i
+    let out1 ← alloc.vec.Vec.push out i2
+    let i3 ← i + 1#usize
+    ok (cont (out1, i3))
+  else ok (done out)
+
+/-- [magnetite_v2_validator::aarch64_val::clone_u32_vec]: loop 0:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1051:4-1054:5 -/
+@[rust_loop]
+def magnetite_v2_validator.aarch64_val.clone_u32_vec_loop
+  (src : Slice Std.U32) (out : alloc.vec.Vec Std.U32) (i : Std.Usize) :
+  Result (alloc.vec.Vec Std.U32)
+  := do
+  loop
+    (fun (out1, i1) =>
+      magnetite_v2_validator.aarch64_val.clone_u32_vec_loop.body src out1 i1)
+    (out, i)
+
+/-- [magnetite_v2_validator::aarch64_val::clone_u32_vec]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1048:0-1056:1 -/
+@[reducible]
+def magnetite_v2_validator.aarch64_val.clone_u32_vec
+  (src : Slice Std.U32) : Result (alloc.vec.Vec Std.U32) := do
+  magnetite_v2_validator.aarch64_val.clone_u32_vec_loop src (alloc.vec.Vec.new
+    Std.U32) 0#usize
+
+/-- [magnetite_v2_validator::aarch64_val::clone_sym_mach_state_no_effects]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1058:0-1065:1 -/
+def magnetite_v2_validator.aarch64_val.clone_sym_mach_state_no_effects
+  (st : magnetite_v2_validator.aarch64_val.SymMachState) :
+  Result magnetite_v2_validator.aarch64_val.SymMachState
+  := do
+  let s := alloc.vec.Vec.deref st.regs
+  let v ← magnetite_v2_validator.aarch64_val.clone_u32_vec s
+  let s1 := alloc.vec.Vec.deref st.spills
+  let v1 ← magnetite_v2_validator.aarch64_val.clone_u32_vec s1
+  ok
+    {
+      st
+        with
+        regs := v,
+        spills := v1,
+        effects :=
+          (alloc.vec.Vec.new magnetite_v2_validator.aarch64_val.A64MachEffect)
+    }
+
+/-- [magnetite_v2_validator::aarch64_val::IrLowerStateA64]
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 733:0-737:1 -/
+structure magnetite_v2_validator.aarch64_val.IrLowerStateA64 where
+  val_sym : alloc.vec.Vec Std.U32
+  val_def : alloc.vec.Vec Bool
+  effects : alloc.vec.Vec magnetite_v2_validator.aarch64_val.A64MachEffect
+
+/-- [magnetite_v2_validator::aarch64_val::gather_syms]: loop body 0:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 717:4-725:5 -/
+@[rust_loop_body]
+def magnetite_v2_validator.aarch64_val.gather_syms_loop.body
+  (val_sym : Slice Std.U32) (val_def : Slice Bool) (args : Slice Std.U32)
+  (out : alloc.vec.Vec Std.U32) (ok1 : Bool) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.U32) × Bool × Std.Usize)
+    ((alloc.vec.Vec Std.U32) × Bool))
+  := do
+  if ok1
+  then
+    let i1 := Slice.len args
+    if i < i1
+    then
+      let i2 ← Slice.index_usize args i
+      let a ← lift (UScalar.cast .Usize i2)
+      let i3 := Slice.len val_sym
+      let (out1, ok2) ←
+        if a >= i3
+        then ok (out, false)
+        else
+          let i4 := Slice.len val_def
+          if a >= i4
+          then ok (out, false)
+          else
+            do
+            let b ← Slice.index_usize val_def a
+            if b
+            then
+              let i5 ← Slice.index_usize val_sym a
+              let out2 ← alloc.vec.Vec.push out i5
+              ok (out2, ok1)
+            else ok (out, false)
+      let i4 ← i + 1#usize
+      ok (cont (out1, ok2, i4))
+    else ok (done (out, ok1))
+  else ok (done (out, ok1))
+
+/-- [magnetite_v2_validator::aarch64_val::gather_syms]: loop 0:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 717:4-725:5 -/
+@[rust_loop]
+def magnetite_v2_validator.aarch64_val.gather_syms_loop
+  (val_sym : Slice Std.U32) (val_def : Slice Bool) (args : Slice Std.U32)
+  (out : alloc.vec.Vec Std.U32) (ok1 : Bool) (i : Std.Usize) :
+  Result ((alloc.vec.Vec Std.U32) × Bool)
+  := do
+  loop
+    (fun (out1, ok2, i1) =>
+      magnetite_v2_validator.aarch64_val.gather_syms_loop.body val_sym val_def
+      args out1 ok2 i1)
+    (out, ok1, i)
+
+/-- [magnetite_v2_validator::aarch64_val::gather_syms]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 713:0-731:1 -/
+def magnetite_v2_validator.aarch64_val.gather_syms
+  (val_sym : Slice Std.U32) (val_def : Slice Bool) (args : Slice Std.U32) :
+  Result (Option (alloc.vec.Vec Std.U32))
+  := do
+  let (out, ok1) ←
+    magnetite_v2_validator.aarch64_val.gather_syms_loop val_sym val_def args
+      (alloc.vec.Vec.new Std.U32) true 0#usize
+  if ok1
+  then ok (some out)
+  else ok none
+
+/-- [magnetite_v2_validator::aarch64_val::mask_sym64]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 468:0-480:1 -/
+def magnetite_v2_validator.aarch64_val.mask_sym64
+  (arena : magnetite_v2_validator.aarch64_val.Sym64Arena) (ty : IntTy)
+  (x : Std.U32) :
+  Result (Std.U32 × magnetite_v2_validator.aarch64_val.Sym64Arena)
+  := do
+  match ty with
+  | IntTy.U8 =>
+    let (m, arena1) ← magnetite_v2_validator.aarch64_val.c64 arena 255#u64
+    magnetite_v2_validator.aarch64_val.mk_op64 arena1
+      magnetite_v2_validator.aarch64_val.A64AluOp.And32 x m
+  | IntTy.I8 =>
+    let (m, arena1) ← magnetite_v2_validator.aarch64_val.c64 arena 255#u64
+    magnetite_v2_validator.aarch64_val.mk_op64 arena1
+      magnetite_v2_validator.aarch64_val.A64AluOp.And32 x m
+  | IntTy.U16 =>
+    let (m, arena1) ← magnetite_v2_validator.aarch64_val.c64 arena 65535#u64
+    magnetite_v2_validator.aarch64_val.mk_op64 arena1
+      magnetite_v2_validator.aarch64_val.A64AluOp.And32 x m
+  | IntTy.I16 =>
+    let (m, arena1) ← magnetite_v2_validator.aarch64_val.c64 arena 65535#u64
+    magnetite_v2_validator.aarch64_val.mk_op64 arena1
+      magnetite_v2_validator.aarch64_val.A64AluOp.And32 x m
+  | IntTy.U32 => ok (x, arena)
+  | IntTy.I32 => ok (x, arena)
+  | IntTy.U64 => ok (x, arena)
+  | IntTy.I64 => ok (x, arena)
+
+/-- [magnetite_v2_validator::aarch64_val::ir_lower_load_a64]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 638:0-711:1 -/
+def magnetite_v2_validator.aarch64_val.ir_lower_load_a64
+  (arena : magnetite_v2_validator.aarch64_val.Sym64Arena) (width : MemWidth)
+  (signed : Bool) (dst_ty : IntTy) (addr_sym : Std.U32)
+  (effects : alloc.vec.Vec magnetite_v2_validator.aarch64_val.A64MachEffect) :
+  Result (Std.U32 × magnetite_v2_validator.aarch64_val.Sym64Arena ×
+    (alloc.vec.Vec magnetite_v2_validator.aarch64_val.A64MachEffect))
+  := do
+  let i := alloc.vec.Vec.len effects
+  let k ← lift (UScalar.cast .U32 i)
+  match width with
+  | MemWidth.Byte =>
+    if signed
+    then
+      let i1 ← IntTy.bit_width dst_ty
+      if i1 > 8#u32
+      then
+        let b ← IntTy.is_64 dst_ty
+        let effects1 ←
+          alloc.vec.Vec.push effects
+            (magnetite_v2_validator.aarch64_val.A64MachEffect.Load64
+            MemWidth.Byte true b addr_sym)
+        let (raw, arena1) ←
+          magnetite_v2_validator.aarch64_val.intern64 arena
+            (magnetite_v2_validator.aarch64_val.Sym64.Eff k)
+        if i1 = 16#u32
+        then
+          let (raw1, arena2) ←
+            magnetite_v2_validator.aarch64_val.mask_sym64 arena1 dst_ty raw
+          ok (raw1, arena2, effects1)
+        else ok (raw, arena1, effects1)
+      else
+        let effects1 ←
+          alloc.vec.Vec.push effects
+            (magnetite_v2_validator.aarch64_val.A64MachEffect.Load64
+            MemWidth.Byte false false addr_sym)
+        let (raw, arena1) ←
+          magnetite_v2_validator.aarch64_val.intern64 arena
+            (magnetite_v2_validator.aarch64_val.Sym64.Eff k)
+        ok (raw, arena1, effects1)
+    else
+      let effects1 ←
+        alloc.vec.Vec.push effects
+          (magnetite_v2_validator.aarch64_val.A64MachEffect.Load64
+          MemWidth.Byte false false addr_sym)
+      let (raw, arena1) ←
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Eff k)
+      ok (raw, arena1, effects1)
+  | MemWidth.Half =>
+    if signed
+    then
+      let i1 ← IntTy.bit_width dst_ty
+      if i1 > 16#u32
+      then
+        let b ← IntTy.is_64 dst_ty
+        let effects1 ←
+          alloc.vec.Vec.push effects
+            (magnetite_v2_validator.aarch64_val.A64MachEffect.Load64
+            MemWidth.Half true b addr_sym)
+        let (raw, arena1) ←
+          magnetite_v2_validator.aarch64_val.intern64 arena
+            (magnetite_v2_validator.aarch64_val.Sym64.Eff k)
+        ok (raw, arena1, effects1)
+      else
+        let effects1 ←
+          alloc.vec.Vec.push effects
+            (magnetite_v2_validator.aarch64_val.A64MachEffect.Load64
+            MemWidth.Half false false addr_sym)
+        let (raw, arena1) ←
+          magnetite_v2_validator.aarch64_val.intern64 arena
+            (magnetite_v2_validator.aarch64_val.Sym64.Eff k)
+        ok (raw, arena1, effects1)
+    else
+      let effects1 ←
+        alloc.vec.Vec.push effects
+          (magnetite_v2_validator.aarch64_val.A64MachEffect.Load64
+          MemWidth.Half false false addr_sym)
+      let (raw, arena1) ←
+        magnetite_v2_validator.aarch64_val.intern64 arena
+          (magnetite_v2_validator.aarch64_val.Sym64.Eff k)
+      ok (raw, arena1, effects1)
+  | MemWidth.Word =>
+    let sign_ext64 ← if signed
+                       then IntTy.is_64 dst_ty
+                       else ok false
+    let effects1 ←
+      alloc.vec.Vec.push effects
+        (magnetite_v2_validator.aarch64_val.A64MachEffect.Load64 MemWidth.Word
+        sign_ext64 sign_ext64 addr_sym)
+    let (raw, arena1) ←
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Eff k)
+    ok (raw, arena1, effects1)
+  | MemWidth.DWord =>
+    let effects1 ←
+      alloc.vec.Vec.push effects
+        (magnetite_v2_validator.aarch64_val.A64MachEffect.Load64 MemWidth.DWord
+        false true addr_sym)
+    let (raw, arena1) ←
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Eff k)
+    ok (raw, arena1, effects1)
+
+/-- [magnetite_v2_validator::aarch64_val::sext_sym64]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 482:0-489:1 -/
+def magnetite_v2_validator.aarch64_val.sext_sym64
+  (arena : magnetite_v2_validator.aarch64_val.Sym64Arena) (ty : IntTy)
+  (x : Std.U32) :
+  Result (Std.U32 × magnetite_v2_validator.aarch64_val.Sym64Arena)
+  := do
+  let (zero, arena1) ← magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+  match ty with
+  | IntTy.U8 =>
+    magnetite_v2_validator.aarch64_val.mk_op64 arena1
+      magnetite_v2_validator.aarch64_val.A64AluOp.Sxtb32 x zero
+  | IntTy.I8 =>
+    magnetite_v2_validator.aarch64_val.mk_op64 arena1
+      magnetite_v2_validator.aarch64_val.A64AluOp.Sxtb32 x zero
+  | IntTy.U16 =>
+    magnetite_v2_validator.aarch64_val.mk_op64 arena1
+      magnetite_v2_validator.aarch64_val.A64AluOp.Sxth32 x zero
+  | IntTy.I16 =>
+    magnetite_v2_validator.aarch64_val.mk_op64 arena1
+      magnetite_v2_validator.aarch64_val.A64AluOp.Sxth32 x zero
+  | IntTy.U32 => ok (x, arena1)
+  | IntTy.I32 => ok (x, arena1)
+  | IntTy.U64 => ok (x, arena1)
+  | IntTy.I64 => ok (x, arena1)
+
+/-- [magnetite_v2_validator::aarch64_val::lower_cast_sym_a64]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 592:0-628:1
+    Visibility: public -/
+def magnetite_v2_validator.aarch64_val.lower_cast_sym_a64
+  (arena : magnetite_v2_validator.aarch64_val.Sym64Arena) (op : CastOp)
+  (src_ty : IntTy) (dst_ty : IntTy) (s : Std.U32) :
+  Result (Std.U32 × magnetite_v2_validator.aarch64_val.Sym64Arena)
+  := do
+  let (zero, arena1) ← magnetite_v2_validator.aarch64_val.c64 arena 0#u64
+  match op with
+  | CastOp.ZExt => ok (s, arena1)
+  | CastOp.SExt =>
+    let b ← IntTy.is_64 dst_ty
+    if b
+    then
+      match src_ty with
+      | IntTy.U8 =>
+        magnetite_v2_validator.aarch64_val.mk_op64 arena1
+          magnetite_v2_validator.aarch64_val.A64AluOp.Sxtb64 s zero
+      | IntTy.I8 =>
+        magnetite_v2_validator.aarch64_val.mk_op64 arena1
+          magnetite_v2_validator.aarch64_val.A64AluOp.Sxtb64 s zero
+      | IntTy.U16 =>
+        magnetite_v2_validator.aarch64_val.mk_op64 arena1
+          magnetite_v2_validator.aarch64_val.A64AluOp.Sxth64 s zero
+      | IntTy.I16 =>
+        magnetite_v2_validator.aarch64_val.mk_op64 arena1
+          magnetite_v2_validator.aarch64_val.A64AluOp.Sxth64 s zero
+      | IntTy.U32 =>
+        magnetite_v2_validator.aarch64_val.mk_op64 arena1
+          magnetite_v2_validator.aarch64_val.A64AluOp.Sxtw64 s zero
+      | IntTy.I32 =>
+        magnetite_v2_validator.aarch64_val.mk_op64 arena1
+          magnetite_v2_validator.aarch64_val.A64AluOp.Sxtw64 s zero
+      | IntTy.U64 => ok (s, arena1)
+      | IntTy.I64 => ok (s, arena1)
+    else
+      let (s32, arena2) ←
+        magnetite_v2_validator.aarch64_val.sext_sym64 arena1 src_ty s
+      magnetite_v2_validator.aarch64_val.mask_sym64 arena2 dst_ty s32
+  | CastOp.Trunc =>
+    match dst_ty with
+    | IntTy.U8 =>
+      let (m, arena2) ← magnetite_v2_validator.aarch64_val.c64 arena1 255#u64
+      magnetite_v2_validator.aarch64_val.mk_op64 arena2
+        magnetite_v2_validator.aarch64_val.A64AluOp.And32 s m
+    | IntTy.I8 =>
+      let (m, arena2) ← magnetite_v2_validator.aarch64_val.c64 arena1 255#u64
+      magnetite_v2_validator.aarch64_val.mk_op64 arena2
+        magnetite_v2_validator.aarch64_val.A64AluOp.And32 s m
+    | IntTy.U16 =>
+      let (m, arena2) ←
+        magnetite_v2_validator.aarch64_val.c64 arena1 65535#u64
+      magnetite_v2_validator.aarch64_val.mk_op64 arena2
+        magnetite_v2_validator.aarch64_val.A64AluOp.And32 s m
+    | IntTy.I16 =>
+      let (m, arena2) ←
+        magnetite_v2_validator.aarch64_val.c64 arena1 65535#u64
+      magnetite_v2_validator.aarch64_val.mk_op64 arena2
+        magnetite_v2_validator.aarch64_val.A64AluOp.And32 s m
+    | IntTy.U32 =>
+      magnetite_v2_validator.aarch64_val.mk_op64 arena1
+        magnetite_v2_validator.aarch64_val.A64AluOp.Or32 zero s
+    | IntTy.I32 =>
+      magnetite_v2_validator.aarch64_val.mk_op64 arena1
+        magnetite_v2_validator.aarch64_val.A64AluOp.Or32 zero s
+    | IntTy.U64 => ok (s, arena1)
+    | IntTy.I64 => ok (s, arena1)
+  | CastOp.Bitcast => ok (s, arena1)
+
+/-- [magnetite_v2_validator::aarch64_val::shift_mask_sym64]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 491:0-503:1 -/
+def magnetite_v2_validator.aarch64_val.shift_mask_sym64
+  (arena : magnetite_v2_validator.aarch64_val.Sym64Arena) (ty : IntTy)
+  (b : Std.U32) :
+  Result (Std.U32 × magnetite_v2_validator.aarch64_val.Sym64Arena)
+  := do
+  match ty with
+  | IntTy.U8 =>
+    let (m, arena1) ← magnetite_v2_validator.aarch64_val.c64 arena 7#u64
+    magnetite_v2_validator.aarch64_val.mk_op64 arena1
+      magnetite_v2_validator.aarch64_val.A64AluOp.And32 b m
+  | IntTy.I8 =>
+    let (m, arena1) ← magnetite_v2_validator.aarch64_val.c64 arena 7#u64
+    magnetite_v2_validator.aarch64_val.mk_op64 arena1
+      magnetite_v2_validator.aarch64_val.A64AluOp.And32 b m
+  | IntTy.U16 =>
+    let (m, arena1) ← magnetite_v2_validator.aarch64_val.c64 arena 15#u64
+    magnetite_v2_validator.aarch64_val.mk_op64 arena1
+      magnetite_v2_validator.aarch64_val.A64AluOp.And32 b m
+  | IntTy.I16 =>
+    let (m, arena1) ← magnetite_v2_validator.aarch64_val.c64 arena 15#u64
+    magnetite_v2_validator.aarch64_val.mk_op64 arena1
+      magnetite_v2_validator.aarch64_val.A64AluOp.And32 b m
+  | IntTy.U32 => ok (b, arena)
+  | IntTy.I32 => ok (b, arena)
+  | IntTy.U64 => ok (b, arena)
+  | IntTy.I64 => ok (b, arena)
+
+/-- [magnetite_v2_validator::aarch64_val::lower_binop_sym_a64]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 506:0-589:1
+    Visibility: public -/
+def magnetite_v2_validator.aarch64_val.lower_binop_sym_a64
+  (arena : magnetite_v2_validator.aarch64_val.Sym64Arena) (op : BinOpV2)
+  (op_ty : IntTy) (a : Std.U32) (b : Std.U32) :
+  Result (Std.U32 × magnetite_v2_validator.aarch64_val.Sym64Arena)
+  := do
+  let b1 ← IntTy.is_64 op_ty
+  if b1
+  then
+    match op with
+    | BinOpV2.Add =>
+      magnetite_v2_validator.aarch64_val.mk_op64 arena
+        magnetite_v2_validator.aarch64_val.A64AluOp.Add64 a b
+    | BinOpV2.Sub =>
+      magnetite_v2_validator.aarch64_val.mk_op64 arena
+        magnetite_v2_validator.aarch64_val.A64AluOp.Sub64 a b
+    | BinOpV2.And =>
+      magnetite_v2_validator.aarch64_val.mk_op64 arena
+        magnetite_v2_validator.aarch64_val.A64AluOp.And64 a b
+    | BinOpV2.Or =>
+      magnetite_v2_validator.aarch64_val.mk_op64 arena
+        magnetite_v2_validator.aarch64_val.A64AluOp.Or64 a b
+    | BinOpV2.Xor =>
+      magnetite_v2_validator.aarch64_val.mk_op64 arena
+        magnetite_v2_validator.aarch64_val.A64AluOp.Xor64 a b
+    | BinOpV2.Shl =>
+      magnetite_v2_validator.aarch64_val.mk_op64 arena
+        magnetite_v2_validator.aarch64_val.A64AluOp.Shl64 a b
+    | BinOpV2.ShrU =>
+      magnetite_v2_validator.aarch64_val.mk_op64 arena
+        magnetite_v2_validator.aarch64_val.A64AluOp.ShrU64 a b
+    | BinOpV2.ShrS =>
+      magnetite_v2_validator.aarch64_val.mk_op64 arena
+        magnetite_v2_validator.aarch64_val.A64AluOp.ShrS64 a b
+    | BinOpV2.Eq =>
+      magnetite_v2_validator.aarch64_val.mk_op64 arena
+        magnetite_v2_validator.aarch64_val.A64AluOp.Eq64 a b
+    | BinOpV2.Ne =>
+      magnetite_v2_validator.aarch64_val.mk_op64 arena
+        magnetite_v2_validator.aarch64_val.A64AluOp.Ne64 a b
+    | BinOpV2.LtU =>
+      magnetite_v2_validator.aarch64_val.mk_op64 arena
+        magnetite_v2_validator.aarch64_val.A64AluOp.LtU64 a b
+    | BinOpV2.LeU =>
+      magnetite_v2_validator.aarch64_val.mk_op64 arena
+        magnetite_v2_validator.aarch64_val.A64AluOp.LeU64 a b
+    | BinOpV2.GtU =>
+      magnetite_v2_validator.aarch64_val.mk_op64 arena
+        magnetite_v2_validator.aarch64_val.A64AluOp.GtU64 a b
+    | BinOpV2.GeU =>
+      magnetite_v2_validator.aarch64_val.mk_op64 arena
+        magnetite_v2_validator.aarch64_val.A64AluOp.GeU64 a b
+    | BinOpV2.LtS =>
+      magnetite_v2_validator.aarch64_val.mk_op64 arena
+        magnetite_v2_validator.aarch64_val.A64AluOp.LtS64 a b
+    | BinOpV2.LeS =>
+      magnetite_v2_validator.aarch64_val.mk_op64 arena
+        magnetite_v2_validator.aarch64_val.A64AluOp.LeS64 a b
+    | BinOpV2.GtS =>
+      magnetite_v2_validator.aarch64_val.mk_op64 arena
+        magnetite_v2_validator.aarch64_val.A64AluOp.GtS64 a b
+    | BinOpV2.GeS =>
+      magnetite_v2_validator.aarch64_val.mk_op64 arena
+        magnetite_v2_validator.aarch64_val.A64AluOp.GeS64 a b
+  else
+    match op with
+    | BinOpV2.Add =>
+      let (s, arena1) ←
+        magnetite_v2_validator.aarch64_val.mk_op64 arena
+          magnetite_v2_validator.aarch64_val.A64AluOp.Add32 a b
+      magnetite_v2_validator.aarch64_val.mask_sym64 arena1 op_ty s
+    | BinOpV2.Sub =>
+      let (s, arena1) ←
+        magnetite_v2_validator.aarch64_val.mk_op64 arena
+          magnetite_v2_validator.aarch64_val.A64AluOp.Sub32 a b
+      magnetite_v2_validator.aarch64_val.mask_sym64 arena1 op_ty s
+    | BinOpV2.And =>
+      magnetite_v2_validator.aarch64_val.mk_op64 arena
+        magnetite_v2_validator.aarch64_val.A64AluOp.And32 a b
+    | BinOpV2.Or =>
+      magnetite_v2_validator.aarch64_val.mk_op64 arena
+        magnetite_v2_validator.aarch64_val.A64AluOp.Or32 a b
+    | BinOpV2.Xor =>
+      magnetite_v2_validator.aarch64_val.mk_op64 arena
+        magnetite_v2_validator.aarch64_val.A64AluOp.Xor32 a b
+    | BinOpV2.Shl =>
+      let (sh, arena1) ←
+        magnetite_v2_validator.aarch64_val.shift_mask_sym64 arena op_ty b
+      let (s, arena2) ←
+        magnetite_v2_validator.aarch64_val.mk_op64 arena1
+          magnetite_v2_validator.aarch64_val.A64AluOp.Shl32 a sh
+      magnetite_v2_validator.aarch64_val.mask_sym64 arena2 op_ty s
+    | BinOpV2.ShrU =>
+      let (sh, arena1) ←
+        magnetite_v2_validator.aarch64_val.shift_mask_sym64 arena op_ty b
+      magnetite_v2_validator.aarch64_val.mk_op64 arena1
+        magnetite_v2_validator.aarch64_val.A64AluOp.ShrU32 a sh
+    | BinOpV2.ShrS =>
+      let (sa, arena1) ←
+        magnetite_v2_validator.aarch64_val.sext_sym64 arena op_ty a
+      let (sh, arena2) ←
+        magnetite_v2_validator.aarch64_val.shift_mask_sym64 arena1 op_ty b
+      let (s, arena3) ←
+        magnetite_v2_validator.aarch64_val.mk_op64 arena2
+          magnetite_v2_validator.aarch64_val.A64AluOp.ShrS32 sa sh
+      magnetite_v2_validator.aarch64_val.mask_sym64 arena3 op_ty s
+    | BinOpV2.Eq =>
+      magnetite_v2_validator.aarch64_val.mk_op64 arena
+        magnetite_v2_validator.aarch64_val.A64AluOp.Eq32 a b
+    | BinOpV2.Ne =>
+      magnetite_v2_validator.aarch64_val.mk_op64 arena
+        magnetite_v2_validator.aarch64_val.A64AluOp.Ne32 a b
+    | BinOpV2.LtU =>
+      magnetite_v2_validator.aarch64_val.mk_op64 arena
+        magnetite_v2_validator.aarch64_val.A64AluOp.LtU32 a b
+    | BinOpV2.LeU =>
+      magnetite_v2_validator.aarch64_val.mk_op64 arena
+        magnetite_v2_validator.aarch64_val.A64AluOp.LeU32 a b
+    | BinOpV2.GtU =>
+      magnetite_v2_validator.aarch64_val.mk_op64 arena
+        magnetite_v2_validator.aarch64_val.A64AluOp.GtU32 a b
+    | BinOpV2.GeU =>
+      magnetite_v2_validator.aarch64_val.mk_op64 arena
+        magnetite_v2_validator.aarch64_val.A64AluOp.GeU32 a b
+    | BinOpV2.LtS =>
+      let (sa, arena1) ←
+        magnetite_v2_validator.aarch64_val.sext_sym64 arena op_ty a
+      let (sb, arena2) ←
+        magnetite_v2_validator.aarch64_val.sext_sym64 arena1 op_ty b
+      magnetite_v2_validator.aarch64_val.mk_op64 arena2
+        magnetite_v2_validator.aarch64_val.A64AluOp.LtS32 sa sb
+    | BinOpV2.LeS =>
+      let (sa, arena1) ←
+        magnetite_v2_validator.aarch64_val.sext_sym64 arena op_ty a
+      let (sb, arena2) ←
+        magnetite_v2_validator.aarch64_val.sext_sym64 arena1 op_ty b
+      magnetite_v2_validator.aarch64_val.mk_op64 arena2
+        magnetite_v2_validator.aarch64_val.A64AluOp.LeS32 sa sb
+    | BinOpV2.GtS =>
+      let (sa, arena1) ←
+        magnetite_v2_validator.aarch64_val.sext_sym64 arena op_ty a
+      let (sb, arena2) ←
+        magnetite_v2_validator.aarch64_val.sext_sym64 arena1 op_ty b
+      magnetite_v2_validator.aarch64_val.mk_op64 arena2
+        magnetite_v2_validator.aarch64_val.A64AluOp.GtS32 sa sb
+    | BinOpV2.GeS =>
+      let (sa, arena1) ←
+        magnetite_v2_validator.aarch64_val.sext_sym64 arena op_ty a
+      let (sb, arena2) ←
+        magnetite_v2_validator.aarch64_val.sext_sym64 arena1 op_ty b
+      magnetite_v2_validator.aarch64_val.mk_op64 arena2
+        magnetite_v2_validator.aarch64_val.A64AluOp.GeS32 sa sb
+
+/-- [magnetite_v2_validator::aarch64_val::ir_lower_one_instr_a64]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 760:0-929:1 -/
+def magnetite_v2_validator.aarch64_val.ir_lower_one_instr_a64
+  (arena : magnetite_v2_validator.aarch64_val.Sym64Arena) (m : ModuleV2)
+  (n : Std.Usize) (instr : InstrV2)
+  (st : magnetite_v2_validator.aarch64_val.IrLowerStateA64) :
+  Result (Bool × magnetite_v2_validator.aarch64_val.Sym64Arena ×
+    magnetite_v2_validator.aarch64_val.IrLowerStateA64)
+  := do
+  match instr with
+  | InstrV2.Const dst ty val =>
+    let d ← lift (UScalar.cast .Usize dst)
+    if d >= n
+    then ok (false, arena, st)
+    else
+      let i := alloc.vec.Vec.len st.val_sym
+      if d >= i
+      then ok (false, arena, st)
+      else
+        let i1 := alloc.vec.Vec.len st.val_def
+        if d >= i1
+        then ok (false, arena, st)
+        else
+          let i2 ← mask_val ty val
+          let (i3, arena1) ← magnetite_v2_validator.aarch64_val.c64 arena i2
+          let (_, index_mut_back) ←
+            alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+              Std.U32) st.val_sym d
+          let (_, index_mut_back1) ←
+            alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+              Bool) st.val_def d
+          let v := index_mut_back i3
+          let v1 := index_mut_back1 true
+          ok (true, arena1, { st with val_sym := v, val_def := v1 })
+  | InstrV2.Copy dst src =>
+    let d ← lift (UScalar.cast .Usize dst)
+    let s ← lift (UScalar.cast .Usize src)
+    if d >= n
+    then ok (false, arena, st)
+    else
+      if s >= n
+      then ok (false, arena, st)
+      else
+        let i := alloc.vec.Vec.len st.val_sym
+        if d >= i
+        then ok (false, arena, st)
+        else
+          let i1 := alloc.vec.Vec.len st.val_sym
+          if s >= i1
+          then ok (false, arena, st)
+          else
+            let i2 := alloc.vec.Vec.len st.val_def
+            if d >= i2
+            then ok (false, arena, st)
+            else
+              let i3 := alloc.vec.Vec.len st.val_def
+              if s >= i3
+              then ok (false, arena, st)
+              else
+                let b ←
+                  alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                    Bool) st.val_def s
+                if b
+                then
+                  let i4 ←
+                    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                      Std.U32) st.val_sym s
+                  let (_, index_mut_back) ←
+                    alloc.vec.Vec.index_mut
+                      (core.slice.index.SliceIndexUsizeSlice Std.U32)
+                      st.val_sym d
+                  let (_, index_mut_back1) ←
+                    alloc.vec.Vec.index_mut
+                      (core.slice.index.SliceIndexUsizeSlice Bool) st.val_def d
+                  let v := index_mut_back i4
+                  let v1 := index_mut_back1 true
+                  ok (true, arena, { st with val_sym := v, val_def := v1 })
+                else ok (false, arena, st)
+  | InstrV2.Binary dst op op_ty lhs rhs =>
+    let d ← lift (UScalar.cast .Usize dst)
+    let l ← lift (UScalar.cast .Usize lhs)
+    let r ← lift (UScalar.cast .Usize rhs)
+    if d >= n
+    then ok (false, arena, st)
+    else
+      if l >= n
+      then ok (false, arena, st)
+      else
+        if r >= n
+        then ok (false, arena, st)
+        else
+          let i := alloc.vec.Vec.len st.val_sym
+          if d >= i
+          then ok (false, arena, st)
+          else
+            let i1 := alloc.vec.Vec.len st.val_sym
+            if l >= i1
+            then ok (false, arena, st)
+            else
+              let i2 := alloc.vec.Vec.len st.val_sym
+              if r >= i2
+              then ok (false, arena, st)
+              else
+                let i3 := alloc.vec.Vec.len st.val_def
+                if d >= i3
+                then ok (false, arena, st)
+                else
+                  let i4 := alloc.vec.Vec.len st.val_def
+                  if l >= i4
+                  then ok (false, arena, st)
+                  else
+                    let i5 := alloc.vec.Vec.len st.val_def
+                    if r >= i5
+                    then ok (false, arena, st)
+                    else
+                      let b ←
+                        alloc.vec.Vec.index
+                          (core.slice.index.SliceIndexUsizeSlice Bool)
+                          st.val_def l
+                      if b
+                      then
+                        let b1 ←
+                          alloc.vec.Vec.index
+                            (core.slice.index.SliceIndexUsizeSlice Bool)
+                            st.val_def r
+                        if b1
+                        then
+                          let i6 ←
+                            alloc.vec.Vec.index
+                              (core.slice.index.SliceIndexUsizeSlice Std.U32)
+                              st.val_sym l
+                          let i7 ←
+                            alloc.vec.Vec.index
+                              (core.slice.index.SliceIndexUsizeSlice Std.U32)
+                              st.val_sym r
+                          let (i8, arena1) ←
+                            magnetite_v2_validator.aarch64_val.lower_binop_sym_a64
+                              arena op op_ty i6 i7
+                          let (_, index_mut_back) ←
+                            alloc.vec.Vec.index_mut
+                              (core.slice.index.SliceIndexUsizeSlice Std.U32)
+                              st.val_sym d
+                          let (_, index_mut_back1) ←
+                            alloc.vec.Vec.index_mut
+                              (core.slice.index.SliceIndexUsizeSlice Bool)
+                              st.val_def d
+                          let v := index_mut_back i8
+                          let v1 := index_mut_back1 true
+                          ok (true, arena1,
+                            { st with val_sym := v, val_def := v1 })
+                        else ok (false, arena, st)
+                      else ok (false, arena, st)
+  | InstrV2.Cast dst op src_ty dst_ty src =>
+    let d ← lift (UScalar.cast .Usize dst)
+    let s ← lift (UScalar.cast .Usize src)
+    if d >= n
+    then ok (false, arena, st)
+    else
+      if s >= n
+      then ok (false, arena, st)
+      else
+        let i := alloc.vec.Vec.len st.val_sym
+        if d >= i
+        then ok (false, arena, st)
+        else
+          let i1 := alloc.vec.Vec.len st.val_sym
+          if s >= i1
+          then ok (false, arena, st)
+          else
+            let i2 := alloc.vec.Vec.len st.val_def
+            if d >= i2
+            then ok (false, arena, st)
+            else
+              let i3 := alloc.vec.Vec.len st.val_def
+              if s >= i3
+              then ok (false, arena, st)
+              else
+                let b ←
+                  alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                    Bool) st.val_def s
+                if b
+                then
+                  let i4 ←
+                    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                      Std.U32) st.val_sym s
+                  let (i5, arena1) ←
+                    magnetite_v2_validator.aarch64_val.lower_cast_sym_a64 arena
+                      op src_ty dst_ty i4
+                  let (_, index_mut_back) ←
+                    alloc.vec.Vec.index_mut
+                      (core.slice.index.SliceIndexUsizeSlice Std.U32)
+                      st.val_sym d
+                  let (_, index_mut_back1) ←
+                    alloc.vec.Vec.index_mut
+                      (core.slice.index.SliceIndexUsizeSlice Bool) st.val_def d
+                  let v := index_mut_back i5
+                  let v1 := index_mut_back1 true
+                  ok (true, arena1, { st with val_sym := v, val_def := v1 })
+                else ok (false, arena, st)
+  | InstrV2.Load dst width signed dst_ty addr =>
+    let d ← lift (UScalar.cast .Usize dst)
+    let a ← lift (UScalar.cast .Usize addr)
+    if d >= n
+    then ok (false, arena, st)
+    else
+      if a >= n
+      then ok (false, arena, st)
+      else
+        let i := alloc.vec.Vec.len st.val_sym
+        if d >= i
+        then ok (false, arena, st)
+        else
+          let i1 := alloc.vec.Vec.len st.val_sym
+          if a >= i1
+          then ok (false, arena, st)
+          else
+            let i2 := alloc.vec.Vec.len st.val_def
+            if d >= i2
+            then ok (false, arena, st)
+            else
+              let i3 := alloc.vec.Vec.len st.val_def
+              if a >= i3
+              then ok (false, arena, st)
+              else
+                let b ←
+                  alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                    Bool) st.val_def a
+                if b
+                then
+                  let i4 ←
+                    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                      Std.U32) st.val_sym a
+                  let (i5, arena1, v) ←
+                    magnetite_v2_validator.aarch64_val.ir_lower_load_a64 arena
+                      width signed dst_ty i4 st.effects
+                  let (_, index_mut_back) ←
+                    alloc.vec.Vec.index_mut
+                      (core.slice.index.SliceIndexUsizeSlice Std.U32)
+                      st.val_sym d
+                  let (_, index_mut_back1) ←
+                    alloc.vec.Vec.index_mut
+                      (core.slice.index.SliceIndexUsizeSlice Bool) st.val_def d
+                  let v1 := index_mut_back i5
+                  let v2 := index_mut_back1 true
+                  ok (true, arena1,
+                    { val_sym := v1, val_def := v2, effects := v })
+                else ok (false, arena, st)
+  | InstrV2.Store width addr val =>
+    let a ← lift (UScalar.cast .Usize addr)
+    let v ← lift (UScalar.cast .Usize val)
+    if a >= n
+    then ok (false, arena, st)
+    else
+      if v >= n
+      then ok (false, arena, st)
+      else
+        let i := alloc.vec.Vec.len st.val_sym
+        if a >= i
+        then ok (false, arena, st)
+        else
+          let i1 := alloc.vec.Vec.len st.val_sym
+          if v >= i1
+          then ok (false, arena, st)
+          else
+            let i2 := alloc.vec.Vec.len st.val_def
+            if a >= i2
+            then ok (false, arena, st)
+            else
+              let i3 := alloc.vec.Vec.len st.val_def
+              if v >= i3
+              then ok (false, arena, st)
+              else
+                let b ←
+                  alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                    Bool) st.val_def a
+                if b
+                then
+                  let b1 ←
+                    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                      Bool) st.val_def v
+                  if b1
+                  then
+                    let i4 ←
+                      alloc.vec.Vec.index
+                        (core.slice.index.SliceIndexUsizeSlice Std.U32)
+                        st.val_sym a
+                    let i5 ←
+                      alloc.vec.Vec.index
+                        (core.slice.index.SliceIndexUsizeSlice Std.U32)
+                        st.val_sym v
+                    let v1 ←
+                      alloc.vec.Vec.push st.effects
+                        (magnetite_v2_validator.aarch64_val.A64MachEffect.Store64
+                        width i4 i5)
+                    ok (true, arena, { st with effects := v1 })
+                  else ok (false, arena, st)
+                else ok (false, arena, st)
+  | InstrV2.Call dst callee args =>
+    let d ← lift (UScalar.cast .Usize dst)
+    let c ← lift (UScalar.cast .Usize callee)
+    if d >= n
+    then ok (false, arena, st)
+    else
+      let i := alloc.vec.Vec.len m.functions
+      if c >= i
+      then ok (false, arena, st)
+      else
+        let i1 := alloc.vec.Vec.len st.val_sym
+        if d >= i1
+        then ok (false, arena, st)
+        else
+          let i2 := alloc.vec.Vec.len st.val_def
+          if d >= i2
+          then ok (false, arena, st)
+          else
+            let s := alloc.vec.Vec.deref st.val_sym
+            let s1 := alloc.vec.Vec.deref st.val_def
+            let s2 := alloc.vec.Vec.deref args
+            let o ← magnetite_v2_validator.aarch64_val.gather_syms s s1 s2
+            match o with
+            | none => ok (false, arena, st)
+            | some call_args =>
+              let i3 := alloc.vec.Vec.len st.effects
+              let k ← lift (UScalar.cast .U32 i3)
+              let v ←
+                alloc.vec.Vec.push st.effects
+                  (magnetite_v2_validator.aarch64_val.A64MachEffect.Call callee
+                  call_args)
+              let (i4, arena1) ←
+                magnetite_v2_validator.aarch64_val.intern64 arena
+                  (magnetite_v2_validator.aarch64_val.Sym64.Eff k)
+              let (_, index_mut_back) ←
+                alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+                  Std.U32) st.val_sym d
+              let (_, index_mut_back1) ←
+                alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+                  Bool) st.val_def d
+              let v1 := index_mut_back i4
+              let v2 := index_mut_back1 true
+              ok (true, arena1, { val_sym := v1, val_def := v2, effects := v })
+
+/-- [magnetite_v2_validator::aarch64_val::ir_lower_instrs_a64_at]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 931:0-946:1 -/
+def magnetite_v2_validator.aarch64_val.ir_lower_instrs_a64_at
+  (arena : magnetite_v2_validator.aarch64_val.Sym64Arena) (m : ModuleV2)
+  (n : Std.Usize) (instrs : Slice InstrV2) (ii : Std.Usize)
+  (st : magnetite_v2_validator.aarch64_val.IrLowerStateA64) :
+  Result (Bool × magnetite_v2_validator.aarch64_val.Sym64Arena ×
+    magnetite_v2_validator.aarch64_val.IrLowerStateA64)
+  := do
+  let i := Slice.len instrs
+  if ii >= i
+  then ok (true, arena, st)
+  else
+    let iv ← Slice.index_usize instrs ii
+    let (b, arena1, st1) ←
+      magnetite_v2_validator.aarch64_val.ir_lower_one_instr_a64 arena m n iv st
+    if b
+    then
+      let i1 ← ii + 1#usize
+      magnetite_v2_validator.aarch64_val.ir_lower_instrs_a64_at arena1 m n
+        instrs i1 st1
+    else ok (false, arena1, st1)
+partial_fixpoint
+
+/-- [magnetite_v2_validator::aarch64_val::bind_ir_block_params_a64_at]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 739:0-758:1 -/
+def magnetite_v2_validator.aarch64_val.bind_ir_block_params_a64_at
+  (arena : magnetite_v2_validator.aarch64_val.Sym64Arena) (n : Std.Usize)
+  (params : Slice Std.U32) (pi : Std.Usize)
+  (st : magnetite_v2_validator.aarch64_val.IrLowerStateA64) :
+  Result (Bool × magnetite_v2_validator.aarch64_val.Sym64Arena ×
+    magnetite_v2_validator.aarch64_val.IrLowerStateA64)
+  := do
+  let i := Slice.len params
+  if pi >= i
+  then ok (true, arena, st)
+  else
+    let i1 ← Slice.index_usize params pi
+    let p ← lift (UScalar.cast .Usize i1)
+    if p >= n
+    then ok (false, arena, st)
+    else
+      let i2 := alloc.vec.Vec.len st.val_sym
+      if p >= i2
+      then ok (false, arena, st)
+      else
+        let i3 := alloc.vec.Vec.len st.val_def
+        if p >= i3
+        then ok (false, arena, st)
+        else
+          let i4 ← lift (UScalar.cast .U32 pi)
+          let (i5, arena1) ←
+            magnetite_v2_validator.aarch64_val.intern64 arena
+              (magnetite_v2_validator.aarch64_val.Sym64.Param i4)
+          let (_, index_mut_back) ←
+            alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+              Std.U32) st.val_sym p
+          let (_, index_mut_back1) ←
+            alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+              Bool) st.val_def p
+          let i6 ← pi + 1#usize
+          let v := index_mut_back i5
+          let v1 := index_mut_back1 true
+          magnetite_v2_validator.aarch64_val.bind_ir_block_params_a64_at arena1
+            n params i6 { st with val_sym := v, val_def := v1 }
+partial_fixpoint
+
+/-- [magnetite_v2_validator::aarch64_val::IrBlockSym]
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 630:0-636:1 -/
+structure magnetite_v2_validator.aarch64_val.IrBlockSym where
+  effects : alloc.vec.Vec magnetite_v2_validator.aarch64_val.A64MachEffect
+  ret_sym : Std.U32
+  edge1_syms : alloc.vec.Vec Std.U32
+  edge2_syms : alloc.vec.Vec Std.U32
+  cond_sym : Std.U32
+
+/-- [magnetite_v2_validator::aarch64_val::lower_ir_block_sym_a64]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 948:0-1032:1 -/
+def magnetite_v2_validator.aarch64_val.lower_ir_block_sym_a64
+  (arena : magnetite_v2_validator.aarch64_val.Sym64Arena) (m : ModuleV2)
+  (f : FunctionV2) (block : BlockV2) :
+  Result ((Option magnetite_v2_validator.aarch64_val.IrBlockSym) ×
+    magnetite_v2_validator.aarch64_val.Sym64Arena)
+  := do
+  let n := alloc.vec.Vec.len f.value_types
+  let v ← alloc.vec.from_elem_global core.clone.CloneU32 0#u32 n
+  let v1 ← alloc.vec.from_elem_global core.clone.CloneBool false n
+  let s := alloc.vec.Vec.deref block.params
+  let (b, arena1, st) ←
+    magnetite_v2_validator.aarch64_val.bind_ir_block_params_a64_at arena n s
+      0#usize
+      {
+        val_sym := v,
+        val_def := v1,
+        effects :=
+          (alloc.vec.Vec.new magnetite_v2_validator.aarch64_val.A64MachEffect)
+      }
+  if b
+  then
+    let s1 := alloc.vec.Vec.deref block.instrs
+    let (b1, arena2, st1) ←
+      magnetite_v2_validator.aarch64_val.ir_lower_instrs_a64_at arena1 m n s1
+        0#usize st
+    if b1
+    then
+      let (zero, arena3) ←
+        magnetite_v2_validator.aarch64_val.c64 arena2 0#u64
+      match block.term with
+      | TermV2.Jump _ args =>
+        let s2 := alloc.vec.Vec.deref st1.val_sym
+        let s3 := alloc.vec.Vec.deref st1.val_def
+        let s4 := alloc.vec.Vec.deref args
+        let o ← magnetite_v2_validator.aarch64_val.gather_syms s2 s3 s4
+        match o with
+        | none => ok (none, arena3)
+        | some v2 =>
+          ok (some
+            {
+              effects := st1.effects,
+              ret_sym := zero,
+              edge1_syms := v2,
+              edge2_syms := (alloc.vec.Vec.new Std.U32),
+              cond_sym := zero
+            }, arena3)
+      | TermV2.BrIf cond _ then_args _ else_args =>
+        let c ← lift (UScalar.cast .Usize cond)
+        if c >= n
+        then ok (none, arena3)
+        else
+          let b2 ←
+            alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Bool)
+              st1.val_def c
+          if b2
+          then
+            let s2 := alloc.vec.Vec.deref st1.val_sym
+            let s3 := alloc.vec.Vec.deref st1.val_def
+            let s4 := alloc.vec.Vec.deref then_args
+            let o ← magnetite_v2_validator.aarch64_val.gather_syms s2 s3 s4
+            match o with
+            | none => ok (none, arena3)
+            | some v2 =>
+              let s5 := alloc.vec.Vec.deref st1.val_sym
+              let s6 := alloc.vec.Vec.deref st1.val_def
+              let s7 := alloc.vec.Vec.deref else_args
+              let o1 ←
+                magnetite_v2_validator.aarch64_val.gather_syms s5 s6 s7
+              match o1 with
+              | none => ok (none, arena3)
+              | some v3 =>
+                let i ←
+                  alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                    Std.U32) st1.val_sym c
+                ok (some
+                  {
+                    effects := st1.effects,
+                    ret_sym := zero,
+                    edge1_syms := v2,
+                    edge2_syms := v3,
+                    cond_sym := i
+                  }, arena3)
+          else ok (none, arena3)
+      | TermV2.Return val =>
+        let v2 ← lift (UScalar.cast .Usize val)
+        if v2 >= n
+        then ok (none, arena3)
+        else
+          let b2 ←
+            alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Bool)
+              st1.val_def v2
+          if b2
+          then
+            let i ←
+              alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                Std.U32) st1.val_sym v2
+            ok (some
+              {
+                effects := st1.effects,
+                ret_sym := i,
+                edge1_syms := (alloc.vec.Vec.new Std.U32),
+                edge2_syms := (alloc.vec.Vec.new Std.U32),
+                cond_sym := zero
+              }, arena3)
+          else ok (none, arena3)
+      | TermV2.Trap =>
+        ok (some
+          {
+            effects := st1.effects,
+            ret_sym := zero,
+            edge1_syms := (alloc.vec.Vec.new Std.U32),
+            edge2_syms := (alloc.vec.Vec.new Std.U32),
+            cond_sym := zero
+          }, arena3)
+    else ok (none, arena2)
+  else ok (none, arena1)
+
+/-- [magnetite_v2_validator::aarch64_val::slice_u32_eq]: loop body 0:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 161:4-166:5 -/
+@[rust_loop_body]
+def magnetite_v2_validator.aarch64_val.slice_u32_eq_loop.body
+  (a : Slice Std.U32) (b : Slice Std.U32) (ok1 : Bool) (i : Std.Usize) :
+  Result (ControlFlow (Bool × Std.Usize) Bool)
+  := do
+  if ok1
+  then
+    let i1 := Slice.len a
+    if i < i1
+    then
+      let i2 ← Slice.index_usize a i
+      let i3 ← Slice.index_usize b i
+      let ok2 ← if i2 != i3
+                  then ok false
+                  else ok ok1
+      let i4 ← i + 1#usize
+      ok (cont (ok2, i4))
+    else ok (done ok1)
+  else ok (done ok1)
+
+/-- [magnetite_v2_validator::aarch64_val::slice_u32_eq]: loop 0:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 161:4-166:5 -/
+@[rust_loop]
+def magnetite_v2_validator.aarch64_val.slice_u32_eq_loop
+  (a : Slice Std.U32) (b : Slice Std.U32) (ok1 : Bool) (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun (ok2, i1) => magnetite_v2_validator.aarch64_val.slice_u32_eq_loop.body
+      a b ok2 i1)
+    (ok1, i)
+
+/-- [magnetite_v2_validator::aarch64_val::slice_u32_eq]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 155:0-168:1 -/
+def magnetite_v2_validator.aarch64_val.slice_u32_eq
+  (a : Slice Std.U32) (b : Slice Std.U32) : Result Bool := do
+  let i := Slice.len a
+  let i1 := Slice.len b
+  if i != i1
+  then ok false
+  else magnetite_v2_validator.aarch64_val.slice_u32_eq_loop a b true 0#usize
+
+/-- [magnetite_v2_validator::aarch64_val::bool_eq]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 140:0-146:1 -/
+def magnetite_v2_validator.aarch64_val.bool_eq
+  (a : Bool) (b : Bool) : Result Bool := do
+  if a
+  then ok b
+  else ok (¬ b)
+
+/-- [magnetite_v2_validator::aarch64_val::mach_effect_eq]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 170:0-210:1 -/
+def magnetite_v2_validator.aarch64_val.mach_effect_eq
+  (a : magnetite_v2_validator.aarch64_val.A64MachEffect)
+  (b : magnetite_v2_validator.aarch64_val.A64MachEffect) :
+  Result Bool
+  := do
+  match a with
+  | magnetite_v2_validator.aarch64_val.A64MachEffect.Load64 w1 s1 d1 a1 =>
+    match b with
+    | magnetite_v2_validator.aarch64_val.A64MachEffect.Load64 w2 s2 d2 a2 =>
+      let b1 ← MemWidth.Insts.CoreCmpPartialEqMemWidth.eq w1 w2
+      if b1
+      then
+        let b2 ← magnetite_v2_validator.aarch64_val.bool_eq s1 s2
+        if b2
+        then
+          let b3 ← magnetite_v2_validator.aarch64_val.bool_eq d1 d2
+          if b3
+          then ok (a1 = a2)
+          else ok false
+        else ok false
+      else ok false
+    | magnetite_v2_validator.aarch64_val.A64MachEffect.Store64 _ _ _ =>
+      ok false
+    | magnetite_v2_validator.aarch64_val.A64MachEffect.Call _ _ => ok false
+  | magnetite_v2_validator.aarch64_val.A64MachEffect.Store64 w1 a1 v1 =>
+    match b with
+    | magnetite_v2_validator.aarch64_val.A64MachEffect.Load64 _ _ _ _ =>
+      ok false
+    | magnetite_v2_validator.aarch64_val.A64MachEffect.Store64 w2 a2 v2 =>
+      let b1 ← MemWidth.Insts.CoreCmpPartialEqMemWidth.eq w1 w2
+      if b1
+      then if a1 = a2
+           then ok (v1 = v2)
+           else ok false
+      else ok false
+    | magnetite_v2_validator.aarch64_val.A64MachEffect.Call _ _ => ok false
+  | magnetite_v2_validator.aarch64_val.A64MachEffect.Call c1 a1 =>
+    match b with
+    | magnetite_v2_validator.aarch64_val.A64MachEffect.Load64 _ _ _ _ =>
+      ok false
+    | magnetite_v2_validator.aarch64_val.A64MachEffect.Store64 _ _ _ =>
+      ok false
+    | magnetite_v2_validator.aarch64_val.A64MachEffect.Call c2 a2 =>
+      if c1 = c2
+      then
+        let s := alloc.vec.Vec.deref a1
+        let s1 := alloc.vec.Vec.deref a2
+        magnetite_v2_validator.aarch64_val.slice_u32_eq s s1
+      else ok false
+
+/-- [magnetite_v2_validator::aarch64_val::mach_effects_eq]: loop body 0:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 218:4-223:5 -/
+@[rust_loop_body]
+def magnetite_v2_validator.aarch64_val.mach_effects_eq_loop.body
+  (a : Slice magnetite_v2_validator.aarch64_val.A64MachEffect)
+  (b : Slice magnetite_v2_validator.aarch64_val.A64MachEffect) (ok1 : Bool)
+  (i : Std.Usize) :
+  Result (ControlFlow (Bool × Std.Usize) Bool)
+  := do
+  if ok1
+  then
+    let i1 := Slice.len a
+    if i < i1
+    then
+      let ame ← Slice.index_usize a i
+      let ame1 ← Slice.index_usize b i
+      let b1 ← magnetite_v2_validator.aarch64_val.mach_effect_eq ame ame1
+      let ok2 ← if b1
+                  then ok ok1
+                  else ok false
+      let i2 ← i + 1#usize
+      ok (cont (ok2, i2))
+    else ok (done ok1)
+  else ok (done ok1)
+
+/-- [magnetite_v2_validator::aarch64_val::mach_effects_eq]: loop 0:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 218:4-223:5 -/
+@[rust_loop]
+def magnetite_v2_validator.aarch64_val.mach_effects_eq_loop
+  (a : Slice magnetite_v2_validator.aarch64_val.A64MachEffect)
+  (b : Slice magnetite_v2_validator.aarch64_val.A64MachEffect) (ok1 : Bool)
+  (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun (ok2, i1) =>
+      magnetite_v2_validator.aarch64_val.mach_effects_eq_loop.body a b ok2 i1)
+    (ok1, i)
+
+/-- [magnetite_v2_validator::aarch64_val::mach_effects_eq]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 212:0-225:1 -/
+def magnetite_v2_validator.aarch64_val.mach_effects_eq
+  (a : Slice magnetite_v2_validator.aarch64_val.A64MachEffect)
+  (b : Slice magnetite_v2_validator.aarch64_val.A64MachEffect) :
+  Result Bool
+  := do
+  let i := Slice.len a
+  let i1 := Slice.len b
+  if i != i1
+  then ok false
+  else magnetite_v2_validator.aarch64_val.mach_effects_eq_loop a b true 0#usize
+
+/-- [magnetite_v2_validator::aarch64_val::opt_u32_eq]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 148:0-153:1 -/
+def magnetite_v2_validator.aarch64_val.opt_u32_eq
+  (opt : Option Std.U32) (expected : Std.U32) : Result Bool := do
+  match opt with
+  | none => ok false
+  | some v => ok (v = expected)
+
+/-- [magnetite_v2_validator::aarch64_isa::as_cbz_or_cbnz]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_isa.rs', lines 697:0-703:1
+    Visibility: public -/
+def magnetite_v2_validator.aarch64_isa.as_cbz_or_cbnz
+  (instr : magnetite_v2_validator.aarch64_isa.A64Instr) :
+  Result (Option (Bool × Bool × Std.U8 × Std.U32))
+  := do
+  match instr with
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Movz _ _ _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Movk _ _ _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.OrrReg _ _ _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.AndReg _ _ _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.EorReg _ _ _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.AddReg _ _ _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.SubReg _ _ _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.SubsReg _ _ _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.AddExtUxtw _ _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.AddImm _ _ _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.SubImm _ _ _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Lslv _ _ _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Lsrv _ _ _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Asrv _ _ _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Csinc _ _ _ _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Sbfm _ _ _ _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Ldrb _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Ldrh _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.LdrW _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.LdrsbW _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.LdrshW _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.LdrsbX _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.LdrshX _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.LdrswX _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Strb _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Strh _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.StrW _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.LdrXImm _ _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.StrXImm _ _ _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.B _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Bl _ => ok none
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Cbz sf rt imm19 =>
+    ok (some (false, sf, rt, imm19))
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Cbnz sf rt imm19 =>
+    ok (some (true, sf, rt, imm19))
+  | magnetite_v2_validator.aarch64_isa.A64Instr.Ret => ok none
+
+/-- [magnetite_v2_validator::aarch64_isa::sext19]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_isa.rs', lines 249:0-256:1
+    Visibility: public -/
+def magnetite_v2_validator.aarch64_isa.sext19
+  (imm19 : Std.U32) : Result Std.U64 := do
+  let i ← lift (imm19 &&& 524287#u32)
+  let m ← lift (UScalar.cast .U64 i)
+  let i1 ← lift (m &&& 262144#u64)
+  if i1 != 0#u64
+  then ok (m ||| 18446744073709027328#u64)
+  else ok m
+
+/-- [magnetite_v2_validator::aarch64_val::validate_single_aarch64_block]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1998:0-2229:1 -/
+def magnetite_v2_validator.aarch64_val.validate_single_aarch64_block
+  (m : ModuleV2) (plan : magnetite_v2_validator.aarch64_val.AArch64Plan)
+  (f : FunctionV2) (fplan : magnetite_v2_validator.aarch64_val.AArch64FuncPlan)
+  (prog : Slice magnetite_v2_validator.aarch64_isa.A64Instr) (bi : Std.Usize) :
+  Result Bool
+  := do
+  let block ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice BlockV2)
+      f.blocks bi
+  let bplan ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+      magnetite_v2_validator.aarch64_val.AArch64BlockPlan) fplan.blocks bi
+  let start ← lift (UScalar.cast .Usize bplan.start_idx)
+  let «end» ← lift (UScalar.cast .Usize bplan.end_idx)
+  if start > «end»
+  then ok false
+  else
+    let i := Slice.len prog
+    if «end» > i
+    then ok false
+    else
+      let i1 := alloc.vec.Vec.len bplan.param_locs
+      let i2 := alloc.vec.Vec.len block.params
+      if i1 != i2
+      then ok false
+      else
+        let i3 := alloc.vec.Vec.len block.params
+        let i4 ←
+          lift (UScalar.cast .Usize magnetite_v2_validator.aarch64_val.NO_SYM)
+        if i3 >= i4
+        then ok false
+        else
+          let (o, arena) ←
+            magnetite_v2_validator.aarch64_val.lower_ir_block_sym_a64
+              {
+                nodes :=
+                  (alloc.vec.Vec.new magnetite_v2_validator.aarch64_val.Sym64)
+              } m f block
+          match o with
+          | none => ok false
+          | some s =>
+            let i5 := alloc.vec.Vec.len s.effects
+            let i6 ←
+              lift (UScalar.cast .Usize
+                magnetite_v2_validator.aarch64_val.NO_SYM)
+            if i5 >= i6
+            then ok false
+            else
+              let (mb_id, arena1) ←
+                magnetite_v2_validator.aarch64_val.intern64 arena
+                  magnetite_v2_validator.aarch64_val.Sym64.MemBase
+              let v ←
+                alloc.vec.from_elem_global core.clone.CloneU32
+                  magnetite_v2_validator.aarch64_val.NO_SYM 32#usize
+              let i7 ← lift (UScalar.cast .Usize fplan.spill_slots)
+              let v1 ←
+                alloc.vec.from_elem_global core.clone.CloneU32
+                  magnetite_v2_validator.aarch64_val.NO_SYM i7
+              let i8 ←
+                magnetite_v2_validator.aarch64_val.choose_u32 (m.mem_size >
+                  0#u32) mb_id magnetite_v2_validator.aarch64_val.NO_SYM
+              let i9 ←
+                lift (UScalar.cast .Usize
+                  magnetite_v2_validator.aarch64_isa.REG_X28)
+              let (_, index_mut_back) ←
+                alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+                  Std.U32) v i9
+              let s1 := alloc.vec.Vec.deref block.params
+              let s2 := alloc.vec.Vec.deref bplan.param_locs
+              let v2 := index_mut_back i8
+              let (b, arena2, st) ←
+                magnetite_v2_validator.aarch64_val.init_param_locs arena1 fplan
+                  s1 s2 (m.mem_size > 0#u32)
+                  {
+                    regs := v2,
+                    spills := v1,
+                    effects :=
+                      (alloc.vec.Vec.new
+                        magnetite_v2_validator.aarch64_val.A64MachEffect),
+                    flags := none
+                  }
+              if b
+              then
+                match block.term with
+                | TermV2.Jump target _ =>
+                  let ti ← lift (UScalar.cast .Usize target)
+                  let i10 := alloc.vec.Vec.len fplan.blocks
+                  if ti >= i10
+                  then ok false
+                  else
+                    let abp ←
+                      alloc.vec.Vec.index
+                        (core.slice.index.SliceIndexUsizeSlice
+                        magnetite_v2_validator.aarch64_val.AArch64BlockPlan)
+                        fplan.blocks ti
+                    let target_start ←
+                      lift (UScalar.cast .Usize abp.start_idx)
+                    let (body_end, jump_ok) ←
+                      magnetite_v2_validator.aarch64_val.check_edge_jump prog
+                        start «end» target_start
+                    if jump_ok
+                    then
+                      let (b1, arena3, st1) ←
+                        magnetite_v2_validator.aarch64_val.sym_exec_range
+                          arena2 m plan fplan prog start body_end true false st
+                      if b1
+                      then
+                        let s3 := alloc.vec.Vec.deref st1.effects
+                        let s4 := alloc.vec.Vec.deref s.effects
+                        let b2 ←
+                          magnetite_v2_validator.aarch64_val.mach_effects_eq s3
+                            s4
+                        if b2
+                        then
+                          let i11 := alloc.vec.Vec.len arena3.nodes
+                          let i12 ←
+                            lift (UScalar.cast .Usize
+                              magnetite_v2_validator.aarch64_val.NO_SYM)
+                          if i11 < i12
+                          then
+                            let s5 := alloc.vec.Vec.deref abp.param_locs
+                            let s6 := alloc.vec.Vec.deref s.edge1_syms
+                            magnetite_v2_validator.aarch64_val.check_locs_match_syms
+                              st1 s5 s6
+                          else ok false
+                        else ok false
+                      else ok false
+                    else ok false
+                | TermV2.BrIf cond then_target _ else_target _ =>
+                  let br_idx ← lift (UScalar.cast .Usize bplan.br_idx)
+                  let stub2 ← lift (UScalar.cast .Usize bplan.else_stub_idx)
+                  if br_idx < start
+                  then ok false
+                  else
+                    let i10 ← br_idx + 1#usize
+                    if i10 > stub2
+                    then ok false
+                    else
+                      if stub2 > «end»
+                      then ok false
+                      else
+                        let ci ← lift (UScalar.cast .Usize cond)
+                        let i11 := alloc.vec.Vec.len f.value_types
+                        if ci >= i11
+                        then ok false
+                        else
+                          let it ←
+                            alloc.vec.Vec.index
+                              (core.slice.index.SliceIndexUsizeSlice IntTy)
+                              f.value_types ci
+                          let expected_sf ← IntTy.is_64 it
+                          let (b1, arena3, st1) ←
+                            magnetite_v2_validator.aarch64_val.sym_exec_range
+                              arena2 m plan fplan prog start br_idx true false
+                              st
+                          if b1
+                          then
+                            let s3 := alloc.vec.Vec.deref st1.effects
+                            let s4 := alloc.vec.Vec.deref s.effects
+                            let b2 ←
+                              magnetite_v2_validator.aarch64_val.mach_effects_eq
+                                s3 s4
+                            if b2
+                            then
+                              let ai ← Slice.index_usize prog br_idx
+                              let o1 ←
+                                magnetite_v2_validator.aarch64_isa.as_cbz_or_cbnz
+                                  ai
+                              match o1 with
+                              | none => ok false
+                              | some info =>
+                                let (is_cbnz, sf, rt, imm19) := info
+                                let b3 ←
+                                  magnetite_v2_validator.aarch64_val.bool_eq sf
+                                    expected_sf
+                                if b3
+                                then
+                                  let (o2, arena4) ←
+                                    magnetite_v2_validator.aarch64_val.read_sym_reg
+                                      arena3 st1 rt
+                                  let b4 ←
+                                    magnetite_v2_validator.aarch64_val.opt_u32_eq
+                                      o2 s.cond_sym
+                                  if b4
+                                  then
+                                    let i12 ← lift (UScalar.cast .U64 br_idx)
+                                    let i13 ←
+                                      magnetite_v2_validator.aarch64_isa.sext19
+                                        imm19
+                                    let dst_idx64 ←
+                                      lift (core.num.U64.wrapping_add i12 i13)
+                                    let i14 ← lift (UScalar.cast .U64 stub2)
+                                    if dst_idx64 != i14
+                                    then ok false
+                                    else
+                                      let st_second ←
+                                        magnetite_v2_validator.aarch64_val.clone_sym_mach_state_no_effects
+                                          st1
+                                      if is_cbnz
+                                      then
+                                        let s5 :=
+                                          alloc.vec.Vec.deref s.edge2_syms
+                                        let (b5, arena5) ←
+                                          magnetite_v2_validator.aarch64_val.validate_edge_slice
+                                            arena4 m plan fplan prog i10 stub2
+                                            else_target s5 st1
+                                        if b5
+                                        then
+                                          let s6 :=
+                                            alloc.vec.Vec.deref s.edge1_syms
+                                          let (b6, _) ←
+                                            magnetite_v2_validator.aarch64_val.validate_edge_slice
+                                              arena5 m plan fplan prog stub2
+                                              «end» then_target s6 st_second
+                                          ok b6
+                                        else ok false
+                                      else
+                                        let s5 :=
+                                          alloc.vec.Vec.deref s.edge1_syms
+                                        let (b5, arena5) ←
+                                          magnetite_v2_validator.aarch64_val.validate_edge_slice
+                                            arena4 m plan fplan prog i10 stub2
+                                            then_target s5 st1
+                                        if b5
+                                        then
+                                          let s6 :=
+                                            alloc.vec.Vec.deref s.edge2_syms
+                                          let (b6, _) ←
+                                            magnetite_v2_validator.aarch64_val.validate_edge_slice
+                                              arena5 m plan fplan prog stub2
+                                              «end» else_target s6 st_second
+                                          ok b6
+                                        else ok false
+                                  else ok false
+                                else ok false
+                            else ok false
+                          else ok false
+                | TermV2.Return _ =>
+                  let i10 := alloc.vec.Vec.len fplan.saved_regs
+                  let ep_len ← i10 + 4#usize
+                  let i11 ← start + ep_len
+                  if «end» < i11
+                  then ok false
+                  else
+                    let ep_start ← «end» - ep_len
+                    let (b1, arena3, st1) ←
+                      magnetite_v2_validator.aarch64_val.sym_exec_range arena2
+                        m plan fplan prog start ep_start true false st
+                    if b1
+                    then
+                      let s3 := alloc.vec.Vec.deref st1.effects
+                      let s4 := alloc.vec.Vec.deref s.effects
+                      let b2 ←
+                        magnetite_v2_validator.aarch64_val.mach_effects_eq s3
+                          s4
+                      if b2
+                      then
+                        let (o1, arena4) ←
+                          magnetite_v2_validator.aarch64_val.read_sym_reg
+                            arena3 st1
+                            magnetite_v2_validator.aarch64_isa.REG_X0
+                        let b3 ←
+                          magnetite_v2_validator.aarch64_val.opt_u32_eq o1
+                            s.ret_sym
+                        if b3
+                        then
+                          let s5 := alloc.vec.Vec.deref fplan.saved_regs
+                          let b4 ←
+                            magnetite_v2_validator.aarch64_val.check_epilogue_restores
+                              prog s5 fplan.frame_bytes ep_start
+                          if b4
+                          then
+                            let i12 := alloc.vec.Vec.len fplan.saved_regs
+                            let fp_idx ← ep_start + i12
+                            let ai ← Slice.index_usize prog fp_idx
+                            let i13 ←
+                              magnetite_v2_validator.aarch64_isa.encode_a64_instr
+                                ai
+                            let i14 ← fplan.frame_bytes - 16#u32
+                            let i15 ← i14 / 8#u32
+                            let i16 ← lift (UScalar.cast .U16 i15)
+                            let i17 ←
+                              magnetite_v2_validator.aarch64_isa.encode_a64_instr
+                                (magnetite_v2_validator.aarch64_isa.A64Instr.LdrXImm
+                                magnetite_v2_validator.aarch64_isa.REG_FP
+                                magnetite_v2_validator.aarch64_isa.REG_SP i16)
+                            if i13 != i17
+                            then ok false
+                            else
+                              let i18 ← fp_idx + 1#usize
+                              let ai1 ← Slice.index_usize prog i18
+                              let i19 ←
+                                magnetite_v2_validator.aarch64_isa.encode_a64_instr
+                                  ai1
+                              let i20 ← fplan.frame_bytes - 8#u32
+                              let i21 ← i20 / 8#u32
+                              let i22 ← lift (UScalar.cast .U16 i21)
+                              let i23 ←
+                                magnetite_v2_validator.aarch64_isa.encode_a64_instr
+                                  (magnetite_v2_validator.aarch64_isa.A64Instr.LdrXImm
+                                  magnetite_v2_validator.aarch64_isa.REG_LR
+                                  magnetite_v2_validator.aarch64_isa.REG_SP
+                                  i22)
+                              if i19 != i23
+                              then ok false
+                              else
+                                let i24 ← fp_idx + 2#usize
+                                let ai2 ← Slice.index_usize prog i24
+                                let i25 ←
+                                  magnetite_v2_validator.aarch64_isa.encode_a64_instr
+                                    ai2
+                                let i26 ←
+                                  lift (UScalar.cast .U16 fplan.frame_bytes)
+                                let i27 ←
+                                  magnetite_v2_validator.aarch64_isa.encode_a64_instr
+                                    (magnetite_v2_validator.aarch64_isa.A64Instr.AddImm
+                                    true
+                                    magnetite_v2_validator.aarch64_isa.REG_SP
+                                    magnetite_v2_validator.aarch64_isa.REG_SP
+                                    i26)
+                                if i25 != i27
+                                then ok false
+                                else
+                                  let i28 := alloc.vec.Vec.len arena4.nodes
+                                  let i29 ←
+                                    lift (UScalar.cast .Usize
+                                      magnetite_v2_validator.aarch64_val.NO_SYM)
+                                  if i28 < i29
+                                  then
+                                    let i30 ← fp_idx + 3#usize
+                                    let ai3 ← Slice.index_usize prog i30
+                                    let i31 ←
+                                      magnetite_v2_validator.aarch64_isa.encode_a64_instr
+                                        ai3
+                                    let i32 ←
+                                      magnetite_v2_validator.aarch64_isa.encode_a64_instr
+                                        magnetite_v2_validator.aarch64_isa.A64Instr.Ret
+                                    ok (i31 = i32)
+                                  else ok false
+                          else ok false
+                        else ok false
+                      else ok false
+                    else ok false
+                | TermV2.Trap =>
+                  if «end» <= start
+                  then ok false
+                  else
+                    let trap_idx ← «end» - 1#usize
+                    let (b1, arena3, st1) ←
+                      magnetite_v2_validator.aarch64_val.sym_exec_range arena2
+                        m plan fplan prog start trap_idx true false st
+                    if b1
+                    then
+                      let s3 := alloc.vec.Vec.deref st1.effects
+                      let s4 := alloc.vec.Vec.deref s.effects
+                      let b2 ←
+                        magnetite_v2_validator.aarch64_val.mach_effects_eq s3
+                          s4
+                      if b2
+                      then
+                        let i10 := alloc.vec.Vec.len arena3.nodes
+                        let i11 ←
+                          lift (UScalar.cast .Usize
+                            magnetite_v2_validator.aarch64_val.NO_SYM)
+                        if i10 < i11
+                        then
+                          let ai ← Slice.index_usize prog trap_idx
+                          let i12 ←
+                            magnetite_v2_validator.aarch64_isa.encode_a64_instr
+                              ai
+                          let i13 ←
+                            magnetite_v2_validator.aarch64_isa.encode_a64_instr
+                              (magnetite_v2_validator.aarch64_isa.A64Instr.B
+                              0#u32)
+                          ok (i12 = i13)
+                        else ok false
+                      else ok false
+                    else ok false
+              else ok false
+
+/-- [magnetite_v2_validator::aarch64_val::validate_func_blocks_a64_at]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 2231:0-2246:1 -/
+def magnetite_v2_validator.aarch64_val.validate_func_blocks_a64_at
+  (m : ModuleV2) (plan : magnetite_v2_validator.aarch64_val.AArch64Plan)
+  (f : FunctionV2) (fplan : magnetite_v2_validator.aarch64_val.AArch64FuncPlan)
+  (prog : Slice magnetite_v2_validator.aarch64_isa.A64Instr) (bi : Std.Usize) :
+  Result Bool
+  := do
+  let i := alloc.vec.Vec.len f.blocks
+  if bi >= i
+  then ok true
+  else
+    let b ←
+      magnetite_v2_validator.aarch64_val.validate_single_aarch64_block m plan f
+        fplan prog bi
+    if b
+    then
+      let i1 ← bi + 1#usize
+      magnetite_v2_validator.aarch64_val.validate_func_blocks_a64_at m plan f
+        fplan prog i1
+    else ok false
+partial_fixpoint
+
+/-- [magnetite_v2_validator::aarch64_val::check_prologue_saves]: loop body 0:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1835:4-1850:5 -/
+@[rust_loop_body]
+def magnetite_v2_validator.aarch64_val.check_prologue_saves_loop.body
+  (prog : Slice magnetite_v2_validator.aarch64_isa.A64Instr)
+  (saved_regs : Slice Std.U8) (frame_bytes : Std.U32) (base_idx : Std.Usize)
+  (ok1 : Bool) (k : Std.Usize) :
+  Result (ControlFlow (Bool × Std.Usize) Bool)
+  := do
+  if ok1
+  then
+    let i := Slice.len saved_regs
+    if k < i
+    then
+      let i1 ← base_idx + k
+      let i2 := Slice.len prog
+      let ok2 ←
+        if i1 >= i2
+        then ok false
+        else
+          do
+          let i3 ← frame_bytes - 24#u32
+          let i4 ← lift (UScalar.cast .U32 k)
+          let i5 ← i4 * 8#u32
+          let off_bytes ← i3 - i5
+          let i6 ← Slice.index_usize saved_regs k
+          let i7 ← off_bytes / 8#u32
+          let i8 ← lift (UScalar.cast .U16 i7)
+          let expected ←
+            magnetite_v2_validator.aarch64_isa.encode_a64_instr
+              (magnetite_v2_validator.aarch64_isa.A64Instr.StrXImm i6
+              magnetite_v2_validator.aarch64_isa.REG_SP i8)
+          let ai ← Slice.index_usize prog i1
+          let i9 ← magnetite_v2_validator.aarch64_isa.encode_a64_instr ai
+          if i9 != expected
+          then ok false
+          else ok ok1
+      let k1 ← k + 1#usize
+      ok (cont (ok2, k1))
+    else ok (done ok1)
+  else ok (done ok1)
+
+/-- [magnetite_v2_validator::aarch64_val::check_prologue_saves]: loop 0:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1835:4-1850:5 -/
+@[rust_loop]
+def magnetite_v2_validator.aarch64_val.check_prologue_saves_loop
+  (prog : Slice magnetite_v2_validator.aarch64_isa.A64Instr)
+  (saved_regs : Slice Std.U8) (frame_bytes : Std.U32) (base_idx : Std.Usize)
+  (ok1 : Bool) (k : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun (ok2, k1) =>
+      magnetite_v2_validator.aarch64_val.check_prologue_saves_loop.body prog
+      saved_regs frame_bytes base_idx ok2 k1)
+    (ok1, k)
+
+/-- [magnetite_v2_validator::aarch64_val::check_prologue_saves]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1827:0-1852:1 -/
+@[reducible]
+def magnetite_v2_validator.aarch64_val.check_prologue_saves
+  (prog : Slice magnetite_v2_validator.aarch64_isa.A64Instr)
+  (saved_regs : Slice Std.U8) (frame_bytes : Std.U32) (base_idx : Std.Usize) :
+  Result Bool
+  := do
+  magnetite_v2_validator.aarch64_val.check_prologue_saves_loop prog saved_regs
+    frame_bytes base_idx true 0#usize
+
+/-- [magnetite_v2_validator::aarch64_val::check_saved_regs_valid]: loop body 1:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1088:12-1093:13 -/
+@[rust_loop_body]
+def magnetite_v2_validator.aarch64_val.check_saved_regs_valid_loop0_loop0.body
+  (saved_regs : Slice Std.U8) (r : Std.U8) (ok1 : Bool) (j : Std.Usize) :
+  Result (ControlFlow (Bool × Std.Usize) Bool)
+  := do
+  if ok1
+  then
+    let i := Slice.len saved_regs
+    if j < i
+    then
+      let i1 ← Slice.index_usize saved_regs j
+      let ok2 ← if i1 = r
+                  then ok false
+                  else ok ok1
+      let j1 ← j + 1#usize
+      ok (cont (ok2, j1))
+    else ok (done ok1)
+  else ok (done ok1)
+
+/-- [magnetite_v2_validator::aarch64_val::check_saved_regs_valid]: loop 1:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1088:12-1093:13 -/
+@[rust_loop]
+def magnetite_v2_validator.aarch64_val.check_saved_regs_valid_loop0_loop0
+  (saved_regs : Slice Std.U8) (ok1 : Bool) (r : Std.U8) (j : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun (ok2, j1) =>
+      magnetite_v2_validator.aarch64_val.check_saved_regs_valid_loop0_loop0.body
+      saved_regs r ok2 j1)
+    (ok1, j)
+
+/-- [magnetite_v2_validator::aarch64_val::check_saved_regs_valid]: loop body 0:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1082:4-1096:5 -/
+@[rust_loop_body]
+def magnetite_v2_validator.aarch64_val.check_saved_regs_valid_loop0.body
+  (saved_regs : Slice Std.U8) (ok1 : Bool) (i : Std.Usize) :
+  Result (ControlFlow (Bool × Std.Usize) Bool)
+  := do
+  if ok1
+  then
+    let i1 := Slice.len saved_regs
+    if i < i1
+    then
+      let r ← Slice.index_usize saved_regs i
+      let b ← magnetite_v2_validator.aarch64_isa.is_callee_saved_reg_a64 r
+      if b
+      then
+        let j ← i + 1#usize
+        let ok2 ←
+          magnetite_v2_validator.aarch64_val.check_saved_regs_valid_loop0_loop0
+            saved_regs ok1 r j
+        let i2 ← i + 1#usize
+        ok (cont (ok2, i2))
+      else let i2 ← i + 1#usize
+           ok (cont (false, i2))
+    else ok (done ok1)
+  else ok (done ok1)
+
+/-- [magnetite_v2_validator::aarch64_val::check_saved_regs_valid]: loop 0:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1082:4-1096:5 -/
+@[rust_loop]
+def magnetite_v2_validator.aarch64_val.check_saved_regs_valid_loop0
+  (saved_regs : Slice Std.U8) (ok1 : Bool) (i : Std.Usize) : Result Bool := do
+  loop
+    (fun (ok2, i1) =>
+      magnetite_v2_validator.aarch64_val.check_saved_regs_valid_loop0.body
+      saved_regs ok2 i1)
+    (ok1, i)
+
+/-- [magnetite_v2_validator::aarch64_val::check_saved_regs_valid]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1079:0-1098:1 -/
+@[reducible]
+def magnetite_v2_validator.aarch64_val.check_saved_regs_valid
+  (saved_regs : Slice Std.U8) : Result Bool := do
+  magnetite_v2_validator.aarch64_val.check_saved_regs_valid_loop0 saved_regs
+    true 0#usize
+
+/-- [magnetite_v2_validator::aarch64_val::validate_func_prologue]: loop body 0:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1970:4-1975:5 -/
+@[rust_loop_body]
+def magnetite_v2_validator.aarch64_val.validate_func_prologue_loop0.body
+  (v : alloc.vec.Vec BlockV2) (start_reg : Std.U8)
+  (arena : magnetite_v2_validator.aarch64_val.Sym64Arena)
+  (v1 : alloc.vec.Vec Std.U32) (expected_syms : alloc.vec.Vec Std.U32)
+  (pi : Std.Usize) :
+  Result (ControlFlow (magnetite_v2_validator.aarch64_val.Sym64Arena ×
+    (alloc.vec.Vec Std.U32) × (alloc.vec.Vec Std.U32) × Std.Usize)
+    (magnetite_v2_validator.aarch64_val.Sym64Arena × (alloc.vec.Vec Std.U32)
+    × (alloc.vec.Vec Std.U32)))
+  := do
+  let bv ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice BlockV2) v
+      0#usize
+  let i := alloc.vec.Vec.len bv.params
+  if pi < i
+  then
+    let i1 ← lift (UScalar.cast .U32 pi)
+    let (p_id, arena1) ←
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Param i1)
+    let i2 ← lift (UScalar.cast .Usize start_reg)
+    let i3 ← i2 + pi
+    let (_, index_mut_back) ←
+      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice Std.U32)
+        v1 i3
+    let expected_syms1 ← alloc.vec.Vec.push expected_syms p_id
+    let pi1 ← pi + 1#usize
+    let v2 := index_mut_back p_id
+    ok (cont (arena1, v2, expected_syms1, pi1))
+  else ok (done (arena, v1, expected_syms))
+
+/-- [magnetite_v2_validator::aarch64_val::validate_func_prologue]: loop 0:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1970:4-1975:5 -/
+@[rust_loop]
+def magnetite_v2_validator.aarch64_val.validate_func_prologue_loop0
+  (v : alloc.vec.Vec BlockV2)
+  (arena : magnetite_v2_validator.aarch64_val.Sym64Arena)
+  (v1 : alloc.vec.Vec Std.U32) (start_reg : Std.U8)
+  (expected_syms : alloc.vec.Vec Std.U32) (pi : Std.Usize) :
+  Result (magnetite_v2_validator.aarch64_val.Sym64Arena × (alloc.vec.Vec
+    Std.U32) × (alloc.vec.Vec Std.U32))
+  := do
+  loop
+    (fun (arena1, v2, expected_syms1, pi1) =>
+      magnetite_v2_validator.aarch64_val.validate_func_prologue_loop0.body v
+      start_reg arena1 v2 expected_syms1 pi1)
+    (arena, v1, expected_syms, pi)
+
+/-- [magnetite_v2_validator::aarch64_val::validate_func_prologue]: loop body 1:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1970:4-1975:5 -/
+@[rust_loop_body]
+def magnetite_v2_validator.aarch64_val.validate_func_prologue_loop1.body
+  (v : alloc.vec.Vec BlockV2) (start_reg : Std.U8)
+  (arena : magnetite_v2_validator.aarch64_val.Sym64Arena)
+  (v1 : alloc.vec.Vec Std.U32) (expected_syms : alloc.vec.Vec Std.U32)
+  (pi : Std.Usize) :
+  Result (ControlFlow (magnetite_v2_validator.aarch64_val.Sym64Arena ×
+    (alloc.vec.Vec Std.U32) × (alloc.vec.Vec Std.U32) × Std.Usize)
+    (magnetite_v2_validator.aarch64_val.Sym64Arena × (alloc.vec.Vec Std.U32)
+    × (alloc.vec.Vec Std.U32)))
+  := do
+  let bv ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice BlockV2) v
+      0#usize
+  let i := alloc.vec.Vec.len bv.params
+  if pi < i
+  then
+    let i1 ← lift (UScalar.cast .U32 pi)
+    let (p_id, arena1) ←
+      magnetite_v2_validator.aarch64_val.intern64 arena
+        (magnetite_v2_validator.aarch64_val.Sym64.Param i1)
+    let i2 ← lift (UScalar.cast .Usize start_reg)
+    let i3 ← i2 + pi
+    let (_, index_mut_back) ←
+      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice Std.U32)
+        v1 i3
+    let expected_syms1 ← alloc.vec.Vec.push expected_syms p_id
+    let pi1 ← pi + 1#usize
+    let v2 := index_mut_back p_id
+    ok (cont (arena1, v2, expected_syms1, pi1))
+  else ok (done (arena, v1, expected_syms))
+
+/-- [magnetite_v2_validator::aarch64_val::validate_func_prologue]: loop 1:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1970:4-1975:5 -/
+@[rust_loop]
+def magnetite_v2_validator.aarch64_val.validate_func_prologue_loop1
+  (v : alloc.vec.Vec BlockV2)
+  (arena : magnetite_v2_validator.aarch64_val.Sym64Arena)
+  (v1 : alloc.vec.Vec Std.U32) (start_reg : Std.U8)
+  (expected_syms : alloc.vec.Vec Std.U32) (pi : Std.Usize) :
+  Result (magnetite_v2_validator.aarch64_val.Sym64Arena × (alloc.vec.Vec
+    Std.U32) × (alloc.vec.Vec Std.U32))
+  := do
+  loop
+    (fun (arena1, v2, expected_syms1, pi1) =>
+      magnetite_v2_validator.aarch64_val.validate_func_prologue_loop1.body v
+      start_reg arena1 v2 expected_syms1 pi1)
+    (arena, v1, expected_syms, pi)
+
+/-- [magnetite_v2_validator::aarch64_val::validate_func_prologue]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 1889:0-1996:1 -/
+def magnetite_v2_validator.aarch64_val.validate_func_prologue
+  (m : ModuleV2) (plan : magnetite_v2_validator.aarch64_val.AArch64Plan)
+  (f : FunctionV2) (fplan : magnetite_v2_validator.aarch64_val.AArch64FuncPlan)
+  (prog : Slice magnetite_v2_validator.aarch64_isa.A64Instr) :
+  Result Bool
+  := do
+  if fplan.frame_bytes < 16#u32
+  then ok false
+  else
+    if fplan.frame_bytes > 2048#u32
+    then ok false
+    else
+      let i ← fplan.frame_bytes % 16#u32
+      if i != 0#u32
+      then ok false
+      else
+        let s := alloc.vec.Vec.deref fplan.saved_regs
+        let b ← magnetite_v2_validator.aarch64_val.check_saved_regs_valid s
+        if b
+        then
+          if m.mem_size > 0#u32
+          then
+            let s1 := alloc.vec.Vec.deref fplan.saved_regs
+            let b1 ←
+              magnetite_v2_validator.aarch64_val.reg_in_list s1
+                magnetite_v2_validator.aarch64_isa.REG_X28
+            if b1
+            then
+              let i1 := alloc.vec.Vec.len fplan.saved_regs
+              let i2 ← lift (UScalar.cast .U32 i1)
+              let i3 ← fplan.spill_slots + i2
+              let i4 ← i3 + 2#u32
+              let min_frame ← i4 * 8#u32
+              if min_frame > fplan.frame_bytes
+              then ok false
+              else
+                let i5 := alloc.vec.Vec.len fplan.blocks
+                let i6 := alloc.vec.Vec.len f.blocks
+                if i5 != i6
+                then ok false
+                else
+                  let b2 ← alloc.vec.Vec.is_empty fplan.blocks
+                  if b2
+                  then ok false
+                  else
+                    let bv ←
+                      alloc.vec.Vec.index
+                        (core.slice.index.SliceIndexUsizeSlice BlockV2)
+                        f.blocks 0#usize
+                    let i7 := alloc.vec.Vec.len bv.params
+                    let i8 ←
+                      lift (UScalar.cast .Usize
+                        magnetite_v2_validator.aarch64_val.NO_SYM)
+                    if i7 >= i8
+                    then ok false
+                    else
+                      let max_args ←
+                        if m.mem_size > 0#u32
+                        then ok 7#usize
+                        else ok 8#usize
+                      let i9 := alloc.vec.Vec.len bv.params
+                      if i9 > max_args
+                      then ok false
+                      else
+                        let entry ←
+                          lift (UScalar.cast .Usize fplan.entry_idx)
+                        let abp ←
+                          alloc.vec.Vec.index
+                            (core.slice.index.SliceIndexUsizeSlice
+                            magnetite_v2_validator.aarch64_val.AArch64BlockPlan)
+                            fplan.blocks 0#usize
+                        let b0_start ←
+                          lift (UScalar.cast .Usize abp.start_idx)
+                        let i10 := alloc.vec.Vec.len fplan.saved_regs
+                        let fixed_pro_len ← 3#usize + i10
+                        let i11 ← entry + fixed_pro_len
+                        if i11 > b0_start
+                        then ok false
+                        else
+                          let i12 := Slice.len prog
+                          if b0_start > i12
+                          then ok false
+                          else
+                            let ai ← Slice.index_usize prog entry
+                            let i13 ←
+                              magnetite_v2_validator.aarch64_isa.encode_a64_instr
+                                ai
+                            let i14 ←
+                              lift (UScalar.cast .U16 fplan.frame_bytes)
+                            let i15 ←
+                              magnetite_v2_validator.aarch64_isa.encode_a64_instr
+                                (magnetite_v2_validator.aarch64_isa.A64Instr.SubImm
+                                true magnetite_v2_validator.aarch64_isa.REG_SP
+                                magnetite_v2_validator.aarch64_isa.REG_SP i14)
+                            if i13 != i15
+                            then ok false
+                            else
+                              let i16 ← entry + 1#usize
+                              let ai1 ← Slice.index_usize prog i16
+                              let i17 ←
+                                magnetite_v2_validator.aarch64_isa.encode_a64_instr
+                                  ai1
+                              let i18 ← fplan.frame_bytes - 16#u32
+                              let i19 ← i18 / 8#u32
+                              let i20 ← lift (UScalar.cast .U16 i19)
+                              let i21 ←
+                                magnetite_v2_validator.aarch64_isa.encode_a64_instr
+                                  (magnetite_v2_validator.aarch64_isa.A64Instr.StrXImm
+                                  magnetite_v2_validator.aarch64_isa.REG_FP
+                                  magnetite_v2_validator.aarch64_isa.REG_SP
+                                  i20)
+                              if i17 != i21
+                              then ok false
+                              else
+                                let i22 ← entry + 2#usize
+                                let ai2 ← Slice.index_usize prog i22
+                                let i23 ←
+                                  magnetite_v2_validator.aarch64_isa.encode_a64_instr
+                                    ai2
+                                let i24 ← fplan.frame_bytes - 8#u32
+                                let i25 ← i24 / 8#u32
+                                let i26 ← lift (UScalar.cast .U16 i25)
+                                let i27 ←
+                                  magnetite_v2_validator.aarch64_isa.encode_a64_instr
+                                    (magnetite_v2_validator.aarch64_isa.A64Instr.StrXImm
+                                    magnetite_v2_validator.aarch64_isa.REG_LR
+                                    magnetite_v2_validator.aarch64_isa.REG_SP
+                                    i26)
+                                if i23 != i27
+                                then ok false
+                                else
+                                  let s2 :=
+                                    alloc.vec.Vec.deref fplan.saved_regs
+                                  let i28 ← entry + 3#usize
+                                  let b3 ←
+                                    magnetite_v2_validator.aarch64_val.check_prologue_saves
+                                      prog s2 fplan.frame_bytes i28
+                                  if b3
+                                  then
+                                    let (mb_id, arena) ←
+                                      magnetite_v2_validator.aarch64_val.intern64
+                                        {
+                                          nodes :=
+                                            (alloc.vec.Vec.new
+                                              magnetite_v2_validator.aarch64_val.Sym64)
+                                        }
+                                        magnetite_v2_validator.aarch64_val.Sym64.MemBase
+                                    let v ←
+                                      alloc.vec.from_elem_global
+                                        core.clone.CloneU32
+                                        magnetite_v2_validator.aarch64_val.NO_SYM
+                                        32#usize
+                                    let i29 ←
+                                      lift (UScalar.cast .Usize
+                                        fplan.spill_slots)
+                                    let v1 ←
+                                      alloc.vec.from_elem_global
+                                        core.clone.CloneU32
+                                        magnetite_v2_validator.aarch64_val.NO_SYM
+                                        i29
+                                    let i30 ←
+                                      magnetite_v2_validator.aarch64_val.choose_u32
+                                        (m.mem_size > 0#u32) mb_id
+                                        magnetite_v2_validator.aarch64_val.NO_SYM
+                                    let i31 ←
+                                      lift (UScalar.cast .Usize
+                                        magnetite_v2_validator.aarch64_isa.REG_X0)
+                                    let (_, index_mut_back) ←
+                                      alloc.vec.Vec.index_mut
+                                        (core.slice.index.SliceIndexUsizeSlice
+                                        Std.U32) v i31
+                                    let (v2, start_reg) ←
+                                      if m.mem_size > 0#u32
+                                      then
+                                        let v3 := index_mut_back i30
+                                        ok (v3,
+                                          magnetite_v2_validator.aarch64_isa.REG_X1)
+                                      else
+                                        let v3 := index_mut_back i30
+                                        ok (v3,
+                                          magnetite_v2_validator.aarch64_isa.REG_X0)
+                                    let (arena1, v3, expected_syms) ←
+                                      magnetite_v2_validator.aarch64_val.validate_func_prologue_loop0
+                                        f.blocks arena v2 start_reg
+                                        (alloc.vec.Vec.new Std.U32) 0#usize
+                                    let i32 ← entry + fixed_pro_len
+                                    let (b4, arena2, st) ←
+                                      magnetite_v2_validator.aarch64_val.sym_exec_range
+                                        arena1 m plan fplan prog i32 b0_start
+                                        false true
+                                        {
+                                          regs := v3,
+                                          spills := v1,
+                                          effects :=
+                                            (alloc.vec.Vec.new
+                                              magnetite_v2_validator.aarch64_val.A64MachEffect),
+                                          flags := none
+                                        }
+                                    if b4
+                                    then
+                                      if m.mem_size > 0#u32
+                                      then
+                                        let i33 ←
+                                          lift (UScalar.cast .Usize
+                                            magnetite_v2_validator.aarch64_isa.REG_X28)
+                                        let i34 ←
+                                          alloc.vec.Vec.index
+                                            (core.slice.index.SliceIndexUsizeSlice
+                                            Std.U32) st.regs i33
+                                        if i34 != mb_id
+                                        then ok false
+                                        else
+                                          let i35 :=
+                                            alloc.vec.Vec.len arena2.nodes
+                                          let i36 ←
+                                            lift (UScalar.cast .Usize
+                                              magnetite_v2_validator.aarch64_val.NO_SYM)
+                                          if i35 < i36
+                                          then
+                                            let abp1 ←
+                                              alloc.vec.Vec.index
+                                                (core.slice.index.SliceIndexUsizeSlice
+                                                magnetite_v2_validator.aarch64_val.AArch64BlockPlan)
+                                                fplan.blocks 0#usize
+                                            let s3 :=
+                                              alloc.vec.Vec.deref
+                                                abp1.param_locs
+                                            let s4 :=
+                                              alloc.vec.Vec.deref expected_syms
+                                            magnetite_v2_validator.aarch64_val.check_locs_match_syms
+                                              st s3 s4
+                                          else ok false
+                                      else
+                                        let i33 :=
+                                          alloc.vec.Vec.len arena2.nodes
+                                        let i34 ←
+                                          lift (UScalar.cast .Usize
+                                            magnetite_v2_validator.aarch64_val.NO_SYM)
+                                        if i33 < i34
+                                        then
+                                          let abp1 ←
+                                            alloc.vec.Vec.index
+                                              (core.slice.index.SliceIndexUsizeSlice
+                                              magnetite_v2_validator.aarch64_val.AArch64BlockPlan)
+                                              fplan.blocks 0#usize
+                                          let s3 :=
+                                            alloc.vec.Vec.deref abp1.param_locs
+                                          let s4 :=
+                                            alloc.vec.Vec.deref expected_syms
+                                          magnetite_v2_validator.aarch64_val.check_locs_match_syms
+                                            st s3 s4
+                                        else ok false
+                                    else ok false
+                                  else ok false
+            else ok false
+          else
+            let i1 := alloc.vec.Vec.len fplan.saved_regs
+            let i2 ← lift (UScalar.cast .U32 i1)
+            let i3 ← fplan.spill_slots + i2
+            let i4 ← i3 + 2#u32
+            let min_frame ← i4 * 8#u32
+            if min_frame > fplan.frame_bytes
+            then ok false
+            else
+              let i5 := alloc.vec.Vec.len fplan.blocks
+              let i6 := alloc.vec.Vec.len f.blocks
+              if i5 != i6
+              then ok false
+              else
+                let b1 ← alloc.vec.Vec.is_empty fplan.blocks
+                if b1
+                then ok false
+                else
+                  let bv ←
+                    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                      BlockV2) f.blocks 0#usize
+                  let i7 := alloc.vec.Vec.len bv.params
+                  let i8 ←
+                    lift (UScalar.cast .Usize
+                      magnetite_v2_validator.aarch64_val.NO_SYM)
+                  if i7 >= i8
+                  then ok false
+                  else
+                    let max_args ←
+                      if m.mem_size > 0#u32
+                      then ok 7#usize
+                      else ok 8#usize
+                    let i9 := alloc.vec.Vec.len bv.params
+                    if i9 > max_args
+                    then ok false
+                    else
+                      let entry ← lift (UScalar.cast .Usize fplan.entry_idx)
+                      let abp ←
+                        alloc.vec.Vec.index
+                          (core.slice.index.SliceIndexUsizeSlice
+                          magnetite_v2_validator.aarch64_val.AArch64BlockPlan)
+                          fplan.blocks 0#usize
+                      let b0_start ← lift (UScalar.cast .Usize abp.start_idx)
+                      let i10 := alloc.vec.Vec.len fplan.saved_regs
+                      let fixed_pro_len ← 3#usize + i10
+                      let i11 ← entry + fixed_pro_len
+                      if i11 > b0_start
+                      then ok false
+                      else
+                        let i12 := Slice.len prog
+                        if b0_start > i12
+                        then ok false
+                        else
+                          let ai ← Slice.index_usize prog entry
+                          let i13 ←
+                            magnetite_v2_validator.aarch64_isa.encode_a64_instr
+                              ai
+                          let i14 ←
+                            lift (UScalar.cast .U16 fplan.frame_bytes)
+                          let i15 ←
+                            magnetite_v2_validator.aarch64_isa.encode_a64_instr
+                              (magnetite_v2_validator.aarch64_isa.A64Instr.SubImm
+                              true magnetite_v2_validator.aarch64_isa.REG_SP
+                              magnetite_v2_validator.aarch64_isa.REG_SP i14)
+                          if i13 != i15
+                          then ok false
+                          else
+                            let i16 ← entry + 1#usize
+                            let ai1 ← Slice.index_usize prog i16
+                            let i17 ←
+                              magnetite_v2_validator.aarch64_isa.encode_a64_instr
+                                ai1
+                            let i18 ← fplan.frame_bytes - 16#u32
+                            let i19 ← i18 / 8#u32
+                            let i20 ← lift (UScalar.cast .U16 i19)
+                            let i21 ←
+                              magnetite_v2_validator.aarch64_isa.encode_a64_instr
+                                (magnetite_v2_validator.aarch64_isa.A64Instr.StrXImm
+                                magnetite_v2_validator.aarch64_isa.REG_FP
+                                magnetite_v2_validator.aarch64_isa.REG_SP i20)
+                            if i17 != i21
+                            then ok false
+                            else
+                              let i22 ← entry + 2#usize
+                              let ai2 ← Slice.index_usize prog i22
+                              let i23 ←
+                                magnetite_v2_validator.aarch64_isa.encode_a64_instr
+                                  ai2
+                              let i24 ← fplan.frame_bytes - 8#u32
+                              let i25 ← i24 / 8#u32
+                              let i26 ← lift (UScalar.cast .U16 i25)
+                              let i27 ←
+                                magnetite_v2_validator.aarch64_isa.encode_a64_instr
+                                  (magnetite_v2_validator.aarch64_isa.A64Instr.StrXImm
+                                  magnetite_v2_validator.aarch64_isa.REG_LR
+                                  magnetite_v2_validator.aarch64_isa.REG_SP
+                                  i26)
+                              if i23 != i27
+                              then ok false
+                              else
+                                let s1 := alloc.vec.Vec.deref fplan.saved_regs
+                                let i28 ← entry + 3#usize
+                                let b2 ←
+                                  magnetite_v2_validator.aarch64_val.check_prologue_saves
+                                    prog s1 fplan.frame_bytes i28
+                                if b2
+                                then
+                                  let (mb_id, arena) ←
+                                    magnetite_v2_validator.aarch64_val.intern64
+                                      {
+                                        nodes :=
+                                          (alloc.vec.Vec.new
+                                            magnetite_v2_validator.aarch64_val.Sym64)
+                                      }
+                                      magnetite_v2_validator.aarch64_val.Sym64.MemBase
+                                  let v ←
+                                    alloc.vec.from_elem_global
+                                      core.clone.CloneU32
+                                      magnetite_v2_validator.aarch64_val.NO_SYM
+                                      32#usize
+                                  let i29 ←
+                                    lift (UScalar.cast .Usize
+                                      fplan.spill_slots)
+                                  let v1 ←
+                                    alloc.vec.from_elem_global
+                                      core.clone.CloneU32
+                                      magnetite_v2_validator.aarch64_val.NO_SYM
+                                      i29
+                                  let i30 ←
+                                    magnetite_v2_validator.aarch64_val.choose_u32
+                                      (m.mem_size > 0#u32) mb_id
+                                      magnetite_v2_validator.aarch64_val.NO_SYM
+                                  let i31 ←
+                                    lift (UScalar.cast .Usize
+                                      magnetite_v2_validator.aarch64_isa.REG_X0)
+                                  let (_, index_mut_back) ←
+                                    alloc.vec.Vec.index_mut
+                                      (core.slice.index.SliceIndexUsizeSlice
+                                      Std.U32) v i31
+                                  let (v2, start_reg) ←
+                                    if m.mem_size > 0#u32
+                                    then
+                                      let v3 := index_mut_back i30
+                                      ok (v3,
+                                        magnetite_v2_validator.aarch64_isa.REG_X1)
+                                    else
+                                      let v3 := index_mut_back i30
+                                      ok (v3,
+                                        magnetite_v2_validator.aarch64_isa.REG_X0)
+                                  let (arena1, v3, expected_syms) ←
+                                    magnetite_v2_validator.aarch64_val.validate_func_prologue_loop1
+                                      f.blocks arena v2 start_reg
+                                      (alloc.vec.Vec.new Std.U32) 0#usize
+                                  let i32 ← entry + fixed_pro_len
+                                  let (b3, arena2, st) ←
+                                    magnetite_v2_validator.aarch64_val.sym_exec_range
+                                      arena1 m plan fplan prog i32 b0_start
+                                      false true
+                                      {
+                                        regs := v3,
+                                        spills := v1,
+                                        effects :=
+                                          (alloc.vec.Vec.new
+                                            magnetite_v2_validator.aarch64_val.A64MachEffect),
+                                        flags := none
+                                      }
+                                  if b3
+                                  then
+                                    if m.mem_size > 0#u32
+                                    then
+                                      let i33 ←
+                                        lift (UScalar.cast .Usize
+                                          magnetite_v2_validator.aarch64_isa.REG_X28)
+                                      let i34 ←
+                                        alloc.vec.Vec.index
+                                          (core.slice.index.SliceIndexUsizeSlice
+                                          Std.U32) st.regs i33
+                                      if i34 != mb_id
+                                      then ok false
+                                      else
+                                        let i35 :=
+                                          alloc.vec.Vec.len arena2.nodes
+                                        let i36 ←
+                                          lift (UScalar.cast .Usize
+                                            magnetite_v2_validator.aarch64_val.NO_SYM)
+                                        if i35 < i36
+                                        then
+                                          let abp1 ←
+                                            alloc.vec.Vec.index
+                                              (core.slice.index.SliceIndexUsizeSlice
+                                              magnetite_v2_validator.aarch64_val.AArch64BlockPlan)
+                                              fplan.blocks 0#usize
+                                          let s2 :=
+                                            alloc.vec.Vec.deref abp1.param_locs
+                                          let s3 :=
+                                            alloc.vec.Vec.deref expected_syms
+                                          magnetite_v2_validator.aarch64_val.check_locs_match_syms
+                                            st s2 s3
+                                        else ok false
+                                    else
+                                      let i33 := alloc.vec.Vec.len arena2.nodes
+                                      let i34 ←
+                                        lift (UScalar.cast .Usize
+                                          magnetite_v2_validator.aarch64_val.NO_SYM)
+                                      if i33 < i34
+                                      then
+                                        let abp1 ←
+                                          alloc.vec.Vec.index
+                                            (core.slice.index.SliceIndexUsizeSlice
+                                            magnetite_v2_validator.aarch64_val.AArch64BlockPlan)
+                                            fplan.blocks 0#usize
+                                        let s2 :=
+                                          alloc.vec.Vec.deref abp1.param_locs
+                                        let s3 :=
+                                          alloc.vec.Vec.deref expected_syms
+                                        magnetite_v2_validator.aarch64_val.check_locs_match_syms
+                                          st s2 s3
+                                      else ok false
+                                  else ok false
+                                else ok false
+        else ok false
+
+/-- [magnetite_v2_validator::aarch64_val::validate_plan_funcs_a64_at]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 2248:0-2269:1 -/
+def magnetite_v2_validator.aarch64_val.validate_plan_funcs_a64_at
+  (m : ModuleV2) (plan : magnetite_v2_validator.aarch64_val.AArch64Plan)
+  (prog : Slice magnetite_v2_validator.aarch64_isa.A64Instr) (fi : Std.Usize) :
+  Result Bool
+  := do
+  let i := alloc.vec.Vec.len m.functions
+  if fi >= i
+  then ok true
+  else
+    let i1 := alloc.vec.Vec.len plan.funcs
+    if fi >= i1
+    then ok false
+    else
+      let f ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice FunctionV2)
+          m.functions fi
+      let fplan ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+          magnetite_v2_validator.aarch64_val.AArch64FuncPlan) plan.funcs fi
+      let b ←
+        magnetite_v2_validator.aarch64_val.validate_func_prologue m plan f
+          fplan prog
+      if b
+      then
+        let b1 ←
+          magnetite_v2_validator.aarch64_val.validate_func_blocks_a64_at m plan
+            f fplan prog 0#usize
+        if b1
+        then
+          let i2 ← fi + 1#usize
+          magnetite_v2_validator.aarch64_val.validate_plan_funcs_a64_at m plan
+            prog i2
+        else ok false
+      else ok false
+partial_fixpoint
+
+/-- [magnetite_v2_validator::aarch64_isa::sbfm_valid]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_isa.rs', lines 276:0-284:1 -/
+def magnetite_v2_validator.aarch64_isa.sbfm_valid
+  (sf : Bool) (immr : Std.U8) (imms : Std.U8) : Result Bool := do
+  if immr != 0#u8
+  then ok false
+  else
+    if sf
+    then
+      if imms = 7#u8
+      then ok true
+      else if imms = 15#u8
+           then ok true
+           else ok (imms = 31#u8)
+    else if imms = 7#u8
+         then ok true
+         else ok (imms = 15#u8)
+
+/-- [magnetite_v2_validator::aarch64_isa::decode_a64_word]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_isa.rs', lines 489:0-685:1
+    Visibility: public -/
+def magnetite_v2_validator.aarch64_isa.decode_a64_word
+  (w : Std.U32) :
+  Result (Option magnetite_v2_validator.aarch64_isa.A64Instr)
+  := do
+  if w = 3596551104#u32
+  then ok (some magnetite_v2_validator.aarch64_isa.A64Instr.Ret)
+  else
+    let i ← lift (w &&& 2147483648#u32)
+    let i1 ← lift (w &&& 31#u32)
+    let rd ← lift (UScalar.cast .U8 i1)
+    let i2 ← w >>> 5#i32
+    let i3 ← lift (i2 &&& 31#u32)
+    let rn ← lift (UScalar.cast .U8 i3)
+    let i4 ← w >>> 16#i32
+    let i5 ← lift (i4 &&& 31#u32)
+    let rm ← lift (UScalar.cast .U8 i5)
+    let top6 ← lift (w &&& 4227858432#u32)
+    if top6 = 335544320#u32
+    then
+      let i6 ← lift (w &&& 67108863#u32)
+      ok (some (magnetite_v2_validator.aarch64_isa.A64Instr.B i6))
+    else
+      if top6 = 2483027968#u32
+      then
+        let i6 ← lift (w &&& 67108863#u32)
+        ok (some (magnetite_v2_validator.aarch64_isa.A64Instr.Bl i6))
+      else
+        let cb_op ← lift (w &&& 2130706432#u32)
+        if cb_op = 872415232#u32
+        then
+          let i6 ← lift (i2 &&& 524287#u32)
+          ok (some (magnetite_v2_validator.aarch64_isa.A64Instr.Cbz (i !=
+            0#u32) rd i6))
+        else
+          if cb_op = 889192448#u32
+          then
+            let i6 ← lift (i2 &&& 524287#u32)
+            ok (some (magnetite_v2_validator.aarch64_isa.A64Instr.Cbnz (i !=
+              0#u32) rd i6))
+          else
+            let mw_op ← lift (w &&& 2139095040#u32)
+            if mw_op = 1384120320#u32
+            then
+              let i6 ← w >>> 21#i32
+              let i7 ← lift (i6 &&& 3#u32)
+              let hw ← lift (UScalar.cast .U8 i7)
+              if i != 0#u32
+              then
+                let i8 ← lift (i2 &&& 65535#u32)
+                let imm16 ← lift (UScalar.cast .U16 i8)
+                if mw_op = 1384120320#u32
+                then
+                  ok (some (magnetite_v2_validator.aarch64_isa.A64Instr.Movz (i
+                    != 0#u32) rd imm16 hw))
+                else
+                  ok (some (magnetite_v2_validator.aarch64_isa.A64Instr.Movk (i
+                    != 0#u32) rd imm16 hw))
+              else
+                if hw >= 2#u8
+                then ok none
+                else
+                  let i8 ← lift (i2 &&& 65535#u32)
+                  let imm16 ← lift (UScalar.cast .U16 i8)
+                  if mw_op = 1384120320#u32
+                  then
+                    ok (some (magnetite_v2_validator.aarch64_isa.A64Instr.Movz
+                      (i != 0#u32) rd imm16 hw))
+                  else
+                    ok (some (magnetite_v2_validator.aarch64_isa.A64Instr.Movk
+                      (i != 0#u32) rd imm16 hw))
+            else
+              if mw_op = 1920991232#u32
+              then
+                let i6 ← w >>> 21#i32
+                let i7 ← lift (i6 &&& 3#u32)
+                let hw ← lift (UScalar.cast .U8 i7)
+                if i != 0#u32
+                then
+                  let i8 ← lift (i2 &&& 65535#u32)
+                  let imm16 ← lift (UScalar.cast .U16 i8)
+                  if mw_op = 1384120320#u32
+                  then
+                    ok (some (magnetite_v2_validator.aarch64_isa.A64Instr.Movz
+                      (i != 0#u32) rd imm16 hw))
+                  else
+                    ok (some (magnetite_v2_validator.aarch64_isa.A64Instr.Movk
+                      (i != 0#u32) rd imm16 hw))
+                else
+                  if hw >= 2#u8
+                  then ok none
+                  else
+                    let i8 ← lift (i2 &&& 65535#u32)
+                    let imm16 ← lift (UScalar.cast .U16 i8)
+                    if mw_op = 1384120320#u32
+                    then
+                      ok (some
+                        (magnetite_v2_validator.aarch64_isa.A64Instr.Movz (i !=
+                        0#u32) rd imm16 hw))
+                    else
+                      ok (some
+                        (magnetite_v2_validator.aarch64_isa.A64Instr.Movk (i !=
+                        0#u32) rd imm16 hw))
+              else
+                let i6 ← lift (w &&& 2139095040#u32)
+                if i6 = 318767104#u32
+                then
+                  let i7 ← lift (i4 &&& 63#u32)
+                  let immr ← lift (UScalar.cast .U8 i7)
+                  let i8 ← w >>> 10#i32
+                  let i9 ← lift (i8 &&& 63#u32)
+                  let imms ← lift (UScalar.cast .U8 i9)
+                  let i10 ← w >>> 31#i32
+                  let i11 ← lift (i10 &&& 1#u32)
+                  let i12 ← w >>> 22#i32
+                  let i13 ← lift (i12 &&& 1#u32)
+                  if i11 = i13
+                  then
+                    let b ←
+                      magnetite_v2_validator.aarch64_isa.sbfm_valid (i !=
+                        0#u32) immr imms
+                    if b
+                    then
+                      ok (some
+                        (magnetite_v2_validator.aarch64_isa.A64Instr.Sbfm (i !=
+                        0#u32) rd rn immr imms))
+                    else ok none
+                  else ok none
+                else
+                  let ai_op ← lift (w &&& 2143289344#u32)
+                  if ai_op = 285212672#u32
+                  then
+                    let i7 ← w >>> 10#i32
+                    let i8 ← lift (i7 &&& 4095#u32)
+                    let i9 ← lift (UScalar.cast .U16 i8)
+                    ok (some
+                      (magnetite_v2_validator.aarch64_isa.A64Instr.AddImm (i !=
+                      0#u32) rd rn i9))
+                  else
+                    if ai_op = 1358954496#u32
+                    then
+                      let i7 ← w >>> 10#i32
+                      let i8 ← lift (i7 &&& 4095#u32)
+                      let i9 ← lift (UScalar.cast .U16 i8)
+                      ok (some
+                        (magnetite_v2_validator.aarch64_isa.A64Instr.SubImm (i
+                        != 0#u32) rd rn i9))
+                    else
+                      let i7 ← lift (w &&& 14744576#u32)
+                      if i7 = 0#u32
+                      then
+                        let sr_op ← lift (w &&& 2130706432#u32)
+                        if sr_op = 704643072#u32
+                        then
+                          ok (some
+                            (magnetite_v2_validator.aarch64_isa.A64Instr.OrrReg
+                            (i != 0#u32) rd rn rm))
+                        else
+                          if sr_op = 167772160#u32
+                          then
+                            ok (some
+                              (magnetite_v2_validator.aarch64_isa.A64Instr.AndReg
+                              (i != 0#u32) rd rn rm))
+                          else
+                            if sr_op = 1241513984#u32
+                            then
+                              ok (some
+                                (magnetite_v2_validator.aarch64_isa.A64Instr.EorReg
+                                (i != 0#u32) rd rn rm))
+                            else
+                              if sr_op = 184549376#u32
+                              then
+                                ok (some
+                                  (magnetite_v2_validator.aarch64_isa.A64Instr.AddReg
+                                  (i != 0#u32) rd rn rm))
+                              else
+                                if sr_op = 1258291200#u32
+                                then
+                                  ok (some
+                                    (magnetite_v2_validator.aarch64_isa.A64Instr.SubReg
+                                    (i != 0#u32) rd rn rm))
+                                else
+                                  if sr_op = 1795162112#u32
+                                  then
+                                    ok (some
+                                      (magnetite_v2_validator.aarch64_isa.A64Instr.SubsReg
+                                      (i != 0#u32) rd rn rm))
+                                  else
+                                    let i8 ← lift (w &&& 4292934656#u32)
+                                    if i8 = 2334146560#u32
+                                    then
+                                      ok (some
+                                        (magnetite_v2_validator.aarch64_isa.A64Instr.AddExtUxtw
+                                        rd rn rm))
+                                    else
+                                      let i9 ← lift (w &&& 2145386496#u32)
+                                      if i9 = 448790528#u32
+                                      then
+                                        let i10 ← w >>> 10#i32
+                                        let opc ← lift (i10 &&& 63#u32)
+                                        if opc = 8#u32
+                                        then
+                                          ok (some
+                                            (magnetite_v2_validator.aarch64_isa.A64Instr.Lslv
+                                            (i != 0#u32) rd rn rm))
+                                        else
+                                          if opc = 9#u32
+                                          then
+                                            ok (some
+                                              (magnetite_v2_validator.aarch64_isa.A64Instr.Lsrv
+                                              (i != 0#u32) rd rn rm))
+                                          else
+                                            if opc = 10#u32
+                                            then
+                                              ok (some
+                                                (magnetite_v2_validator.aarch64_isa.A64Instr.Asrv
+                                                (i != 0#u32) rd rn rm))
+                                            else ok none
+                                      else
+                                        let i10 ← lift (w &&& 2145389568#u32)
+                                        if i10 = 444597248#u32
+                                        then
+                                          let i11 ← w >>> 12#i32
+                                          let i12 ← lift (i11 &&& 15#u32)
+                                          let cond ←
+                                            lift (UScalar.cast .U8 i12)
+                                          ok (some
+                                            (magnetite_v2_validator.aarch64_isa.A64Instr.Csinc
+                                            (i != 0#u32) rd rn rm cond))
+                                        else
+                                          let i11 ←
+                                            lift (w &&& 1056964608#u32)
+                                          if i11 = 956301312#u32
+                                          then
+                                            let size_opc ←
+                                              lift (w &&& 4290772992#u32)
+                                            let i12 ← w >>> 10#i32
+                                            let i13 ← lift (i12 &&& 4095#u32)
+                                            let imm12 ←
+                                              lift (UScalar.cast .U16 i13)
+                                            if size_opc = 4177526784#u32
+                                            then
+                                              ok (some
+                                                (magnetite_v2_validator.aarch64_isa.A64Instr.StrXImm
+                                                rd rn imm12))
+                                            else
+                                              if size_opc = 4181721088#u32
+                                              then
+                                                ok (some
+                                                  (magnetite_v2_validator.aarch64_isa.A64Instr.LdrXImm
+                                                  rd rn imm12))
+                                              else
+                                                if imm12 != 0#u16
+                                                then ok none
+                                                else
+                                                  if size_opc = 956301312#u32
+                                                  then
+                                                    ok (some
+                                                      (magnetite_v2_validator.aarch64_isa.A64Instr.Strb
+                                                      rd rn))
+                                                  else
+                                                    if size_opc = 960495616#u32
+                                                    then
+                                                      ok (some
+                                                        (magnetite_v2_validator.aarch64_isa.A64Instr.Ldrb
+                                                        rd rn))
+                                                    else
+                                                      if size_opc =
+                                                        964689920#u32
+                                                      then
+                                                        ok (some
+                                                          (magnetite_v2_validator.aarch64_isa.A64Instr.LdrsbX
+                                                          rd rn))
+                                                      else
+                                                        if size_opc =
+                                                          968884224#u32
+                                                        then
+                                                          ok (some
+                                                            (magnetite_v2_validator.aarch64_isa.A64Instr.LdrsbW
+                                                            rd rn))
+                                                        else
+                                                          if size_opc =
+                                                            2030043136#u32
+                                                          then
+                                                            ok (some
+                                                              (magnetite_v2_validator.aarch64_isa.A64Instr.Strh
+                                                              rd rn))
+                                                          else
+                                                            if size_opc =
+                                                              2034237440#u32
+                                                            then
+                                                              ok (some
+                                                                (magnetite_v2_validator.aarch64_isa.A64Instr.Ldrh
+                                                                rd rn))
+                                                            else
+                                                              if size_opc =
+                                                                2038431744#u32
+                                                              then
+                                                                ok (some
+                                                                  (magnetite_v2_validator.aarch64_isa.A64Instr.LdrshX
+                                                                  rd rn))
+                                                              else
+                                                                if size_opc =
+                                                                  2042626048#u32
+                                                                then
+                                                                  ok (some
+                                                                    (magnetite_v2_validator.aarch64_isa.A64Instr.LdrshW
+                                                                    rd rn))
+                                                                else
+                                                                  if size_opc =
+                                                                    3103784960#u32
+                                                                  then
+                                                                    ok (some
+                                                                    (magnetite_v2_validator.aarch64_isa.A64Instr.StrW
+                                                                    rd rn))
+                                                                  else
+                                                                    if size_opc
+                                                                    =
+                                                                    3107979264#u32
+                                                                    then
+                                                                    ok (some
+                                                                    (magnetite_v2_validator.aarch64_isa.A64Instr.LdrW
+                                                                    rd rn))
+                                                                    else
+                                                                    if size_opc
+                                                                    =
+                                                                    3112173568#u32
+                                                                    then
+                                                                    ok (some
+                                                                    (magnetite_v2_validator.aarch64_isa.A64Instr.LdrswX
+                                                                    rd rn))
+                                                                    else
+                                                                    ok none
+                                          else ok none
+                      else
+                        let i8 ← lift (w &&& 4292934656#u32)
+                        if i8 = 2334146560#u32
+                        then
+                          ok (some
+                            (magnetite_v2_validator.aarch64_isa.A64Instr.AddExtUxtw
+                            rd rn rm))
+                        else
+                          let i9 ← lift (w &&& 2145386496#u32)
+                          if i9 = 448790528#u32
+                          then
+                            let i10 ← w >>> 10#i32
+                            let opc ← lift (i10 &&& 63#u32)
+                            if opc = 8#u32
+                            then
+                              ok (some
+                                (magnetite_v2_validator.aarch64_isa.A64Instr.Lslv
+                                (i != 0#u32) rd rn rm))
+                            else
+                              if opc = 9#u32
+                              then
+                                ok (some
+                                  (magnetite_v2_validator.aarch64_isa.A64Instr.Lsrv
+                                  (i != 0#u32) rd rn rm))
+                              else
+                                if opc = 10#u32
+                                then
+                                  ok (some
+                                    (magnetite_v2_validator.aarch64_isa.A64Instr.Asrv
+                                    (i != 0#u32) rd rn rm))
+                                else ok none
+                          else
+                            let i10 ← lift (w &&& 2145389568#u32)
+                            if i10 = 444597248#u32
+                            then
+                              let i11 ← w >>> 12#i32
+                              let i12 ← lift (i11 &&& 15#u32)
+                              let cond ← lift (UScalar.cast .U8 i12)
+                              ok (some
+                                (magnetite_v2_validator.aarch64_isa.A64Instr.Csinc
+                                (i != 0#u32) rd rn rm cond))
+                            else
+                              let i11 ← lift (w &&& 1056964608#u32)
+                              if i11 = 956301312#u32
+                              then
+                                let size_opc ← lift (w &&& 4290772992#u32)
+                                let i12 ← w >>> 10#i32
+                                let i13 ← lift (i12 &&& 4095#u32)
+                                let imm12 ← lift (UScalar.cast .U16 i13)
+                                if size_opc = 4177526784#u32
+                                then
+                                  ok (some
+                                    (magnetite_v2_validator.aarch64_isa.A64Instr.StrXImm
+                                    rd rn imm12))
+                                else
+                                  if size_opc = 4181721088#u32
+                                  then
+                                    ok (some
+                                      (magnetite_v2_validator.aarch64_isa.A64Instr.LdrXImm
+                                      rd rn imm12))
+                                  else
+                                    if imm12 != 0#u16
+                                    then ok none
+                                    else
+                                      if size_opc = 956301312#u32
+                                      then
+                                        ok (some
+                                          (magnetite_v2_validator.aarch64_isa.A64Instr.Strb
+                                          rd rn))
+                                      else
+                                        if size_opc = 960495616#u32
+                                        then
+                                          ok (some
+                                            (magnetite_v2_validator.aarch64_isa.A64Instr.Ldrb
+                                            rd rn))
+                                        else
+                                          if size_opc = 964689920#u32
+                                          then
+                                            ok (some
+                                              (magnetite_v2_validator.aarch64_isa.A64Instr.LdrsbX
+                                              rd rn))
+                                          else
+                                            if size_opc = 968884224#u32
+                                            then
+                                              ok (some
+                                                (magnetite_v2_validator.aarch64_isa.A64Instr.LdrsbW
+                                                rd rn))
+                                            else
+                                              if size_opc = 2030043136#u32
+                                              then
+                                                ok (some
+                                                  (magnetite_v2_validator.aarch64_isa.A64Instr.Strh
+                                                  rd rn))
+                                              else
+                                                if size_opc = 2034237440#u32
+                                                then
+                                                  ok (some
+                                                    (magnetite_v2_validator.aarch64_isa.A64Instr.Ldrh
+                                                    rd rn))
+                                                else
+                                                  if size_opc = 2038431744#u32
+                                                  then
+                                                    ok (some
+                                                      (magnetite_v2_validator.aarch64_isa.A64Instr.LdrshX
+                                                      rd rn))
+                                                  else
+                                                    if size_opc =
+                                                      2042626048#u32
+                                                    then
+                                                      ok (some
+                                                        (magnetite_v2_validator.aarch64_isa.A64Instr.LdrshW
+                                                        rd rn))
+                                                    else
+                                                      if size_opc =
+                                                        3103784960#u32
+                                                      then
+                                                        ok (some
+                                                          (magnetite_v2_validator.aarch64_isa.A64Instr.StrW
+                                                          rd rn))
+                                                      else
+                                                        if size_opc =
+                                                          3107979264#u32
+                                                        then
+                                                          ok (some
+                                                            (magnetite_v2_validator.aarch64_isa.A64Instr.LdrW
+                                                            rd rn))
+                                                        else
+                                                          if size_opc =
+                                                            3112173568#u32
+                                                          then
+                                                            ok (some
+                                                              (magnetite_v2_validator.aarch64_isa.A64Instr.LdrswX
+                                                              rd rn))
+                                                          else ok none
+                              else ok none
+
+/-- [magnetite_v2_validator::aarch64_isa::decode_a64_bytes]: loop body 0:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_isa.rs', lines 713:4-727:5
+    Visibility: public -/
+@[rust_loop_body]
+def magnetite_v2_validator.aarch64_isa.decode_a64_bytes_loop.body
+  (bytes : Slice Std.U8)
+  (out : alloc.vec.Vec magnetite_v2_validator.aarch64_isa.A64Instr)
+  (off : Std.Usize) (ok1 : Bool) :
+  Result (ControlFlow ((alloc.vec.Vec
+    magnetite_v2_validator.aarch64_isa.A64Instr) × Std.Usize × Bool)
+    ((alloc.vec.Vec magnetite_v2_validator.aarch64_isa.A64Instr) × Bool))
+  := do
+  if ok1
+  then
+    let i := Slice.len bytes
+    if off < i
+    then
+      let i1 ← Slice.index_usize bytes off
+      let i2 ← lift (UScalar.cast .U32 i1)
+      let i3 ← off + 1#usize
+      let i4 ← Slice.index_usize bytes i3
+      let i5 ← lift (UScalar.cast .U32 i4)
+      let i6 ← i5 <<< 8#i32
+      let i7 ← lift (i2 ||| i6)
+      let i8 ← off + 2#usize
+      let i9 ← Slice.index_usize bytes i8
+      let i10 ← lift (UScalar.cast .U32 i9)
+      let i11 ← i10 <<< 16#i32
+      let i12 ← lift (i7 ||| i11)
+      let i13 ← off + 3#usize
+      let i14 ← Slice.index_usize bytes i13
+      let i15 ← lift (UScalar.cast .U32 i14)
+      let i16 ← i15 <<< 24#i32
+      let w ← lift (i12 ||| i16)
+      let o ← magnetite_v2_validator.aarch64_isa.decode_a64_word w
+      match o with
+      | none => ok (cont (out, off, false))
+      | some ins =>
+        let out1 ← alloc.vec.Vec.push out ins
+        let off1 ← off + 4#usize
+        ok (cont (out1, off1, ok1))
+    else ok (done (out, ok1))
+  else ok (done (out, ok1))
+
+/-- [magnetite_v2_validator::aarch64_isa::decode_a64_bytes]: loop 0:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_isa.rs', lines 713:4-727:5
+    Visibility: public -/
+@[rust_loop]
+def magnetite_v2_validator.aarch64_isa.decode_a64_bytes_loop
+  (bytes : Slice Std.U8)
+  (out : alloc.vec.Vec magnetite_v2_validator.aarch64_isa.A64Instr)
+  (off : Std.Usize) (ok1 : Bool) :
+  Result ((alloc.vec.Vec magnetite_v2_validator.aarch64_isa.A64Instr) × Bool)
+  := do
+  loop
+    (fun (out1, off1, ok2) =>
+      magnetite_v2_validator.aarch64_isa.decode_a64_bytes_loop.body bytes out1
+      off1 ok2)
+    (out, off, ok1)
+
+/-- [magnetite_v2_validator::aarch64_isa::decode_a64_bytes]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_isa.rs', lines 706:0-733:1
+    Visibility: public -/
+def magnetite_v2_validator.aarch64_isa.decode_a64_bytes
+  (bytes : Slice Std.U8) :
+  Result (Option (alloc.vec.Vec magnetite_v2_validator.aarch64_isa.A64Instr))
+  := do
+  let b ← core.slice.Slice.is_empty bytes
+  if b
+  then ok none
+  else
+    let i := Slice.len bytes
+    let i1 ← i % 4#usize
+    if i1 != 0#usize
+    then ok none
+    else
+      let (out, ok1) ←
+        magnetite_v2_validator.aarch64_isa.decode_a64_bytes_loop bytes
+          (alloc.vec.Vec.new magnetite_v2_validator.aarch64_isa.A64Instr)
+          0#usize true
+      if ok1
+      then ok (some out)
+      else ok none
+
+/-- [magnetite_v2_validator::aarch64_val::validate_aarch64_v2]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_val.rs', lines 2280:0-2295:1
+    Visibility: public -/
+def magnetite_v2_validator.aarch64_val.validate_aarch64_v2
+  (m : ModuleV2) (plan : magnetite_v2_validator.aarch64_val.AArch64Plan)
+  (code_bytes : Slice Std.U8) :
+  Result Bool
+  := do
+  let b ← validate_v2_module m
+  if b
+  then
+    let i := alloc.vec.Vec.len plan.funcs
+    let i1 := alloc.vec.Vec.len m.functions
+    if i != i1
+    then ok false
+    else
+      let i2 := alloc.vec.Vec.len m.functions
+      let i3 ←
+        lift (UScalar.cast .Usize magnetite_v2_validator.aarch64_val.NO_SYM)
+      if i2 >= i3
+      then ok false
+      else
+        let i4 := Slice.len code_bytes
+        if i4 > 65536#usize
+        then ok false
+        else
+          let o ←
+            magnetite_v2_validator.aarch64_isa.decode_a64_bytes code_bytes
+          match o with
+          | none => ok false
+          | some p =>
+            let s := alloc.vec.Vec.deref p
+            magnetite_v2_validator.aarch64_val.validate_plan_funcs_a64_at m
+              plan s 0#usize
+  else ok false
+
+/-- [magnetite_v2_validator::validate_v2_aarch64_pipeline]:
+    Source: 'crates/magnetite-v2-validator/src/lib.rs', lines 92:0-100:1
+    Visibility: public -/
+def magnetite_v2_validator.validate_v2_aarch64_pipeline
+  (orig : ModuleV2) (opt : ModuleV2)
+  (cert : magnetite_v2_validator.ir_opt.OptCert)
+  (plan : magnetite_v2_validator.aarch64_val.AArch64Plan)
+  (code_bytes : Slice Std.U8) :
+  Result Bool
+  := do
+  let b ← magnetite_v2_validator.ir_opt.validate_ir_opt orig opt cert
+  if b
+  then
+    magnetite_v2_validator.aarch64_val.validate_aarch64_v2 opt plan code_bytes
+  else ok false
+
+/-- [magnetite_v2_validator::aarch64_image::build_aarch64_v2_boot_image]:
+    Source: 'crates/magnetite-v2-validator/src/aarch64_image.rs', lines 255:0-350:1
+    Visibility: public -/
+def magnetite_v2_validator.aarch64_image.build_aarch64_v2_boot_image
+  (orig : ModuleV2) (opt : ModuleV2)
+  (cert : magnetite_v2_validator.ir_opt.OptCert)
+  (plan : magnetite_v2_validator.aarch64_val.AArch64Plan)
+  (code_bytes : Slice Std.U8)
+  (cfg : magnetite_v2_validator.aarch64_image.AArch64BootImageConfig) :
+  Result (Option magnetite_v2_validator.aarch64_image.AArch64BootImage)
+  := do
+  let b ←
+    magnetite_v2_validator.validate_v2_aarch64_pipeline orig opt cert plan
+      code_bytes
+  if b
+  then
+    let fi ← lift (UScalar.cast .Usize orig.entry_func)
+    let i := alloc.vec.Vec.len orig.functions
+    if fi >= i
+    then ok none
+    else
+      let i1 := alloc.vec.Vec.len plan.funcs
+      if fi >= i1
+      then ok none
+      else
+        let fv ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+            FunctionV2) orig.functions fi
+        let b1 ← alloc.vec.Vec.is_empty fv.blocks
+        if b1
+        then ok none
+        else
+          let afp ←
+            alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+              magnetite_v2_validator.aarch64_val.AArch64FuncPlan) plan.funcs fi
+          let i2 ← lift (UScalar.cast .U64 afp.entry_idx)
+          let i3 ← i2 * 4#u64
+          let i4 := Slice.len code_bytes
+          let i5 ← lift (UScalar.cast .U64 i4)
+          if i3 >= i5
+          then ok none
+          else
+            if afp.entry_idx >= 33554430#u32
+            then ok none
+            else
+              let bv ←
+                alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                  BlockV2) fv.blocks 0#usize
+              let i6 := alloc.vec.Vec.len bv.params
+              let arg_count ← lift (UScalar.cast .U32 i6)
+              let max_args ←
+                if orig.mem_size > 0#u32
+                then ok 7#u32
+                else ok 8#u32
+              if arg_count > max_args
+              then ok none
+              else
+                let o ←
+                  magnetite_v2_validator.aarch64_image.aarch64_static_peak_stack_v2
+                    orig plan fi
+                match o with
+                | none => ok none
+                | some p =>
+                  let i7 ← lift (UScalar.cast .U64 p)
+                  if i7 > cfg.stack_budget
+                  then ok none
+                  else
+                    let i8 ← cfg.image_base % 4#u64
+                    if i8 != 0#u64
+                    then ok none
+                    else
+                      let i9 ← cfg.stack_top % 16#u64
+                      if i9 != 0#u64
+                      then ok none
+                      else
+                        let i10 ← cfg.mem_base % 8#u64
+                        if i10 != 0#u64
+                        then ok none
+                        else
+                          let i11 ← cfg.args_base % 8#u64
+                          if i11 != 0#u64
+                          then ok none
+                          else
+                            if cfg.stack_budget > cfg.stack_top
+                            then ok none
+                            else
+                              let setup_instrs ←
+                                magnetite_v2_validator.aarch64_image.boot_setup_instr_count
+                                  (orig.mem_size > 0#u32) arg_count
+                              let i12 ← setup_instrs + 1#u32
+                              let halt_offset ← i12 * 4#u32
+                              let i13 ← setup_instrs + 2#u32
+                              let stub_bytes_len ← i13 * 4#u32
+                              let i14 ←
+                                lift (UScalar.cast .U64 stub_bytes_len)
+                              let i15 := Slice.len code_bytes
+                              let i16 ← lift (UScalar.cast .U64 i15)
+                              let img_size ← i14 + i16
+                              let i17 ← core.num.U64.MAX - cfg.image_base
+                              if img_size > i17
+                              then ok none
+                              else
+                                let img_hi ← cfg.image_base + img_size
+                                let stk_lo ← cfg.stack_top - cfg.stack_budget
+                                let mem_size ←
+                                  lift (UScalar.cast .U64 orig.mem_size)
+                                let i18 ← core.num.U64.MAX - cfg.mem_base
+                                if mem_size > i18
+                                then ok none
+                                else
+                                  let mem_hi ← cfg.mem_base + mem_size
+                                  let i19 ←
+                                    lift (UScalar.cast .U64 arg_count)
+                                  let arg_bytes ← i19 * 8#u64
+                                  let i20 ← core.num.U64.MAX - cfg.args_base
+                                  if arg_bytes > i20
+                                  then ok none
+                                  else
+                                    let arg_hi ← cfg.args_base + arg_bytes
+                                    let b2 ←
+                                      magnetite_v2_validator.aarch64_image.regions_disjoint
+                                        cfg.image_base img_hi stk_lo
+                                        cfg.stack_top
+                                    if b2
+                                    then
+                                      let b3 ←
+                                        magnetite_v2_validator.aarch64_image.regions_disjoint
+                                          cfg.image_base img_hi cfg.mem_base
+                                          mem_hi
+                                      if b3
+                                      then
+                                        let b4 ←
+                                          magnetite_v2_validator.aarch64_image.regions_disjoint
+                                            cfg.mem_base mem_hi stk_lo
+                                            cfg.stack_top
+                                        if b4
+                                        then
+                                          let b5 ←
+                                            magnetite_v2_validator.aarch64_image.regions_disjoint
+                                              cfg.args_base arg_hi
+                                              cfg.image_base img_hi
+                                          if b5
+                                          then
+                                            let b6 ←
+                                              magnetite_v2_validator.aarch64_image.regions_disjoint
+                                                cfg.args_base arg_hi stk_lo
+                                                cfg.stack_top
+                                            if b6
+                                            then
+                                              let b7 ←
+                                                magnetite_v2_validator.aarch64_image.regions_disjoint
+                                                  cfg.args_base arg_hi
+                                                  cfg.mem_base mem_hi
+                                              if b7
+                                              then
+                                                let image_bytes ←
+                                                  magnetite_v2_validator.aarch64_image.emit_aarch64_boot_stub_bytes
+                                                    cfg afp.entry_idx
+                                                    (orig.mem_size > 0#u32)
+                                                    arg_count
+                                                let image_bytes1 ←
+                                                  magnetite_v2_validator.aarch64_image.append_bytes
+                                                    image_bytes code_bytes
+                                                ok (some
+                                                  {
+                                                    image_bytes := image_bytes1,
+                                                    stub_bytes_len,
+                                                    halt_offset,
+                                                    static_peak_stack := p,
+                                                    arg_count
+                                                  })
+                                              else ok none
+                                            else ok none
+                                          else ok none
+                                        else ok none
+                                      else ok none
+                                    else ok none
+  else ok none
+
+/-- [magnetite_v2_validator::ir_opt::IrBranchOutcome]
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 99:0-110:1
+    Visibility: public -/
+@[discriminant isize]
+inductive magnetite_v2_validator.ir_opt.IrBranchOutcome where
+| Surviving : Std.U32 → magnetite_v2_validator.ir_opt.IrBranchOutcome
+| ConstantFolded : Bool → magnetite_v2_validator.ir_opt.IrBranchOutcome
+| SameTargetFolded : magnetite_v2_validator.ir_opt.IrBranchOutcome
+| JumpThreaded : magnetite_v2_validator.ir_opt.IrBranchOutcome
+| DeadBlock : magnetite_v2_validator.ir_opt.IrBranchOutcome
+
+/-- [magnetite_v2_validator::ir_opt::IrBranchProvenance]
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 114:0-118:1
+    Visibility: public -/
+structure magnetite_v2_validator.ir_opt.IrBranchProvenance where
+  func_idx : Std.U32
+  orig_block : Std.U32
+  outcome : magnetite_v2_validator.ir_opt.IrBranchOutcome
 
 /-- [magnetite_v2_validator::ir_opt::classify_orig_brif_cond]:
     Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1770:0-1827:1 -/
@@ -13714,7 +21136,7 @@ def magnetite_v2_validator.rv32i_val.validate_rv32i_v2
   else ok false
 
 /-- [magnetite_v2_validator::validate_v2_pipeline]:
-    Source: 'crates/magnetite-v2-validator/src/lib.rs', lines 57:0-65:1
+    Source: 'crates/magnetite-v2-validator/src/lib.rs', lines 76:0-84:1
     Visibility: public -/
 def magnetite_v2_validator.validate_v2_pipeline
   (orig : ModuleV2) (opt : ModuleV2)
@@ -20312,7 +27734,7 @@ def magnetite_v2_validator.wasm_val.validate_wasm_v2
   else ok false
 
 /-- [magnetite_v2_validator::validate_v2_wasm_pipeline]:
-    Source: 'crates/magnetite-v2-validator/src/lib.rs', lines 72:0-80:1
+    Source: 'crates/magnetite-v2-validator/src/lib.rs', lines 107:0-115:1
     Visibility: public -/
 def magnetite_v2_validator.validate_v2_wasm_pipeline
   (orig : ModuleV2) (opt : ModuleV2)

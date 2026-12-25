@@ -127,6 +127,10 @@ V2_ROOTS=(
   magnetite_v2_validator::wasm_bin::decode_wasm_v2_module
   magnetite_v2_validator::wasm_val::validate_wasm_v2
   magnetite_v2_validator::validate_v2_wasm_pipeline
+  magnetite_v2_validator::aarch64_isa::decode_a64_bytes
+  magnetite_v2_validator::aarch64_val::validate_aarch64_v2
+  magnetite_v2_validator::validate_v2_aarch64_pipeline
+  magnetite_v2_validator::aarch64_image::build_aarch64_v2_boot_image
 )
 V2_START_FROM=()
 for root in "${V2_ROOTS[@]}"; do

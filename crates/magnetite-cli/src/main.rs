@@ -8,6 +8,11 @@ use magnetite_cli::cert::{
     render_lean_certificate, render_manifest_json, render_rv32i_lean_certificate,
     render_rv32i_manifest_json,
 };
+use magnetite_cli::cert_aarch64_v2::{
+    compute_aarch64_static_peak_stack, render_aarch64_v2_boot_lean_certificate,
+    render_aarch64_v2_boot_manifest_json, render_aarch64_v2_lean_certificate,
+    render_aarch64_v2_manifest_json, DEFAULT_AARCH64_BOOT_IMAGE_CONFIG,
+};
 use magnetite_cli::cert_v2::{
     compute_static_peak_stack, render_rv32i_v2_boot_lean_certificate,
     render_rv32i_v2_boot_manifest_json, render_rv32i_v2_lean_certificate,
@@ -23,8 +28,8 @@ use magnetite_ir_v2::{decode_module_v2, encode_module_v2};
 use magnetite_rv32i_core::{
     compile_module_with_config as compile_rv32i_with_config, Rv32iConfig,
 };
-use magnetite_v2_opt::{compile_v2_verified, compile_v2_wasm_verified};
-use magnetite_v2_validator::build_rv32i_v2_boot_image;
+use magnetite_v2_opt::{compile_v2_aarch64_verified, compile_v2_verified, compile_v2_wasm_verified};
+use magnetite_v2_validator::{build_aarch64_v2_boot_image, build_rv32i_v2_boot_image};
 use magnetite_wasm_core::{compile_module_with_config, CompileConfig};
 
 fn parse_u32_flag(flag: &str, s: &str) -> u32 {
@@ -39,9 +44,21 @@ fn parse_u32_flag(flag: &str, s: &str) -> u32 {
     })
 }
 
+fn parse_u64_flag(flag: &str, s: &str) -> u64 {
+    let res = if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+        u64::from_str_radix(hex, 16)
+    } else {
+        s.parse::<u64>()
+    };
+    res.unwrap_or_else(|_| {
+        eprintln!("ERROR: invalid u64 value '{s}' for {flag}");
+        process::exit(2);
+    })
+}
+
 fn usage() -> ! {
     eprintln!(
-        "magnetite-cli — Verified MiniIR v1/v2 -> WebAssembly Core 1.0 & RV32I compiler\n\
+        "magnetite-cli — Verified MiniIR v1/v2 -> WebAssembly Core 1.0, RV32I & AArch64 compiler\n\
          \n\
          USAGE:\n\
            magnetite-cli list\n\
@@ -49,7 +66,8 @@ fn usage() -> ! {
            magnetite-cli compile <example-name> --out-wasm <file.wasm> [--out-manifest <file.json>] [--emit-cert <file.lean> --cert-ns <Lean.Namespace>]\n\
            magnetite-cli compile-rv32i <example-name> [--out-bin <file.bin>] [--out-elf <file.elf>] [--out-manifest <file.json>] [--emit-cert <file.lean> --cert-ns <Lean.Namespace>]\n\
            magnetite-cli compile-rv32i-v2 (<example-name> | --in-ir <file.mni2>) [--dump-ir <file.mni2>] [--out-bin <file.bin>] [--out-elf <file.elf>] [--out-manifest <file.json>] [--emit-cert <file.lean> --cert-ns <Lean.Namespace>] [--out-boot-img <file.bin>] [--out-boot-manifest <file.json>] [--emit-boot-cert <file.lean> --boot-cert-ns <Lean.Namespace>] [--image-base <u32>] [--stack-top <u32>] [--stack-budget <u32>] [--mem-base <u32>] [--args-base <u32>]\n\
-           magnetite-cli compile-wasm-v2 (<example-name> | --in-ir <file.mni2>) [--dump-ir <file.mni2>] [--out-wasm <file.wasm>] [--out-manifest <file.json>] [--emit-cert <file.lean> --cert-ns <Lean.Namespace>]\n"
+           magnetite-cli compile-wasm-v2 (<example-name> | --in-ir <file.mni2>) [--dump-ir <file.mni2>] [--out-wasm <file.wasm>] [--out-manifest <file.json>] [--emit-cert <file.lean> --cert-ns <Lean.Namespace>]\n\
+           magnetite-cli compile-aarch64-v2 (<example-name> | --in-ir <file.mni2>) [--dump-ir <file.mni2>] [--out-bin <file.bin>] [--out-manifest <file.json>] [--emit-cert <file.lean> --cert-ns <Lean.Namespace>] [--out-boot-img <file.bin>] [--out-boot-manifest <file.json>] [--emit-boot-cert <file.lean> --boot-cert-ns <Lean.Namespace>] [--image-base <u64>] [--stack-top <u64>] [--stack-budget <u64>] [--mem-base <u64>] [--args-base <u64>]\n"
     );
     process::exit(2);
 }
@@ -685,6 +703,261 @@ fn main() {
                 let lean_cert = render_wasm_v2_lean_certificate(&cert_ns, &module, &art);
                 fs::write(&path, lean_cert).expect("write Wasm v2 Lean 4 certificate");
                 println!("Wrote {}", path.display());
+            }
+        }
+        "compile-aarch64-v2" => {
+            if args.len() < 2 {
+                usage();
+            }
+
+            let mut example_name_opt: Option<String> = None;
+            let mut in_ir: Option<PathBuf> = None;
+            let mut dump_ir: Option<PathBuf> = None;
+            let mut out_bin: Option<PathBuf> = None;
+            let mut out_manifest: Option<PathBuf> = None;
+            let mut out_cert: Option<PathBuf> = None;
+            let mut cert_ns = String::from("Magnetite.Certificates.SampleAArch64V2Cert");
+            let mut out_boot_img: Option<PathBuf> = None;
+            let mut out_boot_manifest: Option<PathBuf> = None;
+            let mut out_boot_cert: Option<PathBuf> = None;
+            let mut boot_cert_ns = String::from("Magnetite.Certificates.SampleAArch64V2BootCert");
+            let mut boot_cfg = DEFAULT_AARCH64_BOOT_IMAGE_CONFIG;
+
+            let mut i = 1;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--in-ir" => {
+                        i += 1;
+                        in_ir = Some(PathBuf::from(args.get(i).unwrap_or_else(|| usage())));
+                    }
+                    "--dump-ir" => {
+                        i += 1;
+                        dump_ir = Some(PathBuf::from(args.get(i).unwrap_or_else(|| usage())));
+                    }
+                    "--out-bin" => {
+                        i += 1;
+                        out_bin = Some(PathBuf::from(args.get(i).unwrap_or_else(|| usage())));
+                    }
+                    "--out-manifest" => {
+                        i += 1;
+                        out_manifest = Some(PathBuf::from(args.get(i).unwrap_or_else(|| usage())));
+                    }
+                    "--emit-cert" => {
+                        i += 1;
+                        out_cert = Some(PathBuf::from(args.get(i).unwrap_or_else(|| usage())));
+                    }
+                    "--cert-ns" => {
+                        i += 1;
+                        cert_ns = args.get(i).unwrap_or_else(|| usage()).clone();
+                    }
+                    "--out-boot-img" => {
+                        i += 1;
+                        out_boot_img = Some(PathBuf::from(args.get(i).unwrap_or_else(|| usage())));
+                    }
+                    "--out-boot-manifest" => {
+                        i += 1;
+                        out_boot_manifest =
+                            Some(PathBuf::from(args.get(i).unwrap_or_else(|| usage())));
+                    }
+                    "--emit-boot-cert" => {
+                        i += 1;
+                        out_boot_cert = Some(PathBuf::from(args.get(i).unwrap_or_else(|| usage())));
+                    }
+                    "--boot-cert-ns" => {
+                        i += 1;
+                        boot_cert_ns = args.get(i).unwrap_or_else(|| usage()).clone();
+                    }
+                    "--image-base" => {
+                        i += 1;
+                        boot_cfg.image_base =
+                            parse_u64_flag("--image-base", args.get(i).unwrap_or_else(|| usage()));
+                    }
+                    "--stack-top" => {
+                        i += 1;
+                        boot_cfg.stack_top =
+                            parse_u64_flag("--stack-top", args.get(i).unwrap_or_else(|| usage()));
+                    }
+                    "--stack-budget" => {
+                        i += 1;
+                        boot_cfg.stack_budget = parse_u64_flag(
+                            "--stack-budget",
+                            args.get(i).unwrap_or_else(|| usage()),
+                        );
+                    }
+                    "--mem-base" => {
+                        i += 1;
+                        boot_cfg.mem_base =
+                            parse_u64_flag("--mem-base", args.get(i).unwrap_or_else(|| usage()));
+                    }
+                    "--args-base" => {
+                        i += 1;
+                        boot_cfg.args_base =
+                            parse_u64_flag("--args-base", args.get(i).unwrap_or_else(|| usage()));
+                    }
+                    other if !other.starts_with('-') && example_name_opt.is_none() => {
+                        example_name_opt = Some(other.to_string());
+                    }
+                    other => {
+                        eprintln!("ERROR: unrecognized argument '{other}'");
+                        usage();
+                    }
+                }
+                i += 1;
+            }
+
+            let (artifact_name, module) = match (example_name_opt, in_ir) {
+                (Some(_), Some(_)) => {
+                    eprintln!("ERROR: cannot specify both a built-in example name and --in-ir");
+                    process::exit(2);
+                }
+                (None, None) => {
+                    eprintln!("ERROR: expected either a built-in example name or --in-ir <file.mni2>");
+                    usage();
+                }
+                (Some(name), None) => {
+                    let m = find_example_v2(&name).unwrap_or_else(|| {
+                        eprintln!(
+                            "ERROR: unknown MiniIR v2 example '{name}'. Run `magnetite-cli list-v2`."
+                        );
+                        process::exit(1);
+                    });
+                    (name, m)
+                }
+                (None, Some(path)) => {
+                    let bytes = fs::read(&path).unwrap_or_else(|e| {
+                        eprintln!("ERROR: failed to read --in-ir '{}': {e}", path.display());
+                        process::exit(1);
+                    });
+                    let m = decode_module_v2(&bytes).unwrap_or_else(|| {
+                        eprintln!(
+                            "ERROR: failed to decode MiniIR v2 binary '{}' (bad magic/version, unknown feature_flags, or malformed payload)",
+                            path.display()
+                        );
+                        process::exit(1);
+                    });
+                    let stem = path
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or("external_ir")
+                        .to_string();
+                    (stem, m)
+                }
+            };
+            let example_name = artifact_name.as_str();
+
+            // Fail-closed: run Gate 1 + Gate 2 BEFORE writing --dump-ir or any output.
+            let art = compile_v2_aarch64_verified(&module).unwrap_or_else(|e| {
+                eprintln!(
+                    "ERROR: MiniIR v2 verified AArch64 pipeline rejected compilation with {e:?}"
+                );
+                process::exit(1);
+            });
+
+            if let Some(path) = dump_ir {
+                ensure_parent_dir(&path);
+                let ir_bytes = encode_module_v2(&module);
+                fs::write(&path, &ir_bytes).expect("write --dump-ir .mni2 artifact");
+                println!(
+                    "Wrote {} ({} bytes, sha256={})",
+                    path.display(),
+                    ir_bytes.len(),
+                    magnetite_cli::sha256::sha256_hex(&ir_bytes)
+                );
+            }
+
+            let static_peak = compute_aarch64_static_peak_stack(
+                &module,
+                &art.plan,
+                module.entry_func as usize,
+            );
+
+            if let Some(path) = out_bin {
+                ensure_parent_dir(&path);
+                fs::write(&path, &art.code_bytes).expect("write AArch64 .bin artifact");
+                println!(
+                    "Wrote {} ({} bytes, {} instrs, static_peak={:?}, sha256={})",
+                    path.display(),
+                    art.code_bytes.len(),
+                    art.code_bytes.len() / 4,
+                    static_peak,
+                    magnetite_cli::sha256::sha256_hex(&art.code_bytes)
+                );
+            }
+
+            if let Some(path) = out_manifest {
+                ensure_parent_dir(&path);
+                let manifest =
+                    render_aarch64_v2_manifest_json(example_name, &module, &art, static_peak);
+                fs::write(&path, manifest).expect("write AArch64 v2 manifest");
+                println!("Wrote {}", path.display());
+            }
+
+            if let Some(path) = out_cert {
+                ensure_parent_dir(&path);
+                let lean_cert =
+                    render_aarch64_v2_lean_certificate(&cert_ns, &module, &art, static_peak);
+                fs::write(&path, lean_cert).expect("write AArch64 v2 Lean 4 certificate");
+                println!("Wrote {}", path.display());
+            }
+
+            if out_boot_img.is_some() || out_boot_manifest.is_some() || out_boot_cert.is_some() {
+                let boot_img = build_aarch64_v2_boot_image(
+                    &module,
+                    &art.opt_module,
+                    &art.opt_cert,
+                    &art.plan,
+                    &art.code_bytes,
+                    boot_cfg,
+                )
+                .unwrap_or_else(|| {
+                    eprintln!(
+                        "ERROR: verified AArch64 boot-image builder rejected '{example_name}' under {boot_cfg:?}"
+                    );
+                    process::exit(1);
+                });
+
+                if let Some(path) = out_boot_img {
+                    ensure_parent_dir(&path);
+                    fs::write(&path, &boot_img.image_bytes).expect("write AArch64 boot image .bin");
+                    println!(
+                        "Wrote {} ({} bytes = {} stub + {} code, halt_pc=0x{:016x}, static_peak={} bytes, sha256={})",
+                        path.display(),
+                        boot_img.image_bytes.len(),
+                        boot_img.stub_bytes_len,
+                        art.code_bytes.len(),
+                        boot_cfg.image_base.wrapping_add(boot_img.halt_offset as u64),
+                        boot_img.static_peak_stack,
+                        magnetite_cli::sha256::sha256_hex(&boot_img.image_bytes)
+                    );
+                }
+
+                if let Some(path) = out_boot_manifest {
+                    ensure_parent_dir(&path);
+                    let manifest = render_aarch64_v2_boot_manifest_json(
+                        example_name,
+                        &module,
+                        &art,
+                        boot_cfg,
+                        &boot_img,
+                    );
+                    fs::write(&path, manifest).expect("write AArch64 boot-image manifest");
+                    println!("Wrote {}", path.display());
+                }
+
+                if let Some(path) = out_boot_cert {
+                    ensure_parent_dir(&path);
+                    let lean_cert = render_aarch64_v2_boot_lean_certificate(
+                        &boot_cert_ns,
+                        &module,
+                        &art,
+                        boot_cfg,
+                        &boot_img,
+                    );
+                    fs::write(&path, lean_cert)
+                        .expect("write AArch64 boot-image Lean 4 certificate");
+                    println!("Wrote {}", path.display());
+                }
             }
         }
         _ => usage(),
