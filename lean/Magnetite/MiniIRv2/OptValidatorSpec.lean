@@ -33,6 +33,7 @@ inductive CanonTerm where
   | brIf (cond : Nat) (thenTarget : Nat) (thenArgs : List Nat)
          (elseTarget : Nat) (elseArgs : List Nat)
   | ret  (val : Nat)
+  | trap
   deriving Repr, DecidableEq
 
 /-- Per-block Gate 1 optimization witness rule (extensible for future CFG/loop passes). -/
@@ -508,9 +509,7 @@ def symExecBlockBody (m : ModuleV2) (b : BlockV2) (nodes : List SymNode)
           match vm2[val]?, vd2[val]? with
           | some sv, some true => some (nodes2, effs, .ret sv)
           | _, _ => none
-      -- Gate 1 has no trap case in the verified spec yet: reject rather than certify a
-      -- partially modelled abort (mirrors `sym_exec_block_body` in the extracted validator).
-      | .trap => none
+      | .trap => some (nodes2, effs, .trap)
 
 def symExecBlock (m : ModuleV2) (f : FunctionV2) (b : BlockV2) (nodes : List SymNode) :
     Option (List SymNode × List SymEffect × CanonTerm) :=
@@ -564,6 +563,9 @@ def remapOrigTerm (origM : ModuleV2) (origF : FunctionV2) (fcert : OptFuncCert)
   match origTerm with
   | .ret val =>
       if edge1Hops.isEmpty && edge2Hops.isEmpty then some (nodes, .ret val)
+      else none
+  | .trap =>
+      if edge1Hops.isEmpty && edge2Hops.isEmpty then some (nodes, .trap)
       else none
   | .jump target args =>
       if !edge2Hops.isEmpty then none

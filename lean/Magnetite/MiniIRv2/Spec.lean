@@ -419,8 +419,8 @@ def validateFunctionV2 (m : ModuleV2) (f : FunctionV2) : Bool :=
 def validateModuleV2 (m : ModuleV2) : Bool :=
   m.version == miniIrV2Version &&
   -- No flag bit outside the single allocated one (bit 0) may be set, which is the
-  -- Rust `(feature_flags & !KNOWN_FEATURE_FLAGS) != 0` rejection, spelled in `Nat`.
-  m.featureFlags &&& 4294967294 == 0 &&
+  -- Rust `(feature_flags & !KNOWN_FEATURE_FLAGS) != 0` rejection (tightened to `Nat`).
+  decide (m.featureFlags ≤ 1) &&
   !m.functions.isEmpty &&
   m.entryFunc < m.functions.length &&
   m.functions.all (validateFunctionV2 m)
@@ -713,6 +713,8 @@ def evalV2CorePeak (frameWeight : Nat → Nat) (m : ModuleV2) (fuel : Nat) (mem 
                             | .error _ => 0
                             | .ok cenv =>
                                 match evalV2Core m fuel' mem (.block callee 0 cenv) with
+                                | .error .trapped =>
+                                    frameWeight callee + evalV2CorePeak frameWeight m fuel' mem (.block callee 0 cenv)
                                 | .error _ => 0
                                 | .ok (retVal, mem2, remFuel) =>
                                     max (frameWeight callee + evalV2CorePeak frameWeight m fuel' mem (.block callee 0 cenv))
@@ -898,7 +900,13 @@ private theorem evalV2CorePeak_mono_aux {w1 w2 : Nat → Nat} (m : ModuleV2)
                                   | ok cenv =>
                                       dsimp only
                                       cases evalV2Core m fuel' mem (.block callee 0 cenv) with
-                                      | error _ => exact Nat.le_refl 0
+                                      | error e =>
+                                          cases e with
+                                          | trapped =>
+                                              dsimp only
+                                              have hlt : callee < m.functions.length := (List.getElem?_eq_some_iff.mp hcf).1
+                                              exact Nat.add_le_add (hle callee hlt) ((ihF fuel' (by omega)).2 callee 0 cenv mem)
+                                          | _ => exact Nat.le_refl 0
                                       | ok res =>
                                           rcases res with ⟨retVal, mem2, remFuel⟩
                                           dsimp only
@@ -1090,7 +1098,12 @@ private theorem evalV2CorePeak_mul_aux (w : Nat → Nat) (c : Nat) (m : ModuleV2
                                   | ok cenv =>
                                       dsimp only
                                       cases evalV2Core m fuel' mem (.block callee 0 cenv) with
-                                      | error _ => simp
+                                      | error e =>
+                                          cases e with
+                                          | trapped =>
+                                              dsimp only
+                                              rw [(ihF fuel' (by omega)).2 callee 0 cenv mem, ← Nat.add_mul]
+                                          | _ => simp
                                       | ok res =>
                                           rcases res with ⟨retVal, mem2, remFuel⟩
                                           dsimp only
@@ -1375,7 +1388,19 @@ private theorem evalV2CorePeak_le_of_callees_bounded (w : Nat → Nat) (m : Modu
                                   | ok cenv =>
                                       dsimp only
                                       cases evalV2Core m fuel' mem (.block callee 0 cenv) with
-                                      | error _ => exact Nat.zero_le sub
+                                      | error e =>
+                                          cases e with
+                                          | trapped =>
+                                              dsimp only
+                                              have hMemCallee : callee ∈ funcDirectCallees f :=
+                                                mem_funcDirectCallees_of_call hb (hsub _ (List.mem_cons_self ..))
+                                              have hfp := hCallees callee hMemCallee callArgs mem (fuel' + 1)
+                                              unfold evalFuncV2Peak at hfp
+                                              rw [hcf] at hfp; dsimp only at hfp
+                                              rw [hcb0] at hfp; dsimp only at hfp
+                                              rw [hbind] at hfp; dsimp only at hfp
+                                              exact hfp
+                                          | _ => exact Nat.zero_le sub
                                       | ok res =>
                                           rcases res with ⟨retVal, mem2, remFuel⟩
                                           dsimp only
@@ -1674,7 +1699,13 @@ private theorem evalV2CorePeak_const1_le_fuel (m : ModuleV2) :
                                   | ok cenv =>
                                       dsimp only
                                       cases evalV2Core m fuel' mem (.block callee 0 cenv) with
-                                      | error _ => exact Nat.zero_le _
+                                      | error e =>
+                                          cases e with
+                                          | trapped =>
+                                              dsimp only
+                                              have hCall := (ihF fuel' (by omega)).2 callee 0 cenv mem
+                                              omega
+                                          | _ => exact Nat.zero_le _
                                       | ok res =>
                                           rcases res with ⟨retVal, mem2, remFuel⟩
                                           dsimp only

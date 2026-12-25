@@ -5,9 +5,9 @@
 //! changes, no optimizer-interface changes, and remain covered by both verified
 //! backend gates (Gate 1 `validate_ir_opt`, Gate 2 `validate_rv32i_v2`).
 //!
-//! `UDiv` and `URem` have a nonzero-divisor precondition. The MIR lowering only
-//! emits them after Rust's division panic checks have been elided, so a zero
-//! divisor can never reach these helpers from a compilable program.
+//! `UDiv` and `URem` have a nonzero-divisor precondition. The MIR lowering guards
+//! them either via Rust's `Assert` check lowered to `TermV2::Trap` (dynamic divisors)
+//! or via MIR optimization having proved the divisor nonzero (constant divisors).
 //!
 //! Every helper is `O(width)` in executed instructions and is bit-exact modulo
 //! `2^width`, which is exactly the semantics of `wrapping_mul`, `unchecked_mul`,
@@ -476,33 +476,158 @@ mod tests {
             .value
     }
 
-    fn check_mul(ty: IntTy, a: u64, b: u64) {
+    fn check_mul_in(module: &ModuleV2, idx: u32, ty: IntTy, a: u64, b: u64) {
         let mask = ty.mask();
         let expected = a.wrapping_mul(b) & mask;
-        assert_eq!(
-            eval(ArithKind::Mul, ty, a, b),
-            expected,
-            "Mul/{a} * {b} @ {} bits",
-            ty.bit_width()
-        );
+        let args = vec![a & mask, b & mask];
+        let got = eval_v2_module(module, idx, &args, &[], FUEL)
+            .unwrap_or_else(|e| panic!("Mul/{} eval failed: {e:?}", ty.bit_width()))
+            .value;
+        assert_eq!(got, expected, "Mul/{a} * {b} @ {} bits", ty.bit_width());
     }
 
-    fn check_div_rem(ty: IntTy, a: u64, b: u64) {
+    fn check_div_rem_in(
+        udiv_mod: &ModuleV2,
+        urem_mod: &ModuleV2,
+        idx: u32,
+        ty: IntTy,
+        a: u64,
+        b: u64,
+    ) {
         assert_ne!(b, 0, "the UDiv/URem precondition is a nonzero divisor");
         let (a, b) = (a & ty.mask(), b & ty.mask());
         assert_ne!(b, 0);
-        assert_eq!(
-            eval(ArithKind::UDiv, ty, a, b),
-            a / b,
-            "UDiv/{a} / {b} @ {} bits",
-            ty.bit_width()
-        );
-        assert_eq!(
-            eval(ArithKind::URem, ty, a, b),
-            a % b,
-            "URem/{a} % {b} @ {} bits",
-            ty.bit_width()
-        );
+        let args = vec![a, b];
+        let q = eval_v2_module(udiv_mod, idx, &args, &[], FUEL)
+            .unwrap_or_else(|e| panic!("UDiv/{} eval failed: {e:?}", ty.bit_width()))
+            .value;
+        assert_eq!(q, a / b, "UDiv/{a} / {b} @ {} bits", ty.bit_width());
+        let r = eval_v2_module(urem_mod, idx, &args, &[], FUEL)
+            .unwrap_or_else(|e| panic!("URem/{} eval failed: {e:?}", ty.bit_width()))
+            .value;
+        assert_eq!(r, a % b, "URem/{a} % {b} @ {} bits", ty.bit_width());
+    }
+
+    /// Build a standalone MiniIR v2 wrapper around the unsigned div/rem helper that
+    /// matches `mir_lower::FnLowerCtx::emit_div_rem` for signed types.
+    fn signed_div_rem_module(ty: IntTy, remainder: bool) -> (ModuleV2, u32) {
+        assert!(ty.is_signed());
+        let unsigned_ty = unsigned_for(ty);
+        let mut helpers = ArithHelpers::new(1);
+        let kind = if remainder {
+            ArithKind::URem
+        } else {
+            ArithKind::UDiv
+        };
+        let callee = helpers.get_or_insert(kind, ty.bit_width());
+        let (mut functions, _, _, _) = helpers.finish();
+
+        let mut b = Builder::new(ty);
+        let mut instrs = Vec::new();
+        let top_shift = b.konst(&mut instrs, ty.bit_width() as u64 - 1);
+        let neg_lhs = b.bin(&mut instrs, BinOpV2::ShrS, 0, top_shift);
+        let neg_rhs = b.bin(&mut instrs, BinOpV2::ShrS, 1, top_shift);
+        let abs_lhs = b.bin(&mut instrs, BinOpV2::Xor, 0, neg_lhs);
+        let abs_lhs = b.bin(&mut instrs, BinOpV2::Sub, abs_lhs, neg_lhs);
+        let abs_rhs = b.bin(&mut instrs, BinOpV2::Xor, 1, neg_rhs);
+        let abs_rhs = b.bin(&mut instrs, BinOpV2::Sub, abs_rhs, neg_rhs);
+
+        let u_lhs = b.val(unsigned_ty);
+        instrs.push(InstrV2::Cast {
+            dst: u_lhs,
+            op: magnetite_ir_v2::CastOp::Bitcast,
+            src_ty: ty,
+            dst_ty: unsigned_ty,
+            src: abs_lhs,
+        });
+        let u_rhs = b.val(unsigned_ty);
+        instrs.push(InstrV2::Cast {
+            dst: u_rhs,
+            op: magnetite_ir_v2::CastOp::Bitcast,
+            src_ty: ty,
+            dst_ty: unsigned_ty,
+            src: abs_rhs,
+        });
+        let u_res = b.val(unsigned_ty);
+        instrs.push(InstrV2::Call {
+            dst: u_res,
+            callee,
+            args: vec![u_lhs, u_rhs],
+        });
+        let s_res = b.val(ty);
+        instrs.push(InstrV2::Cast {
+            dst: s_res,
+            op: magnetite_ir_v2::CastOp::Bitcast,
+            src_ty: unsigned_ty,
+            dst_ty: ty,
+            src: u_res,
+        });
+        let mask = if remainder {
+            neg_lhs
+        } else {
+            b.bin(&mut instrs, BinOpV2::Xor, neg_lhs, neg_rhs)
+        };
+        let flipped = b.bin(&mut instrs, BinOpV2::Xor, s_res, mask);
+        let out = b.bin(&mut instrs, BinOpV2::Sub, flipped, mask);
+
+        let wrapper = FunctionV2 {
+            name: b"signed_div_rem".to_vec(),
+            value_types: b.value_types,
+            param_count: 2,
+            ret_ty: ty,
+            blocks: vec![BlockV2 {
+                params: vec![0, 1],
+                instrs,
+                term: TermV2::Return { val: out },
+            }],
+        };
+        let mut all_funcs = vec![wrapper];
+        all_funcs.append(&mut functions);
+        let module = ModuleV2 {
+            version: MINI_IR_V2_VERSION,
+            feature_flags: 0,
+            mem_size: 0,
+            entry_func: 0,
+            functions: all_funcs,
+        };
+        assert!(validate_v2_module(&module));
+        (module, 0)
+    }
+
+    fn check_sdiv_srem_in(
+        sdiv_mod: &ModuleV2,
+        srem_mod: &ModuleV2,
+        idx: u32,
+        ty: IntTy,
+        a: i64,
+        b: i64,
+    ) {
+        let mask = ty.mask();
+        let args = vec![(a as u64) & mask, (b as u64) & mask];
+        let q = eval_v2_module(sdiv_mod, idx, &args, &[], FUEL)
+            .unwrap_or_else(|e| panic!("SDiv/{} eval failed: {e:?}", ty.bit_width()))
+            .value;
+        let r = eval_v2_module(srem_mod, idx, &args, &[], FUEL)
+            .unwrap_or_else(|e| panic!("SRem/{} eval failed: {e:?}", ty.bit_width()))
+            .value;
+        let (exp_q, exp_r) = match ty {
+            IntTy::I8 => {
+                let (a, b) = (a as i8, b as i8);
+                (a.wrapping_div(b) as i64, a.wrapping_rem(b) as i64)
+            }
+            IntTy::I16 => {
+                let (a, b) = (a as i16, b as i16);
+                (a.wrapping_div(b) as i64, a.wrapping_rem(b) as i64)
+            }
+            IntTy::I32 => {
+                let (a, b) = (a as i32, b as i32);
+                (a.wrapping_div(b) as i64, a.wrapping_rem(b) as i64)
+            }
+            IntTy::I64 => (a.wrapping_div(b), a.wrapping_rem(b)),
+            _ => panic!("expected signed IntTy"),
+        };
+        assert_eq!(q, (exp_q as u64) & mask, "SDiv/{a} / {b} @ {}", ty.bit_width());
+        assert_eq!(r, (exp_r as u64) & mask, "SRem/{a} % {b} @ {}", ty.bit_width());
     }
 
     #[test]
@@ -560,19 +685,69 @@ mod tests {
     }
 
     #[test]
-    fn mul_exhaustive_u8() {
+    fn mul_exhaustive_u8_and_signed_edges() {
+        let (mul_u8, idx) = helper_module(ArithKind::Mul, IntTy::U8);
         for a in 0..=255u64 {
             for b in 0..=255u64 {
-                check_mul(IntTy::U8, a, b);
+                check_mul_in(&mul_u8, idx, IntTy::U8, a, b);
+            }
+        }
+        let edges_i8 = [-128i8, -127, -64, -7, -1, 0, 1, 7, 64, 126, 127];
+        for &a in &edges_i8 {
+            for &b in &edges_i8 {
+                check_mul_in(
+                    &mul_u8,
+                    idx,
+                    IntTy::I8,
+                    (a as u64) & 0xFF,
+                    (b as u64) & 0xFF,
+                );
+            }
+        }
+        let (mul_u16, idx16) = helper_module(ArithKind::Mul, IntTy::U16);
+        let edges_i16 = [
+            i16::MIN,
+            i16::MIN + 1,
+            -257,
+            -128,
+            -1,
+            0,
+            1,
+            127,
+            257,
+            i16::MAX - 1,
+            i16::MAX,
+        ];
+        for &a in &edges_i16 {
+            for &b in &edges_i16 {
+                check_mul_in(
+                    &mul_u16,
+                    idx16,
+                    IntTy::I16,
+                    (a as u64) & 0xFFFF,
+                    (b as u64) & 0xFFFF,
+                );
             }
         }
     }
 
     #[test]
-    fn div_rem_exhaustive_u8_dividends() {
-        for b in [1u64, 2, 3, 5, 7, 8, 15, 16, 63, 64, 127, 128, 200, 254, 255] {
+    fn div_rem_exhaustive_u8_and_i8() {
+        let (udiv_u8, idx) = helper_module(ArithKind::UDiv, IntTy::U8);
+        let (urem_u8, _) = helper_module(ArithKind::URem, IntTy::U8);
+        for b in 1..=255u64 {
             for a in 0..=255u64 {
-                check_div_rem(IntTy::U8, a, b);
+                check_div_rem_in(&udiv_u8, &urem_u8, idx, IntTy::U8, a, b);
+            }
+        }
+        let (sdiv_i8, sidx) = signed_div_rem_module(IntTy::I8, false);
+        let (srem_i8, _) = signed_div_rem_module(IntTy::I8, true);
+        for b in -128..=127i64 {
+            if b == 0 {
+                continue;
+            }
+            for a in -128..=127i64 {
+                check_sdiv_srem_in(&sdiv_i8, &srem_i8, sidx, IntTy::I8, a, b);
             }
         }
     }
@@ -580,6 +755,23 @@ mod tests {
     #[test]
     fn mul_div_rem_match_native_at_all_widths() {
         let edges_u16 = [0u64, 1, 2, 3, 255, 256, 257, 32767, 32768, 65534, 65535];
+        let edges_i16 = [
+            i16::MIN as i64,
+            i16::MIN as i64 + 1,
+            -257,
+            -256,
+            -128,
+            -7,
+            -1,
+            0,
+            1,
+            7,
+            127,
+            256,
+            257,
+            i16::MAX as i64 - 1,
+            i16::MAX as i64,
+        ];
         let edges_u32 = [
             0u64,
             1,
@@ -589,6 +781,19 @@ mod tests {
             0x8000_0000,
             0xFFFF_FFFE,
             0xFFFF_FFFF,
+        ];
+        let edges_i32 = [
+            i32::MIN as i64,
+            i32::MIN as i64 + 1,
+            -100_003,
+            -7,
+            -1,
+            0,
+            1,
+            7,
+            100_003,
+            i32::MAX as i64 - 1,
+            i32::MAX as i64,
         ];
         let edges_u64 = [
             0u64,
@@ -601,40 +806,83 @@ mod tests {
             u64::MAX,
             u64::MAX - 1,
         ];
-        for &a in &edges_u32 {
-            for &b in &edges_u32 {
-                check_mul(IntTy::U32, a, b);
-                if b != 0 {
-                    check_div_rem(IntTy::U32, a, b);
-                }
-            }
-        }
-        for &a in &edges_u64 {
-            for &b in &edges_u64 {
-                check_mul(IntTy::U64, a, b);
-                if b != 0 {
-                    check_div_rem(IntTy::U64, a, b);
-                }
-            }
-        }
+        let edges_i64 = [
+            i64::MIN,
+            i64::MIN + 1,
+            -1_000_000_007,
+            -7,
+            -1,
+            0,
+            1,
+            7,
+            1_000_000_007,
+            i64::MAX - 1,
+            i64::MAX,
+        ];
+
+        let (mul_u16, idx) = helper_module(ArithKind::Mul, IntTy::U16);
+        let (udiv_u16, _) = helper_module(ArithKind::UDiv, IntTy::U16);
+        let (urem_u16, _) = helper_module(ArithKind::URem, IntTy::U16);
         for &a in &edges_u16 {
             for &b in &edges_u16 {
-                check_mul(IntTy::U16, a, b);
+                check_mul_in(&mul_u16, idx, IntTy::U16, a, b);
                 if b != 0 {
-                    check_div_rem(IntTy::U16, a, b);
+                    check_div_rem_in(&udiv_u16, &urem_u16, idx, IntTy::U16, a, b);
                 }
             }
         }
+        let (sdiv_i16, sidx) = signed_div_rem_module(IntTy::I16, false);
+        let (srem_i16, _) = signed_div_rem_module(IntTy::I16, true);
+        for &a in &edges_i16 {
+            for &b in &edges_i16 {
+                if b != 0 {
+                    check_sdiv_srem_in(&sdiv_i16, &srem_i16, sidx, IntTy::I16, a, b);
+                }
+            }
+        }
+
+        let (mul_u32, _) = helper_module(ArithKind::Mul, IntTy::U32);
+        let (udiv_u32, _) = helper_module(ArithKind::UDiv, IntTy::U32);
+        let (urem_u32, _) = helper_module(ArithKind::URem, IntTy::U32);
         for &a in &edges_u32 {
             for &b in &edges_u32 {
-                check_mul(IntTy::U32, a, b);
+                check_mul_in(&mul_u32, idx, IntTy::U32, a, b);
+                if b != 0 {
+                    check_div_rem_in(&udiv_u32, &urem_u32, idx, IntTy::U32, a, b);
+                }
             }
         }
+        let (sdiv_i32, _) = signed_div_rem_module(IntTy::I32, false);
+        let (srem_i32, _) = signed_div_rem_module(IntTy::I32, true);
+        for &a in &edges_i32 {
+            for &b in &edges_i32 {
+                if b != 0 {
+                    check_sdiv_srem_in(&sdiv_i32, &srem_i32, sidx, IntTy::I32, a, b);
+                }
+            }
+        }
+
+        let (mul_u64, _) = helper_module(ArithKind::Mul, IntTy::U64);
+        let (udiv_u64, _) = helper_module(ArithKind::UDiv, IntTy::U64);
+        let (urem_u64, _) = helper_module(ArithKind::URem, IntTy::U64);
         for &a in &edges_u64 {
             for &b in &edges_u64 {
-                check_mul(IntTy::U64, a, b);
+                check_mul_in(&mul_u64, idx, IntTy::U64, a, b);
+                if b != 0 {
+                    check_div_rem_in(&udiv_u64, &urem_u64, idx, IntTy::U64, a, b);
+                }
             }
         }
+        let (sdiv_i64, _) = signed_div_rem_module(IntTy::I64, false);
+        let (srem_i64, _) = signed_div_rem_module(IntTy::I64, true);
+        for &a in &edges_i64 {
+            for &b in &edges_i64 {
+                if b != 0 {
+                    check_sdiv_srem_in(&sdiv_i64, &srem_i64, sidx, IntTy::I64, a, b);
+                }
+            }
+        }
+
         // A deterministic sweep across a wide 64-bit range, including divisors that
         // exercise every partial-remainder top-bit case.
         let mut x: u64 = 0x0123_4567_89AB_CDEF;
@@ -643,9 +891,10 @@ mod tests {
                 .wrapping_mul(6364136223846793005)
                 .wrapping_add(1442695040888963407);
             let y = x.rotate_left(17) ^ 0xDEAD_BEEF_CAFE_F00D;
-            check_mul(IntTy::U64, x, y);
+            check_mul_in(&mul_u64, idx, IntTy::U64, x, y);
             if y != 0 {
-                check_div_rem(IntTy::U64, x, y);
+                check_div_rem_in(&udiv_u64, &urem_u64, idx, IntTy::U64, x, y);
+                check_sdiv_srem_in(&sdiv_i64, &srem_i64, sidx, IntTy::I64, x as i64, y as i64);
             }
         }
     }

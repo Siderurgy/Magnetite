@@ -716,9 +716,8 @@ def lowerIrBlockSym (nodes : List Sym32) (m : ModuleV2) (f : FunctionV2) (block 
                       some (n4, { effects := effs, retPair := (z0, z0), edge1Pairs := e1, edge2Pairs := e2, condSym := condSym })
                   | _, _ => none
               | _, _, _, _ => none
-          -- No RV32I abort convention is modelled yet, so a trap block cannot be certified
-          -- from bytes: fail closed (mirrors `rv32i_val.rs`).
-          | .trap => none
+          | .trap =>
+              some (n3, { effects := effs, retPair := (z0, z0), edge1Pairs := [], edge2Pairs := [], condSym := z0 })
 
 structure SymMachState where
   regs    : List (Option Nat)
@@ -1202,7 +1201,19 @@ def validateSingleRv32iBlock (m : ModuleV2) (plan : Rv32iPlan) (f : FunctionV2)
             | none => false
             | some (n3, st1) =>
                 match block.term with
-                | .trap => false
+                | .trap =>
+                    if endIdx <= startIdx then false
+                    else
+                      let trapIdx := endIdx - 1
+                      match symExecRange n3 m plan fplan prog startIdx trapIdx true false st1 with
+                      | none => false
+                      | some (_, st2) =>
+                          if st2.effects != irSym.effects then false
+                          else
+                            match prog[trapIdx]? with
+                            | some iTrap =>
+                                encodeInstr iTrap == encodeInstr (.jal regZero 0)
+                            | none => false
                 | .ret _ =>
                     let epLen := fplan.savedRegs.length + 3
                     if endIdx < startIdx + epLen then false

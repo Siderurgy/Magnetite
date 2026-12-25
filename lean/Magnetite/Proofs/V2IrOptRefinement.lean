@@ -49,6 +49,7 @@ def liftCanonTerm : magnetite_ir_v2.magnetite_v2_validator.ir_opt.CanonTerm → 
   | .Jump t args => .jump t.val (u32sToNatList args.val)
   | .BrIf c tt ta et ea => .brIf c.val tt.val (u32sToNatList ta.val) et.val (u32sToNatList ea.val)
   | .Return v => .ret v.val
+  | .Trap => .trap
 
 def liftSymBinPlan : magnetite_ir_v2.magnetite_v2_validator.ir_opt.SymBinPlan → SymBinPlan
   | .Existing id => .existing id.val
@@ -2224,6 +2225,9 @@ private theorem sym_exec_block_body_mono (m : magnetite_ir_v2.ModuleV2) (b : mag
   | true =>
       simp +zetaHave only [uncurry_apply_pair, ↓reduceIte] at h1
       cases htm : b.term with
+      | Trap =>
+          rw [htm] at h1; dsimp only at h1
+          simp only [ok.injEq, Prod.mk.injEq] at h1; rcases h1 with ⟨_, rfl⟩; exact hm1
       | Jump _ _ =>
           rw [htm] at h1; dsimp only at h1
           rcases ok_bind_elim h1 with ⟨o, _, h2⟩
@@ -2298,6 +2302,9 @@ private theorem sym_exec_block_body_spec (m : magnetite_ir_v2.ModuleV2) (b : mag
       simp +zetaHave only [uncurry_apply_pair, ↓reduceIte] at h1
       have hA1Eq : a1 = a' ∧ st1.effects = effs := by
         cases htm : b.term with
+        | Trap =>
+            rw [htm] at h1; dsimp only at h1
+            simp only [ok.injEq, Prod.mk.injEq, Option.some.injEq] at h1; exact ⟨h1.2, h1.1.1⟩
         | Jump _ _ =>
             rw [htm] at h1; dsimp only at h1
             rcases ok_bind_elim h1 with ⟨o, _, h2⟩
@@ -2359,6 +2366,9 @@ private theorem sym_exec_block_body_spec (m : magnetite_ir_v2.ModuleV2) (b : mag
         simpa [liftBlockV2, hEffEmpty] using hBiSpec
       rw [hBi']; dsimp only
       cases htm : b.term with
+      | Trap =>
+          rw [htm] at h1; simp only [ok.injEq, Prod.mk.injEq, Option.some.injEq] at h1
+          rcases h1 with ⟨⟨_, rfl⟩, _⟩; simp [liftBlockV2, htm, liftTermV2, liftCanonTerm]
       | Jump target args =>
           rw [htm] at h1; simp +zetaHave only at h1; simp only [liftBlockV2, htm, liftTermV2]
           rcases ok_bind_elim h1 with ⟨o, ho, h2⟩
@@ -2667,7 +2677,7 @@ private theorem resolve_edge_hops_at_mono (orig_m : magnetite_ir_v2.ModuleV2)
                     rcases p with ⟨effs, ct⟩
                     simp only [uncurry_apply_pair] at h4
                     cases ct with
-                    | BrIf _ _ _ _ _ | Return _ =>
+                    | BrIf _ _ _ _ _ | Return _ | Trap =>
                         simp only [ok.injEq, Prod.mk.injEq] at h4; rcases h4 with ⟨_, rfl⟩; exact hm1
                     | Jump next_t next_args =>
                         rw [vec_is_empty_spec] at h4; simp only [bind_ok] at h4
@@ -2731,7 +2741,7 @@ private theorem resolve_edge_hops_at_spec (orig_m : magnetite_ir_v2.ModuleV2)
                     rcases p with ⟨effs, ct⟩
                     simp only [uncurry_apply_pair] at h4
                     cases ct with
-                    | BrIf _ _ _ _ _ | Return _ =>
+                    | BrIf _ _ _ _ _ | Return _ | Trap =>
                         simp only [ok.injEq, Prod.mk.injEq] at h4; cases h4.1
                     | Jump next_t next_args =>
                         rw [vec_is_empty_spec] at h4; simp only [bind_ok] at h4
@@ -2772,6 +2782,11 @@ private theorem remap_orig_term_mono (orig_m : magnetite_ir_v2.ModuleV2)
     a.nodes.val.length ≤ a'.nodes.val.length := by
   unfold magnetite_ir_v2.magnetite_v2_validator.ir_opt.remap_orig_term at h
   cases orig_term with
+  | Trap =>
+      rw [slice_is_empty_spec e1, slice_is_empty_spec e2] at h; simp only [bind_ok] at h
+      split at h
+      · split at h <;> (have hEq := ok_eq_elim h; rcases Prod.mk.inj hEq with ⟨_, rfl⟩; exact Nat.le_refl _)
+      · have hEq := ok_eq_elim h; rcases Prod.mk.inj hEq with ⟨_, rfl⟩; exact Nat.le_refl _
   | Return _ =>
       rw [slice_is_empty_spec e1, slice_is_empty_spec e2] at h; simp only [bind_ok] at h
       split at h
@@ -2840,6 +2855,20 @@ private theorem remap_orig_term_spec (orig_m : magnetite_ir_v2.ModuleV2)
   have hE1Emp : (u32sToNatList e1.val).isEmpty = e1.val.isEmpty := by cases e1.val <;> rfl
   have hE2Emp : (u32sToNatList e2.val).isEmpty = e2.val.isEmpty := by cases e2.val <;> rfl
   cases orig_term with
+  | Trap =>
+      dsimp only [liftCanonTerm] at h ⊢
+      rw [slice_is_empty_spec] at h; simp only [bind_ok] at h
+      cases he1 : e1.val.isEmpty with
+      | false => simp only [he1, Bool.false_eq_true, ↓reduceIte, ok.injEq, Prod.mk.injEq] at h; cases h.1
+      | true =>
+          simp only [he1, ↓reduceIte] at h
+          rw [slice_is_empty_spec] at h; simp only [bind_ok] at h
+          cases he2 : e2.val.isEmpty with
+          | false => simp only [he2, Bool.false_eq_true, ↓reduceIte, ok.injEq, Prod.mk.injEq] at h; cases h.1
+          | true =>
+              simp only [he2, ↓reduceIte, ok.injEq, Prod.mk.injEq, Option.some.injEq] at h
+              rcases h with ⟨rfl, rfl⟩
+              simp [hE1Emp, hE2Emp, he1, he2]
   | Return val =>
       dsimp only [liftCanonTerm] at h ⊢
       rw [slice_is_empty_spec] at h; simp only [bind_ok] at h
@@ -3463,6 +3492,7 @@ private theorem classify_orig_brif_cond_spec (origM : magnetite_ir_v2.ModuleV2)
   unfold classifyOrigBrIfCond
   cases htm : origB.term with
   | Jump _ _ => rw [htm] at h; simp only [ok.injEq] at h; cases h
+  | Trap => rw [htm] at h; simp only [ok.injEq] at h; cases h
   | Return _ => rw [htm] at h; simp only [ok.injEq] at h; cases h
   | BrIf cond tt ta et ea =>
       rw [htm] at h; simp only [liftBlockV2, htm, liftTermV2]

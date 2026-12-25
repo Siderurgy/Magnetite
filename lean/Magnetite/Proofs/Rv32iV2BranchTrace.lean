@@ -358,6 +358,7 @@ private theorem buildRv32iTraceEntry_preserves_ids {opt : ModuleV2} {plan : Rv32
                   | some bplan =>
                       rw [h4] at h; dsimp only at h
                       cases h5 : optB.term with
+                      | trap => rw [h5] at h; cases h
                       | jump _ _ => rw [h5] at h; cases h
                       | ret _ => rw [h5] at h; cases h
                       | brIf _ tt _ et _ =>
@@ -423,6 +424,7 @@ private theorem buildRv32iTraceEntry_sound {orig opt : ModuleV2} {cert : OptCert
                   | some bplan =>
                       rw [hBP] at hBuild; dsimp only at hBuild
                       cases hTm : optB.term with
+                      | trap => rw [hTm] at hBuild; cases hBuild
                       | jump _ _ => rw [hTm] at hBuild; cases hBuild
                       | ret _ => rw [hTm] at hBuild; cases hBuild
                       | brIf cond thenTarget thenArgs elseTarget elseArgs =>

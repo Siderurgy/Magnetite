@@ -382,6 +382,7 @@ inductive RunInCode (basePc : UInt32) (codeLen : Nat) : Nat → MachineState →
       basePc.toNat ≤ st.pc.toNat →
       st.pc.toNat < basePc.toNat + codeLen →
       stepUnified st = .ok st' →
+      (∀ (a : UInt32), basePc.toNat ≤ a.toNat → a.toNat < basePc.toNat + codeLen → st'.mem a = st.mem a) →
       RunInCode basePc codeLen n st' stFinal →
       RunInCode basePc codeLen (n + 1) st stFinal
 
@@ -391,15 +392,70 @@ theorem runInCode_trans {basePc : UInt32} {codeLen n1 n2 : Nat} {st0 st1 st2 : M
     RunInCode basePc codeLen (n1 + n2) st0 st2 := by
   induction h1 with
   | zero _ => simpa using h2
-  | step hlo hhi hst _ ih =>
+  | step hlo hhi hst hpres _ ih =>
       rw [Nat.add_assoc, Nat.add_comm 1 n2, ← Nat.add_assoc]
-      exact .step hlo hhi hst (ih h2)
+      exact .step hlo hhi hst hpres (ih h2)
 
 theorem runInCode_single {basePc : UInt32} {codeLen : Nat} {st st' : MachineState}
     (hlo : basePc.toNat ≤ st.pc.toNat) (hhi : st.pc.toNat < basePc.toNat + codeLen)
-    (hst : stepUnified st = .ok st') :
+    (hst : stepUnified st = .ok st')
+    (hpres : ∀ (a : UInt32), basePc.toNat ≤ a.toNat → a.toNat < basePc.toNat + codeLen → st'.mem a = st.mem a) :
     RunInCode basePc codeLen 1 st st' :=
-  .step hlo hhi hst (.zero st')
+  .step hlo hhi hst hpres (.zero st')
+
+theorem runInCode_preserves_code_mem {basePc : UInt32} {codeLen n : Nat} {st0 stFinal : MachineState}
+    (hRun : RunInCode basePc codeLen n st0 stFinal) :
+    ∀ (a : UInt32), basePc.toNat ≤ a.toNat → a.toNat < basePc.toNat + codeLen → stFinal.mem a = st0.mem a := by
+  induction hRun with
+  | zero _ => intro _ _ _; rfl
+  | step _ _ _ hpres _ ih => intro a hlo hhi; exact (ih a hlo hhi).trans (hpres a hlo hhi)
+
+private theorem runInCode_selfLoop_mem_regs {basePc trapPc : UInt32} {codeLen n : Nat}
+    {st0 stFinal : MachineState}
+    (hRun : RunInCode basePc codeLen n st0 stFinal)
+    (hAt : st0.pc = trapPc)
+    (hStay : ∀ st, st.pc = trapPc →
+      (∀ (a : UInt32), basePc.toNat ≤ a.toNat → a.toNat < basePc.toNat + codeLen → st.mem a = stFinal.mem a) →
+      stepUnified st = .ok { st with steps := st.steps + 1 }) :
+    stFinal.pc = trapPc ∧ stFinal.mem = st0.mem ∧ stFinal.regs = st0.regs := by
+  induction hRun with
+  | zero st => exact ⟨hAt, rfl, rfl⟩
+  | @step m stA stB stC _ _ hst hpres hRest ih =>
+      have hCodeEq : ∀ (a : UInt32), basePc.toNat ≤ a.toNat → a.toNat < basePc.toNat + codeLen →
+          stA.mem a = stC.mem a := fun a hlo hhi =>
+        ((runInCode_preserves_code_mem hRest a hlo hhi).trans (hpres a hlo hhi)).symm
+      have hSelf := hStay stA hAt hCodeEq
+      rw [hSelf] at hst; cases hst
+      rcases ih hAt hStay with ⟨hp, hm, hr⟩
+      exact ⟨hp, hm, hr⟩
+
+theorem runInCode_to_runUntilPcUnified_selfLoop {basePc trapPc : UInt32} {codeLen n : Nat}
+    {st0 stFinal : MachineState}
+    (hRun : RunInCode basePc codeLen n st0 stFinal)
+    (hEnd : stFinal.pc = trapPc)
+    (hStay : ∀ st, st.pc = trapPc →
+      (∀ (a : UInt32), basePc.toNat ≤ a.toNat → a.toNat < basePc.toNat + codeLen → st.mem a = stFinal.mem a) →
+      stepUnified st = .ok { st with steps := st.steps + 1 }) :
+    ∃ (stStop : MachineState),
+      stStop.pc = trapPc ∧
+      stStop.mem = stFinal.mem ∧
+      stStop.regs = stFinal.regs ∧
+      (∀ k, n ≤ k → runUntilPcUnified trapPc k st0 = .ok stStop) := by
+  induction hRun with
+  | zero st =>
+      exact ⟨st, hEnd, rfl, rfl, fun k _ => by unfold runUntilPcUnified; cases k <;> simp [hEnd]⟩
+  | @step m stA stB stC hlo hhi hst hpres hRest ih =>
+      by_cases hEq : stA.pc = trapPc
+      · rcases runInCode_selfLoop_mem_regs (.step hlo hhi hst hpres hRest) hEq hStay with ⟨_, hm, hr⟩
+        exact ⟨stA, hEq, hm.symm, hr.symm, fun k _ => by unfold runUntilPcUnified; cases k <;> simp [hEq]⟩
+      · rcases ih hEnd hStay with ⟨stStop, hSP, hSM, hSR, hSU⟩
+        refine ⟨stStop, hSP, hSM, hSR, fun k hk => ?_⟩
+        cases k with
+        | zero => omega
+        | succ k' =>
+            unfold runUntilPcUnified
+            simp only [beq_iff_eq, hEq, ↓reduceIte, hst]
+            exact hSU k' (by omega)
 
 theorem runInCode_to_runUntilPcUnified {basePc stopPc : UInt32} {codeLen n : Nat}
     {st0 stFinal : MachineState}
@@ -412,7 +468,7 @@ theorem runInCode_to_runUntilPcUnified {basePc stopPc : UInt32} {codeLen n : Nat
       intro k _
       unfold runUntilPcUnified
       simp [hEnd]
-  | @step n' st st' stF hlo hhi hst _ ih =>
+  | @step n' st st' stF hlo hhi hst _ _ ih =>
       intro k hk
       cases k with
       | zero => omega
@@ -1425,6 +1481,180 @@ def FuncCorrectAt (ctx : ProgCtx) (maxFuel : Nat) : Prop :=
         ((readReg st0 regSp).toNat - stackBudget) (readReg st0 regSp).toNat
         ctx.memBase.toNat (ctx.memBase.toNat + ctx.m.memSize)
 
+/-- Postcondition for an execution reaching a validated inline `jal x0, 0` (`0x0000006F`) trap PC. -/
+def TrappedOutcome (ctx : ProgCtx) (fc : FrameCtx ctx) (st0 : MachineState) : Prop :=
+  ∃ (steps : Nat) (trapPc : UInt32) (stFinal : MachineState),
+    trapPc.toNat % 4 = 0 ∧
+    ctx.basePc.toNat ≤ trapPc.toNat ∧
+    trapPc.toNat + 4 ≤ ctx.basePc.toNat + ctx.codeBytes.length ∧
+    RunInCode ctx.basePc ctx.codeBytes.length steps st0 stFinal ∧
+    stFinal.pc = trapPc ∧
+    CodeLoaded stFinal.mem ctx.basePc ctx.codeBytes ∧
+    MemEqOutside2 stFinal.mem st0.mem
+      (fc.initSp.toNat - fc.stackBudget) fc.initSp.toNat
+      ctx.memBase.toNat (ctx.memBase.toNat + ctx.m.memSize) ∧
+    readWordLE stFinal.mem trapPc = some 0x0000006F ∧
+    decodeInstr 0x0000006F = some (.jal regZero 0) ∧
+    stepUnified stFinal = .ok { stFinal with steps := stFinal.steps + 1 }
+
+/-- Mutual induction hypothesis for calling any verified function that traps at fuel `≤ maxFuel`. -/
+def FuncTrappedAt (ctx : ProgCtx) (maxFuel : Nat) : Prop :=
+  ∀ (fuel : Nat), fuel ≤ maxFuel →
+  ∀ (fi : Nat) (f : FunctionV2) (fplan : Rv32iFuncPlan) (b0 : BlockV2)
+    (args : List UInt64) (linMem0 : List UInt8)
+    (st0 : MachineState) (stackBudget : Nat),
+    ctx.m.functions[fi]? = some f →
+    ctx.plan.funcs[fi]? = some fplan →
+    f.blocks[0]? = some b0 →
+    args.length = b0.params.length →
+    (∀ (j p : Nat) (v : UInt64) (ty : IntTy),
+      b0.params[j]? = some p → args[j]? = some v → f.valueTypes[p]? = some ty → maskVal ty v = v) →
+    linMem0.length = ctx.m.memSize →
+    evalFuncV2 ctx.m fi args linMem0 fuel = .error .trapped →
+    CodeLoaded st0.mem ctx.basePc ctx.codeBytes →
+    LinearMemLoaded st0.mem ctx.memBase linMem0 →
+    st0.pc = idxPc ctx fplan.entryIdx →
+    (readReg st0 regSp).toNat % 16 = 0 →
+    (readReg st0 regRa).toNat % 4 = 0 →
+    stackBudget ≤ (readReg st0 regSp).toNat →
+    evalFuncV2Peak (planFrameWeight ctx.plan) ctx.m fi args linMem0 fuel ≤ stackBudget →
+    MemDisjoint ctx.basePc.toNat (ctx.basePc.toNat + ctx.codeBytes.length)
+      ((readReg st0 regSp).toNat - stackBudget) (readReg st0 regSp).toNat →
+    MemDisjoint ctx.memBase.toNat (ctx.memBase.toNat + ctx.m.memSize)
+      ((readReg st0 regSp).toNat - stackBudget) (readReg st0 regSp).toNat →
+    (ctx.m.memSize > 0 → readReg st0 regA0 = ctx.memBase) →
+    (let flat := flattenU64Args f b0.params args
+     let startReg := if ctx.m.memSize > 0 then regA1 else regA0
+     ∀ (k : Nat) (w : UInt32), flat[k]? = some w → readReg st0 (startReg + k) = w) →
+    ∃ (steps : Nat) (trapPc : UInt32) (stFinal : MachineState),
+      trapPc.toNat % 4 = 0 ∧
+      ctx.basePc.toNat ≤ trapPc.toNat ∧
+      trapPc.toNat + 4 ≤ ctx.basePc.toNat + ctx.codeBytes.length ∧
+      RunInCode ctx.basePc ctx.codeBytes.length steps st0 stFinal ∧
+      stFinal.pc = trapPc ∧
+      CodeLoaded stFinal.mem ctx.basePc ctx.codeBytes ∧
+      MemEqOutside2 stFinal.mem st0.mem
+        ((readReg st0 regSp).toNat - stackBudget) (readReg st0 regSp).toNat
+        ctx.memBase.toNat (ctx.memBase.toNat + ctx.m.memSize) ∧
+      readWordLE stFinal.mem trapPc = some 0x0000006F ∧
+      decodeInstr 0x0000006F = some (.jal regZero 0) ∧
+      stepUnified stFinal = .ok { stFinal with steps := stFinal.steps + 1 }
+
+/-- Helper: `encodeInstr (.jal regZero 0) = 0x0000006F` and its round-trip decode. -/
+private theorem jal_zero_0_encoding :
+    encodeInstr (.jal regZero 0) = 0x0000006F ∧
+    decodeInstr 0x0000006F = some (.jal regZero 0) := by
+  constructor <;> decide
+
+/-- Helper: `0x0000006F` is the unique 32-bit word decoding to `Instr.jal regZero 0`. -/
+private theorem decodeInstr_jal_zero_0_word (w : UInt32)
+    (h : decodeInstr w = some (.jal regZero 0)) : w = 0x0000006F := by
+  unfold decodeInstr at h; dsimp only at h
+  have hOp : w &&& 0x7F = 0x6F := by
+    by_cases hA : (w &&& 0x7F == opReg) = true
+    · simp only [hA, ↓reduceIte] at h; repeat (first | cases h | split at h)
+    · simp only [hA, Bool.false_eq_true, ↓reduceIte] at h
+      by_cases hB : (w &&& 0x7F == opImm) = true
+      · simp only [hB, ↓reduceIte] at h; repeat (first | cases h | split at h)
+      · simp only [hB, Bool.false_eq_true, ↓reduceIte] at h
+        by_cases hC : (w &&& 0x7F == opLoad) = true
+        · simp only [hC, ↓reduceIte] at h; repeat (first | cases h | split at h)
+        · simp only [hC, Bool.false_eq_true, ↓reduceIte] at h
+          by_cases hD : (w &&& 0x7F == opJalr) = true
+          · simp only [hD, ↓reduceIte] at h; repeat (first | cases h | split at h)
+          · simp only [hD, Bool.false_eq_true, ↓reduceIte] at h
+            by_cases hE : (w &&& 0x7F == opStore) = true
+            · simp only [hE, ↓reduceIte] at h; repeat (first | cases h | split at h)
+            · simp only [hE, Bool.false_eq_true, ↓reduceIte] at h
+              by_cases hF : (w &&& 0x7F == opBranch) = true
+              · simp only [hF, ↓reduceIte] at h; repeat (first | cases h | split at h)
+              · simp only [hF, Bool.false_eq_true, ↓reduceIte] at h
+                by_cases hG : (w &&& 0x7F == opLui) = true
+                · simp only [hG, ↓reduceIte] at h; cases h
+                · simp only [hG, Bool.false_eq_true, ↓reduceIte] at h
+                  by_cases hH : (w &&& 0x7F == opAuipc) = true
+                  · simp only [hH, ↓reduceIte] at h; cases h
+                  · simp only [hH, Bool.false_eq_true, ↓reduceIte] at h
+                    by_cases hJ : (w &&& 0x7F == opJal) = true
+                    · exact beq_iff_eq.mp hJ
+                    · simp [hJ] at h
+  have hOps : (w &&& 0x7F == opReg) = false ∧ (w &&& 0x7F == opImm) = false ∧
+      (w &&& 0x7F == opLoad) = false ∧ (w &&& 0x7F == opJalr) = false ∧
+      (w &&& 0x7F == opStore) = false ∧ (w &&& 0x7F == opBranch) = false ∧
+      (w &&& 0x7F == opLui) = false ∧ (w &&& 0x7F == opAuipc) = false ∧
+      (w &&& 0x7F == opJal) = true := by
+    rw [hOp]; decide
+  rcases hOps with ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
+  simp only [h1, h2, h3, h4, h5, h6, h7, h8, h9,
+    Bool.false_eq_true, ↓reduceIte, Option.some.injEq, Instr.jal.injEq] at h
+  rcases h with ⟨hRd, hImm⟩
+  have hRd0 : (w >>> 7) &&& 0x1F = 0 := by
+    have hlt : ((w >>> 7) &&& 0x1F).toNat < 4294967296 := ((w >>> 7) &&& 0x1F).toBitVec.isLt
+    exact UInt32.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq (by show ((w >>> 7) &&& 0x1F).toNat = 0; exact hRd))
+  have hBit : ∀ (k : Nat), k < 32 → w.toBitVec.getLsbD k = (0x6F : UInt32).toBitVec.getLsbD k := by
+    intro k hk
+    by_cases hk7 : k < 7
+    · have hb := congrArg (fun x : UInt32 => x.toBitVec.getLsbD k) hOp
+      simp only [UInt32.toBitVec_and, BitVec.getLsbD_and] at hb
+      have hm : (0x7F : UInt32).toBitVec.getLsbD k = true := (by decide : ∀ j < 7, (0x7F : UInt32).toBitVec.getLsbD j = true) k hk7
+      rw [hm, Bool.and_true] at hb; exact hb
+    · by_cases hk12 : k < 12
+      · have hb := congrArg (fun x : UInt32 => x.toBitVec.getLsbD (k - 7)) hRd0
+        simp only [UInt32.toBitVec_and, BitVec.getLsbD_and, u32_shiftRight_bit] at hb
+        have hm : (0x1F : UInt32).toBitVec.getLsbD (k - 7) = true := (by decide : ∀ j < 5, (0x1F : UInt32).toBitVec.getLsbD j = true) (k - 7) (by omega)
+        have h7m : (7 : UInt32).toNat % 32 = 7 := rfl
+        rw [hm, Bool.and_true, h7m, show k - 7 + 7 = k by omega] at hb
+        have h6 : (0x6F : UInt32).toBitVec.getLsbD k = false :=
+          (by decide : ∀ j < 32, 7 ≤ j → (0x6F : UInt32).toBitVec.getLsbD j = false) k hk (by omega)
+        rw [hb, h6]; simp [UInt32.toBitVec_ofNat]
+      · have h6 : (0x6F : UInt32).toBitVec.getLsbD k = false :=
+          (by decide : ∀ j < 32, 7 ≤ j → (0x6F : UInt32).toBitVec.getLsbD j = false) k hk (by omega)
+        rw [h6]
+        have hImmK : ∀ (m : Nat),
+            (((((w >>> 31) &&& 0x1) <<< 20) |||
+              (((w >>> 12) &&& 0xFF) <<< 12) |||
+              (((w >>> 20) &&& 0x1) <<< 11) |||
+              (((w >>> 21) &&& 0x3FF) <<< 1)).toBitVec.getLsbD m) = false := by
+          intro m; rw [hImm]; simp [UInt32.toBitVec_ofNat]
+        have hGet : ∀ (m : Nat), m = 20 ∨ m = 11 ∨ (12 ≤ m ∧ m ≤ 19) ∨ (1 ≤ m ∧ m ≤ 10) →
+            w.toBitVec.getLsbD (if m = 20 then 31 else if m = 11 then 20 else if m ≥ 12 then m else m + 20) = false := by
+          intro m hm
+          have h := hImmK m
+          simp only [UInt32.toBitVec_or, BitVec.getLsbD_or, Bool.or_eq_false_iff] at h
+          rcases hm with rfl | rfl | ⟨h12, h19⟩ | ⟨h1, h10⟩
+          · have := h.1.1.1; simp only [u32_shiftLeft_bit _ _ 20 (by omega), show (20 : UInt32).toNat % 32 = 20 from rfl,
+              Nat.le_refl, ↓reduceIte, UInt32.toBitVec_and, BitVec.getLsbD_and, u32_shiftRight_bit] at this
+            simpa using this
+          · have := h.1.2; simp only [u32_shiftLeft_bit _ _ 11 (by omega), show (11 : UInt32).toNat % 32 = 11 from rfl,
+              Nat.le_refl, ↓reduceIte, UInt32.toBitVec_and, BitVec.getLsbD_and, u32_shiftRight_bit] at this
+            simpa using this
+          · have := h.1.1.2
+            rw [u32_shiftLeft_bit _ _ m (by omega)] at this
+            simp only [show (12 : UInt32).toNat % 32 = 12 from rfl, h12, ↓reduceIte,
+              UInt32.toBitVec_and, BitVec.getLsbD_and, u32_shiftRight_bit] at this
+            have hff : (0xFF : UInt32).toBitVec.getLsbD (m - 12) = true :=
+              (by decide : ∀ j < 8, (0xFF : UInt32).toBitVec.getLsbD j = true) (m - 12) (by omega)
+            rw [hff, Bool.and_true, show m - 12 + 12 = m by omega] at this
+            simpa [show m ≠ 20 by omega, show m ≠ 11 by omega, h12] using this
+          · have := h.2
+            rw [u32_shiftLeft_bit _ _ m (by omega)] at this
+            simp only [show (1 : UInt32).toNat % 32 = 1 from rfl, h1, ↓reduceIte,
+              UInt32.toBitVec_and, BitVec.getLsbD_and, u32_shiftRight_bit] at this
+            have h3ff : (0x3FF : UInt32).toBitVec.getLsbD (m - 1) = true :=
+              (by decide : ∀ j < 10, (0x3FF : UInt32).toBitVec.getLsbD j = true) (m - 1) (by omega)
+            rw [h3ff, Bool.and_true, show (21 : UInt32).toNat % 32 = 21 from rfl, show m - 1 + 21 = m + 20 by omega] at this
+            simpa [show m ≠ 20 by omega, show m ≠ 11 by omega, show ¬(m ≥ 12) by omega] using this
+        by_cases hk19 : k ≤ 19
+        · simpa [show k ≠ 20 by omega, show k ≠ 11 by omega, show k ≥ 12 by omega] using hGet k (Or.inr (Or.inr (Or.inl ⟨by omega, hk19⟩)))
+        · by_cases hk20 : k = 20
+          · subst hk20; simpa using hGet 11 (Or.inr (Or.inl rfl))
+          · by_cases hk30 : k ≤ 30
+            · simpa [show k - 20 ≠ 20 by omega, show k - 20 ≠ 11 by omega, show ¬(k - 20 ≥ 12) by omega,
+                show k - 20 + 20 = k by omega] using hGet (k - 20) (Or.inr (Or.inr (Or.inr ⟨by omega, by omega⟩)))
+            · have hk31 : k = 31 := by omega
+              subst hk31; simpa using hGet 20 (Or.inl rfl)
+  exact u32_ext_lsb hBit
+
 private theorem machStateRel_ext {ctx : ProgCtx} {fc : FrameCtx ctx}
     {n1 n2 : List Sym32} {ps : List UInt64} {allEffs : List (UInt32 × UInt32)}
     {stSym : SymMachState} {st : MachineState} {linMem : List UInt8} {allowS11 : Bool}
@@ -2135,13 +2365,25 @@ private theorem symExecRangeAux_wf_ext {m : ModuleV2} {plan : Rv32iPlan} {fplan 
               exact ⟨sym32ArenaExt_trans he1 he2, hwf2, e1 ++ e2, by rw [hst2, hst1, List.append_assoc],
                 fun hf => by rw [ha1 hf, ha2 hf]; rfl⟩
 
-/-- Single-instruction symbolic simulation under unified von Neumann RV32I semantics. -/
-private theorem symStepInstr_sim {ctx : ProgCtx} {fc : FrameCtx ctx}
-    {maxFuel : Nat} (hCallIH : FuncCorrectAt ctx maxFuel)
+/-- Unified effect-trace predicate for either a returning (`.ok`) or trapping (`.error .trapped`) block prefix. -/
+private def ExecEffOpt (fw : Nat → Nat) (peakBound : Nat) (m : ModuleV2) (nodes : List Sym32) (mb : UInt32)
+    (ps : List UInt64) (allEffs : List (UInt32 × UInt32)) (k : Nat) (effs : List MachEffect)
+    (linMem : List UInt8) (fuelCur : Nat) (optEnd : Option (List UInt8 × Nat)) : Prop :=
+  match optEnd with
+  | some (linMemEnd, fuelEnd) =>
+      ExecMachEffects fw peakBound m nodes mb ps allEffs k effs linMem fuelCur linMemEnd fuelEnd
+  | none =>
+      ExecMachEffectsTrap fw peakBound m nodes mb ps allEffs k effs linMem fuelCur
+
+/-- Single-instruction symbolic simulation under unified von Neumann RV32I semantics
+    (supporting both returning and trapping effect traces). -/
+private theorem symStepInstr_sim_gen {ctx : ProgCtx} {fc : FrameCtx ctx}
+    {maxFuel : Nat} {optEnd : Option (List UInt8 × Nat)}
+    (hCallIH : FuncCorrectAt ctx maxFuel) (hCallTrapIH : optEnd = none → FuncTrappedAt ctx maxFuel)
     {nodes n1 nFinal : List Sym32} {ps : List UInt64} {allEffs : List (UInt32 × UInt32)}
-    {stSym stSym1 : SymMachState} {st : MachineState} {linMem linMemEnd : List UInt8}
+    {stSym stSym1 : SymMachState} {st : MachineState} {linMem : List UInt8}
     {allowEffects allowS11 : Bool} {pcIdx : Nat} {ins : Instr}
-    {remEffs tailEffs : List MachEffect} {fuelCur fuelEnd : Nat}
+    {remEffs tailEffs : List MachEffect} {fuelCur : Nat}
     (hFuelLe : fuelCur ≤ maxFuel)
     (hExtFinal : Sym32ArenaExt n1 nFinal)
     (hProgAt : ctx.prog[pcIdx]? = some ins)
@@ -2149,18 +2391,19 @@ private theorem symStepInstr_sim {ctx : ProgCtx} {fc : FrameCtx ctx}
     (hRel : MachStateRel ctx fc nodes ps allEffs stSym st linMem allowS11)
     (hStep : symStepInstr nodes ctx.m ctx.plan fc.fplan ctx.prog.length pcIdx ins allowEffects allowS11 stSym = some (n1, stSym1))
     (hEffSplit : stSym.effects ++ remEffs = stSym1.effects ++ tailEffs)
-    (hExec : ExecMachEffects (planFrameWeight ctx.plan) (fc.stackBudget - fc.fplan.frameBytes)
-      ctx.m nFinal ctx.memBase ps allEffs stSym.effects.length remEffs linMem fuelCur linMemEnd fuelEnd) :
-    ∃ (steps : Nat) (st' : MachineState) (linMem' : List UInt8) (fuel' : Nat),
+    (hExec : ExecEffOpt (planFrameWeight ctx.plan) (fc.stackBudget - fc.fplan.frameBytes)
+      ctx.m nFinal ctx.memBase ps allEffs stSym.effects.length remEffs linMem fuelCur optEnd) :
+    (∃ (steps : Nat) (st' : MachineState) (linMem' : List UInt8) (fuel' : Nat),
       fuel' ≤ fuelCur ∧
       RunInCode ctx.basePc ctx.codeBytes.length steps st st' ∧
       st'.pc = idxPc ctx (pcIdx + 1) ∧
       MachStateRel ctx fc n1 ps allEffs stSym1 st' linMem' allowS11 ∧
-      ExecMachEffects (planFrameWeight ctx.plan) (fc.stackBudget - fc.fplan.frameBytes)
-        ctx.m nFinal ctx.memBase ps allEffs stSym1.effects.length tailEffs linMem' fuel' linMemEnd fuelEnd ∧
+      ExecEffOpt (planFrameWeight ctx.plan) (fc.stackBudget - fc.fplan.frameBytes)
+        ctx.m nFinal ctx.memBase ps allEffs stSym1.effects.length tailEffs linMem' fuel' optEnd ∧
       MemEqOutside2 st'.mem st.mem
         (fc.initSp.toNat - fc.stackBudget) fc.initSp.toNat
-        ctx.memBase.toNat (ctx.memBase.toNat + ctx.m.memSize) := by
+        ctx.memBase.toNat (ctx.memBase.toNat + ctx.m.memSize))
+    ∨ (optEnd = none ∧ TrappedOutcome ctx fc st) := by
   have hCodeLen := progCtx_codeBytes_len ctx
   have hPcLt : pcIdx < ctx.prog.length := (List.getElem?_eq_some_iff.mp hProgAt).1
   have hPcNat := idxPc_toNat_lt ctx hPcLt
@@ -2184,20 +2427,21 @@ private theorem symStepInstr_sim {ctx : ProgCtx} {fc : FrameCtx ctx}
       stSym1.effects = stSym.effects →
       MachStateRel ctx fc n1 ps allEffs stSym1
         { st with regs := writeReg st rd v, pc := st.pc + 4, steps := st.steps + 1 } linMem allowS11 →
-      ∃ (steps : Nat) (st' : MachineState) (linMem' : List UInt8) (fuel' : Nat),
+      (∃ (steps : Nat) (st' : MachineState) (linMem' : List UInt8) (fuel' : Nat),
         fuel' ≤ fuelCur ∧
         RunInCode ctx.basePc ctx.codeBytes.length steps st st' ∧
         st'.pc = idxPc ctx (pcIdx + 1) ∧
         MachStateRel ctx fc n1 ps allEffs stSym1 st' linMem' allowS11 ∧
-        ExecMachEffects (planFrameWeight ctx.plan) (fc.stackBudget - fc.fplan.frameBytes)
-          ctx.m nFinal ctx.memBase ps allEffs stSym1.effects.length tailEffs linMem' fuel' linMemEnd fuelEnd ∧
+        ExecEffOpt (planFrameWeight ctx.plan) (fc.stackBudget - fc.fplan.frameBytes)
+          ctx.m nFinal ctx.memBase ps allEffs stSym1.effects.length tailEffs linMem' fuel' optEnd ∧
         MemEqOutside2 st'.mem st.mem
           (fc.initSp.toNat - fc.stackBudget) fc.initSp.toNat
-          ctx.memBase.toNat (ctx.memBase.toNat + ctx.m.memSize) := by
+          ctx.memBase.toNat (ctx.memBase.toNat + ctx.m.memSize))
+      ∨ (optEnd = none ∧ TrappedOutcome ctx fc st) := by
     intro v rd hst hEffEq hRel'
     have hTail : tailEffs = remEffs := by rw [hEffEq] at hEffSplit; exact (List.append_cancel_left hEffSplit).symm
-    refine ⟨1, { st with regs := writeReg st rd v, pc := st.pc + 4, steps := st.steps + 1 }, linMem, fuelCur,
-      Nat.le_refl _, runInCode_single hPcLo hPcHi (by rw [hStepUnif, hst]), hNextPc, hRel',
+    refine Or.inl ⟨1, { st with regs := writeReg st rd v, pc := st.pc + 4, steps := st.steps + 1 }, linMem, fuelCur,
+      Nat.le_refl _, runInCode_single hPcLo hPcHi (by rw [hStepUnif, hst]) (fun _ _ _ => rfl), hNextPc, hRel',
       by rw [hEffEq, hTail]; exact hExec, memEqOutside2_refl _ _ _ _ _⟩
   -- Helper for linear-memory loads (lb/lbu/lh/lhu/lw with rs1 ≠ sp)
   have hMemLoadCase : ∀ (w : MemWidth) (signed : Bool) (rd rs1 : Nat) (imm12 : UInt32),
@@ -2209,16 +2453,17 @@ private theorem symStepInstr_sim {ctx : ProgCtx} {fc : FrameCtx ctx}
        | .half, false => ins = .lhu rd rs1 imm12
        | .word, false => ins = .lw rd rs1 imm12
        | _, _         => False) →
-      ∃ (steps : Nat) (st' : MachineState) (linMem' : List UInt8) (fuel' : Nat),
+      (∃ (steps : Nat) (st' : MachineState) (linMem' : List UInt8) (fuel' : Nat),
         fuel' ≤ fuelCur ∧
         RunInCode ctx.basePc ctx.codeBytes.length steps st st' ∧
         st'.pc = idxPc ctx (pcIdx + 1) ∧
         MachStateRel ctx fc n1 ps allEffs stSym1 st' linMem' allowS11 ∧
-        ExecMachEffects (planFrameWeight ctx.plan) (fc.stackBudget - fc.fplan.frameBytes)
-          ctx.m nFinal ctx.memBase ps allEffs stSym1.effects.length tailEffs linMem' fuel' linMemEnd fuelEnd ∧
+        ExecEffOpt (planFrameWeight ctx.plan) (fc.stackBudget - fc.fplan.frameBytes)
+          ctx.m nFinal ctx.memBase ps allEffs stSym1.effects.length tailEffs linMem' fuel' optEnd ∧
         MemEqOutside2 st'.mem st.mem
           (fc.initSp.toNat - fc.stackBudget) fc.initSp.toNat
-          ctx.memBase.toNat (ctx.memBase.toNat + ctx.m.memSize) := by
+          ctx.memBase.toNat (ctx.memBase.toNat + ctx.m.memSize))
+      ∨ (optEnd = none ∧ TrappedOutcome ctx fc st) := by
     intro w signed rd rs1 imm12 hs hInsEq
     unfold symStepMemLoad at hs
     cases hae : allowEffects with
@@ -2256,55 +2501,70 @@ private theorem symStepInstr_sim {ctx : ProgCtx} {fc : FrameCtx ctx}
                         have hRem : remEffs = .load32 w signed off :: tailEffs := by
                           simpa using List.append_cancel_left hEffSplit
                         rw [hRem] at hExec
-                        cases hExec with
-                        | load32 _ _ _ _ _ _ _ _ _ raw _ hnd hLoad hAllEff hExecTail =>
-                            have hOffEq : evalSym32 nFinal ctx.memBase ps allEffs off =
-                                evalSym32 n4 ctx.memBase ps allEffs off :=
-                              evalSym32_ext (sym32ArenaExt_trans hi.1 hExtFinal) ctx.memBase ps allEffs off hoff4
-                            have hAddr : readReg st rs1 + sext12 imm12 =
-                                ctx.memBase + evalSym32 nFinal ctx.memBase ps allEffs off := by
-                              rw [hOffEq, ← heaEq ctx.memBase ps allEffs,
-                                evalSym32_ext he4 _ _ _ _ hmk.2.2.1, hmk.2.2.2, evalRvAlu,
-                                evalSym32_ext hc.1 _ _ _ base hb1, hc.2.2.2.2, ← hvbase]
-                            have hLoadM := rv32i_load_matches_memLoadLE (signed := signed) hRel.hLin ctx.hMemAlign
-                              (by rw [hRel.hLinLen]; exact ctx.hMemBound) hnd hLoad
-                            have hEvalV : evalSym32 (arenaIntern32 n4 (.effLo stSym.effects.length)).1
-                                ctx.memBase ps allEffs (arenaIntern32 n4 (.effLo stSym.effects.length)).2 =
-                                rvLoadResult32 w signed raw := by
-                              rw [evalSym32_effLo hi.2.2.2]
-                              simp [List.getD, hAllEff]
-                            have heAll := sym32ArenaExt_trans he1
-                              (sym32ArenaExt_trans hc.1 (sym32ArenaExt_trans hmk.1 (sym32ArenaExt_trans he4 hi.1)))
-                            have hRelBase : MachStateRel ctx fc (arenaIntern32 n4 (.effLo stSym.effects.length)).1
-                                ps allEffs { stSym with effects := stSym.effects ++ [.load32 w signed off] }
-                                st linMem allowS11 := by
-                              have hr := machStateRel_ext heAll hi.2.1 hRel
-                              exact { hr with }
-                            have hRelAfter := machStateRel_writeReg hRelBase (by rw [hhm]; exact hWr)
-                              hi.2.2.1 (val := rvLoadResult32 w signed raw) hEvalV.symm
-                              (pc' := st.pc + 4) (steps' := st.steps + 1)
-                            have hStepOk : stepInstr st ins =
-                                .ok { st with regs := writeReg st rd (rvLoadResult32 w signed raw),
-                                              pc := st.pc + 4, steps := st.steps + 1 } := by
-                              cases w with
-                              | byte =>
-                                  cases signed <;> simp only at hInsEq hLoadM
-                                  · subst hInsEq; dsimp only [stepInstr]; rw [hAddr, hLoadM]
-                                  · subst hInsEq; dsimp only [stepInstr]; rw [hAddr, hLoadM]
-                              | half =>
-                                  cases signed <;> simp only at hInsEq hLoadM
-                                  · subst hInsEq; dsimp only [stepInstr]; rw [hAddr, hLoadM]
-                                  · subst hInsEq; rcases hLoadM with ⟨v, hrh, hse⟩
-                                    dsimp only [stepInstr]; rw [hAddr, hrh]; dsimp only; rw [hse]
-                              | word =>
-                                  cases signed with
-                                  | false => simp only at hInsEq hLoadM; subst hInsEq; dsimp only [stepInstr]; rw [hAddr, hLoadM]
-                                  | true => exact False.elim hInsEq
-                              | dword => exact False.elim (hnd rfl)
-                            refine ⟨1, _, linMem, fuelCur, Nat.le_refl _,
-                              runInCode_single hPcLo hPcHi (by rw [hStepUnif, hStepOk]), hNextPc,
-                              hRelAfter, by rw [hEff1, List.length_append]; exact hExecTail,
-                              memEqOutside2_refl _ _ _ _ _⟩
+                        have hLoadStep : ∃ raw,
+                            memLoadLE linMem (evalSym32 nFinal ctx.memBase ps allEffs off) w = .ok raw ∧
+                            allEffs[stSym.effects.length]? = some (rvLoadResult32 w signed raw, 0) ∧
+                            ExecEffOpt (planFrameWeight ctx.plan) (fc.stackBudget - fc.fplan.frameBytes)
+                              ctx.m nFinal ctx.memBase ps allEffs (stSym.effects.length + 1) tailEffs linMem fuelCur optEnd ∧
+                            w ≠ .dword := by
+                          cases optEnd with
+                          | some pEnd =>
+                              cases hExec with
+                              | load32 _ _ _ _ _ _ _ _ _ raw _ hnd hld heff hExecTail =>
+                                  exact ⟨raw, hld, heff, hExecTail, hnd⟩
+                          | none =>
+                              cases hExec with
+                              | load32 _ _ _ _ _ _ _ raw _ hnd hld heff hExecTail =>
+                                  exact ⟨raw, hld, heff, hExecTail, hnd⟩
+                        rcases hLoadStep with ⟨raw, hLoad, hAllEff, hExecTail, hnd⟩
+                        have hOffEq : evalSym32 nFinal ctx.memBase ps allEffs off =
+                            evalSym32 n4 ctx.memBase ps allEffs off :=
+                          evalSym32_ext (sym32ArenaExt_trans hi.1 hExtFinal) ctx.memBase ps allEffs off hoff4
+                        have hAddr : readReg st rs1 + sext12 imm12 =
+                            ctx.memBase + evalSym32 nFinal ctx.memBase ps allEffs off := by
+                          rw [hOffEq, ← heaEq ctx.memBase ps allEffs,
+                            evalSym32_ext he4 _ _ _ _ hmk.2.2.1, hmk.2.2.2, evalRvAlu,
+                            evalSym32_ext hc.1 _ _ _ base hb1, hc.2.2.2.2, ← hvbase]
+                        have hLoadM := rv32i_load_matches_memLoadLE (signed := signed) hRel.hLin ctx.hMemAlign
+                          (by rw [hRel.hLinLen]; exact ctx.hMemBound) hnd hLoad
+                        have hEvalV : evalSym32 (arenaIntern32 n4 (.effLo stSym.effects.length)).1
+                            ctx.memBase ps allEffs (arenaIntern32 n4 (.effLo stSym.effects.length)).2 =
+                            rvLoadResult32 w signed raw := by
+                          rw [evalSym32_effLo hi.2.2.2]
+                          simp [List.getD, hAllEff]
+                        have heAll := sym32ArenaExt_trans he1
+                          (sym32ArenaExt_trans hc.1 (sym32ArenaExt_trans hmk.1 (sym32ArenaExt_trans he4 hi.1)))
+                        have hRelBase : MachStateRel ctx fc (arenaIntern32 n4 (.effLo stSym.effects.length)).1
+                            ps allEffs { stSym with effects := stSym.effects ++ [.load32 w signed off] }
+                            st linMem allowS11 := by
+                          have hr := machStateRel_ext heAll hi.2.1 hRel
+                          exact { hr with }
+                        have hRelAfter := machStateRel_writeReg hRelBase (by rw [hhm]; exact hWr)
+                          hi.2.2.1 (val := rvLoadResult32 w signed raw) hEvalV.symm
+                          (pc' := st.pc + 4) (steps' := st.steps + 1)
+                        have hStepOk : stepInstr st ins =
+                            .ok { st with regs := writeReg st rd (rvLoadResult32 w signed raw),
+                                          pc := st.pc + 4, steps := st.steps + 1 } := by
+                          cases w with
+                          | byte =>
+                              cases signed <;> simp only at hInsEq hLoadM
+                              · subst hInsEq; dsimp only [stepInstr]; rw [hAddr, hLoadM]
+                              · subst hInsEq; dsimp only [stepInstr]; rw [hAddr, hLoadM]
+                          | half =>
+                              cases signed <;> simp only at hInsEq hLoadM
+                              · subst hInsEq; dsimp only [stepInstr]; rw [hAddr, hLoadM]
+                              · subst hInsEq; rcases hLoadM with ⟨v, hrh, hse⟩
+                                dsimp only [stepInstr]; rw [hAddr, hrh]; dsimp only; rw [hse]
+                          | word =>
+                              cases signed with
+                              | false => simp only at hInsEq hLoadM; subst hInsEq; dsimp only [stepInstr]; rw [hAddr, hLoadM]
+                              | true => exact False.elim hInsEq
+                          | dword => exact False.elim (hnd rfl)
+                        refine Or.inl ⟨1, { st with regs := writeReg st rd (rvLoadResult32 w signed raw),
+                                                    pc := st.pc + 4, steps := st.steps + 1 }, linMem, fuelCur, Nat.le_refl _,
+                          runInCode_single hPcLo hPcHi (by rw [hStepUnif, hStepOk]) (fun _ _ _ => rfl), hNextPc,
+                          hRelAfter, by rw [hEff1, List.length_append]; exact hExecTail,
+                          memEqOutside2_refl _ _ _ _ _⟩
   -- Helper for linear-memory stores (sb/sh/sw with rs1 ≠ sp)
   have hMemStoreCase : ∀ (w : MemWidth) (rs1 rs2 : Nat) (imm12 : UInt32),
       symStepMemStore nodes (decide (ctx.m.memSize > 0)) allowEffects w rs1 rs2 imm12 stSym = some (n1, stSym1) →
@@ -2313,16 +2573,17 @@ private theorem symStepInstr_sim {ctx : ProgCtx} {fc : FrameCtx ctx}
        | .half => ins = .sh rs1 rs2 imm12
        | .word => ins = .sw rs1 rs2 imm12
        | .dword => False) →
-      ∃ (steps : Nat) (st' : MachineState) (linMem' : List UInt8) (fuel' : Nat),
+      (∃ (steps : Nat) (st' : MachineState) (linMem' : List UInt8) (fuel' : Nat),
         fuel' ≤ fuelCur ∧
         RunInCode ctx.basePc ctx.codeBytes.length steps st st' ∧
         st'.pc = idxPc ctx (pcIdx + 1) ∧
         MachStateRel ctx fc n1 ps allEffs stSym1 st' linMem' allowS11 ∧
-        ExecMachEffects (planFrameWeight ctx.plan) (fc.stackBudget - fc.fplan.frameBytes)
-          ctx.m nFinal ctx.memBase ps allEffs stSym1.effects.length tailEffs linMem' fuel' linMemEnd fuelEnd ∧
+        ExecEffOpt (planFrameWeight ctx.plan) (fc.stackBudget - fc.fplan.frameBytes)
+          ctx.m nFinal ctx.memBase ps allEffs stSym1.effects.length tailEffs linMem' fuel' optEnd ∧
         MemEqOutside2 st'.mem st.mem
           (fc.initSp.toNat - fc.stackBudget) fc.initSp.toNat
-          ctx.memBase.toNat (ctx.memBase.toNat + ctx.m.memSize) := by
+          ctx.memBase.toNat (ctx.memBase.toNat + ctx.m.memSize))
+      ∨ (optEnd = none ∧ TrappedOutcome ctx fc st) := by
     intro w rs1 rs2 imm12 hs hInsEq
     unfold symStepMemStore at hs
     cases hae : allowEffects with
@@ -2357,91 +2618,108 @@ private theorem symStepInstr_sim {ctx : ProgCtx} {fc : FrameCtx ctx}
                         have hRem : remEffs = .store32 w off val :: tailEffs := by
                           simpa using List.append_cancel_left hEffSplit
                         rw [hRem] at hExec
-                        cases hExec with
-                        | store32 _ _ _ _ _ _ linMem' _ _ _ _ _ hnd hStore hExecTail =>
-                            have he25 := sym32ArenaExt_trans hc.1 (sym32ArenaExt_trans hmk.1 he5)
-                            have hOffEq : evalSym32 nFinal ctx.memBase ps allEffs off =
-                                evalSym32 n5 ctx.memBase ps allEffs off :=
-                              evalSym32_ext hExtFinal ctx.memBase ps allEffs off hoff5
-                            have hValEq : evalSym32 nFinal ctx.memBase ps allEffs val = readReg st rs2 := by
-                              rw [hvval, evalSym32_ext (sym32ArenaExt_trans he25 hExtFinal) ctx.memBase ps allEffs val hval2]
-                            have hAddr : readReg st rs1 + sext12 imm12 =
-                                ctx.memBase + evalSym32 nFinal ctx.memBase ps allEffs off := by
-                              rw [hOffEq, ← heaEq ctx.memBase ps allEffs,
-                                evalSym32_ext he5 _ _ _ _ hmk.2.2.1, hmk.2.2.2, evalRvAlu,
-                                evalSym32_ext hc.1 _ _ _ base (Nat.lt_of_lt_of_le hb1 he2.1),
-                                evalSym32_ext he2 _ _ _ base hb1, hc.2.2.2.2, ← hvbase]
-                            rw [hValEq] at hStore
-                            have hStM := rv32i_store_matches_memStoreLE hRel.hLin ctx.hMemAlign
-                              (by rw [hRel.hLinLen]; exact ctx.hMemBound) hnd hStore
-                            have hLen' : linMem'.length = ctx.m.memSize := by
-                              rw [memStoreLE_length hStore, hRel.hLinLen]
-                            have hPost : ∀ (mem' : Memory),
-                                stepInstr st ins = .ok { st with mem := mem', pc := st.pc + 4, steps := st.steps + 1 } →
-                                LinearMemLoaded mem' ctx.memBase linMem' →
-                                MemEqOutside mem' st.mem ctx.memBase.toNat (ctx.memBase.toNat + ctx.m.memSize) →
-                                ∃ (steps : Nat) (st' : MachineState) (linMem'' : List UInt8) (fuel' : Nat),
-                                  fuel' ≤ fuelCur ∧
-                                  RunInCode ctx.basePc ctx.codeBytes.length steps st st' ∧
-                                  st'.pc = idxPc ctx (pcIdx + 1) ∧
-                                  MachStateRel ctx fc n5 ps allEffs
-                                    { stSym with effects := stSym.effects ++ [MachEffect.store32 w off val] } st' linMem'' allowS11 ∧
-                                  ExecMachEffects (planFrameWeight ctx.plan) (fc.stackBudget - fc.fplan.frameBytes)
-                                    ctx.m nFinal ctx.memBase ps allEffs
-                                    (stSym.effects ++ [MachEffect.store32 w off val]).length tailEffs linMem'' fuel' linMemEnd fuelEnd ∧
-                                  MemEqOutside2 st'.mem st.mem
-                                    (fc.initSp.toNat - fc.stackBudget) fc.initSp.toNat
-                                    ctx.memBase.toNat (ctx.memBase.toNat + ctx.m.memSize) := by
-                              intro mem' hStepOk hLin' hOutMem
-                              have heAll := sym32ArenaExt_trans he1 (sym32ArenaExt_trans he2 he25)
-                              have hRelExt := machStateRel_ext heAll hwf5 hRel
-                              have hFrameDisj : MemDisjoint (frameSp fc).toNat ((frameSp fc).toNat + fc.fplan.frameBytes)
-                                  ctx.memBase.toNat (ctx.memBase.toNat + ctx.m.memSize) := by
-                                intro a ha
-                                exact fc.hMemStack a ⟨ha.2.2.1, ha.2.2.2, by omega, by omega⟩
-                              refine ⟨1, { st with mem := mem', pc := st.pc + 4, steps := st.steps + 1 }, linMem', fuelCur,
-                                Nat.le_refl _, runInCode_single hPcLo hPcHi (by rw [hStepUnif, hStepOk]), hNextPc, ?_,
-                                by rw [List.length_append]; exact hExecTail, memEqOutside2_of_right hOutMem⟩
-                              exact
-                                { hWF := hwf5
-                                  hNoSpec := hRelExt.hNoSpec
-                                  hSpillsL := hRelExt.hSpillsL
-                                  hCode := codeLoaded_of_memEqOutside hRel.hCode ctx.hBaseBound ctx.hCodeMem hOutMem
-                                  hLin := hLin'
-                                  hLinLen := hLen'
-                                  hSp := hRel.hSp
-                                  hSaved := frameSavedIntact_of_memEqOutside hRel.hSaved ⟨hFbLo, hFbFit⟩
-                                    (by omega)
-                                    (fun a ha => hFrameDisj a (by omega)) hOutMem
-                                  hUnsaved := hRel.hUnsaved
-                                  hRegs := hRelExt.hRegs
-                                  hSpills := fun s id hs' => by
-                                    rcases hRelExt.hSpills s id hs' with ⟨hlt, hrm⟩
-                                    have hsl : s < fc.fplan.spillSlots := by
-                                      have := (List.getElem?_eq_some_iff.mp hs').1; rw [hRel.hSpillsL] at this; exact this
-                                    have hA := u32_add_ofNat_toNat (base := frameSp fc) (k := s * 4) (by omega)
-                                    refine ⟨hlt, ?_⟩
-                                    rw [readWordLE_of_memEqOutside (m1 := st.mem)
-                                      (lo := ctx.memBase.toNat) (hi := ctx.memBase.toNat + ctx.m.memSize)
-                                      (by omega) (fun a ha => hFrameDisj a (by omega)) hOutMem]
-                                    exact hrm
-                                  hS11 := hRel.hS11 }
-                            cases w with
-                            | byte =>
-                                simp only at hInsEq hStM; subst hInsEq
-                                exact hPost _ (by dsimp only [stepInstr]; rw [hAddr]) hStM.1
-                                  (by rw [← hRel.hLinLen]; exact hStM.2)
-                            | half =>
-                                simp only at hInsEq hStM; subst hInsEq
-                                rcases hStM with ⟨mem', hwh, hLin', hOut'⟩
-                                exact hPost mem' (by dsimp only [stepInstr]; rw [hAddr, hwh]) hLin'
-                                  (by rw [← hRel.hLinLen]; exact hOut')
-                            | word =>
-                                simp only at hInsEq hStM; subst hInsEq
-                                rcases hStM with ⟨mem', hww, hLin', hOut'⟩
-                                exact hPost mem' (by dsimp only [stepInstr]; rw [hAddr, hww]) hLin'
-                                  (by rw [← hRel.hLinLen]; exact hOut')
-                            | dword => exact False.elim (hnd rfl)
+                        have hStoreStep : ∃ linMem',
+                            memStoreLE linMem (evalSym32 nFinal ctx.memBase ps allEffs off) w
+                              (evalSym32 nFinal ctx.memBase ps allEffs val).toUInt64 = .ok linMem' ∧
+                            ExecEffOpt (planFrameWeight ctx.plan) (fc.stackBudget - fc.fplan.frameBytes)
+                              ctx.m nFinal ctx.memBase ps allEffs (stSym.effects.length + 1) tailEffs linMem' fuelCur optEnd ∧
+                            w ≠ .dword := by
+                          cases optEnd with
+                          | some pEnd =>
+                              cases hExec with
+                              | store32 _ _ _ _ _ _ linMem' _ _ _ _ _ hnd hst hExecTail =>
+                                  exact ⟨linMem', hst, hExecTail, hnd⟩
+                          | none =>
+                              cases hExec with
+                              | store32 _ _ _ _ _ _ linMem' _ _ _ hnd hst hExecTail =>
+                                  exact ⟨linMem', hst, hExecTail, hnd⟩
+                        rcases hStoreStep with ⟨linMem', hStore, hExecTail, hnd⟩
+                        have he25 := sym32ArenaExt_trans hc.1 (sym32ArenaExt_trans hmk.1 he5)
+                        have hOffEq : evalSym32 nFinal ctx.memBase ps allEffs off =
+                            evalSym32 n5 ctx.memBase ps allEffs off :=
+                          evalSym32_ext hExtFinal ctx.memBase ps allEffs off hoff5
+                        have hValEq : evalSym32 nFinal ctx.memBase ps allEffs val = readReg st rs2 := by
+                          rw [hvval, evalSym32_ext (sym32ArenaExt_trans he25 hExtFinal) ctx.memBase ps allEffs val hval2]
+                        have hAddr : readReg st rs1 + sext12 imm12 =
+                            ctx.memBase + evalSym32 nFinal ctx.memBase ps allEffs off := by
+                          rw [hOffEq, ← heaEq ctx.memBase ps allEffs,
+                            evalSym32_ext he5 _ _ _ _ hmk.2.2.1, hmk.2.2.2, evalRvAlu,
+                            evalSym32_ext hc.1 _ _ _ base (Nat.lt_of_lt_of_le hb1 he2.1),
+                            evalSym32_ext he2 _ _ _ base hb1, hc.2.2.2.2, ← hvbase]
+                        rw [hValEq] at hStore
+                        have hStM := rv32i_store_matches_memStoreLE hRel.hLin ctx.hMemAlign
+                          (by rw [hRel.hLinLen]; exact ctx.hMemBound) hnd hStore
+                        have hLen' : linMem'.length = ctx.m.memSize := by
+                          rw [memStoreLE_length hStore, hRel.hLinLen]
+                        have hPost : ∀ (mem' : Memory),
+                            stepInstr st ins = .ok { st with mem := mem', pc := st.pc + 4, steps := st.steps + 1 } →
+                            LinearMemLoaded mem' ctx.memBase linMem' →
+                            MemEqOutside mem' st.mem ctx.memBase.toNat (ctx.memBase.toNat + ctx.m.memSize) →
+                            (∃ (steps : Nat) (st' : MachineState) (linMem'' : List UInt8) (fuel' : Nat),
+                              fuel' ≤ fuelCur ∧
+                              RunInCode ctx.basePc ctx.codeBytes.length steps st st' ∧
+                              st'.pc = idxPc ctx (pcIdx + 1) ∧
+                              MachStateRel ctx fc n5 ps allEffs
+                                { stSym with effects := stSym.effects ++ [MachEffect.store32 w off val] } st' linMem'' allowS11 ∧
+                              ExecEffOpt (planFrameWeight ctx.plan) (fc.stackBudget - fc.fplan.frameBytes)
+                                ctx.m nFinal ctx.memBase ps allEffs
+                                (stSym.effects ++ [MachEffect.store32 w off val]).length tailEffs linMem'' fuel' optEnd ∧
+                              MemEqOutside2 st'.mem st.mem
+                                (fc.initSp.toNat - fc.stackBudget) fc.initSp.toNat
+                                ctx.memBase.toNat (ctx.memBase.toNat + ctx.m.memSize))
+                            ∨ (optEnd = none ∧ TrappedOutcome ctx fc st) := by
+                          intro mem' hStepOk hLin' hOutMem
+                          have heAll := sym32ArenaExt_trans he1 (sym32ArenaExt_trans he2 he25)
+                          have hRelExt := machStateRel_ext heAll hwf5 hRel
+                          have hFrameDisj : MemDisjoint (frameSp fc).toNat ((frameSp fc).toNat + fc.fplan.frameBytes)
+                              ctx.memBase.toNat (ctx.memBase.toNat + ctx.m.memSize) := by
+                            intro a ha
+                            exact fc.hMemStack a ⟨ha.2.2.1, ha.2.2.2, by omega, by omega⟩
+                          refine Or.inl ⟨1, { st with mem := mem', pc := st.pc + 4, steps := st.steps + 1 }, linMem', fuelCur,
+                            Nat.le_refl _, runInCode_single hPcLo hPcHi (by rw [hStepUnif, hStepOk])
+                              (fun a ha1 ha2 => hOutMem a (by
+                                have hnd := ctx.hCodeMem a.toNat; omega)), hNextPc, ?_,
+                            by rw [List.length_append]; exact hExecTail, memEqOutside2_of_right hOutMem⟩
+                          exact
+                            { hWF := hwf5
+                              hNoSpec := hRelExt.hNoSpec
+                              hSpillsL := hRelExt.hSpillsL
+                              hCode := codeLoaded_of_memEqOutside hRel.hCode ctx.hBaseBound ctx.hCodeMem hOutMem
+                              hLin := hLin'
+                              hLinLen := hLen'
+                              hSp := hRel.hSp
+                              hSaved := frameSavedIntact_of_memEqOutside hRel.hSaved ⟨hFbLo, hFbFit⟩
+                                (by omega)
+                                (fun a ha => hFrameDisj a (by omega)) hOutMem
+                              hUnsaved := hRel.hUnsaved
+                              hRegs := hRelExt.hRegs
+                              hSpills := fun s id hs' => by
+                                rcases hRelExt.hSpills s id hs' with ⟨hlt, hrm⟩
+                                have hsl : s < fc.fplan.spillSlots := by
+                                  have := (List.getElem?_eq_some_iff.mp hs').1; rw [hRel.hSpillsL] at this; exact this
+                                have hA := u32_add_ofNat_toNat (base := frameSp fc) (k := s * 4) (by omega)
+                                refine ⟨hlt, ?_⟩
+                                rw [readWordLE_of_memEqOutside (m1 := st.mem)
+                                  (lo := ctx.memBase.toNat) (hi := ctx.memBase.toNat + ctx.m.memSize)
+                                  (by omega) (fun a ha => hFrameDisj a (by omega)) hOutMem]
+                                exact hrm
+                              hS11 := hRel.hS11 }
+                        cases w with
+                        | byte =>
+                            simp only at hInsEq hStM; subst hInsEq
+                            exact hPost _ (by dsimp only [stepInstr]; rw [hAddr]) hStM.1
+                              (by rw [← hRel.hLinLen]; exact hStM.2)
+                        | half =>
+                            simp only at hInsEq hStM; subst hInsEq
+                            rcases hStM with ⟨mem', hwh, hLin', hOut'⟩
+                            exact hPost mem' (by dsimp only [stepInstr]; rw [hAddr, hwh]) hLin'
+                              (by rw [← hRel.hLinLen]; exact hOut')
+                        | word =>
+                            simp only at hInsEq hStM; subst hInsEq
+                            rcases hStM with ⟨mem', hww, hLin', hOut'⟩
+                            exact hPost mem' (by dsimp only [stepInstr]; rw [hAddr, hww]) hLin'
+                              (by rw [← hRel.hLinLen]; exact hOut')
+                        | dword => exact False.elim (hnd rfl)
   cases ins with
   | add rd rs1 rs2 =>
       rcases symStepRR_sim hRel hStep (pc' := st.pc + 4) (steps' := st.steps + 1) with ⟨_, heff, hrel'⟩
@@ -2611,9 +2889,10 @@ private theorem symStepInstr_sim {ctx : ProgCtx} {fc : FrameCtx ctx}
                       memEqOutside_mono hOutWord (by omega) (by omega)
                     have hRelExt := machStateRel_ext he1 hwf1 hRel
                     have hTail : tailEffs = remEffs := (List.append_cancel_left hEffSplit).symm
-                    refine ⟨1, { st with mem := mem', pc := st.pc + 4, steps := st.steps + 1 }, linMem, fuelCur,
+                    refine Or.inl ⟨1, { st with mem := mem', pc := st.pc + 4, steps := st.steps + 1 }, linMem, fuelCur,
                       Nat.le_refl _,
-                      runInCode_single hPcLo hPcHi (by rw [hStepUnif]; dsimp only [stepInstr]; rw [hRel.hSp, himmEq, hWw]),
+                      runInCode_single hPcLo hPcHi (by rw [hStepUnif]; dsimp only [stepInstr]; rw [hRel.hSp, himmEq, hWw])
+                        (fun a ha1 ha2 => hOutStack a (by have hnd := fc.hCodeStack a.toNat; omega)),
                       hNextPc, ?_, by rw [hTail]; exact hExec, memEqOutside2_of_left hOutStack⟩
                     exact
                       { hWF := hwf1
@@ -2701,16 +2980,17 @@ private theorem symStepInstr_sim {ctx : ProgCtx} {fc : FrameCtx ctx}
                                        let regs2 := regs1.set regA0 (some effLo)
                                        let regs3 := regs2.set regA1 (if cf.retTy.is64 then some effHi else none)
                                        some (n4, { stSym with regs := regs3, effects := effs' })) = some (n1, stSym1) →
-                                  ∃ (steps : Nat) (st' : MachineState) (linMem' : List UInt8) (fuel' : Nat),
+                                  (∃ (steps : Nat) (st' : MachineState) (linMem' : List UInt8) (fuel' : Nat),
                                     fuel' ≤ fuelCur ∧
                                     RunInCode ctx.basePc ctx.codeBytes.length steps st st' ∧
                                     st'.pc = idxPc ctx (pcIdx + 1) ∧
                                     MachStateRel ctx fc n1 ps allEffs stSym1 st' linMem' allowS11 ∧
-                                    ExecMachEffects (planFrameWeight ctx.plan) (fc.stackBudget - fc.fplan.frameBytes)
-                                      ctx.m nFinal ctx.memBase ps allEffs stSym1.effects.length tailEffs linMem' fuel' linMemEnd fuelEnd ∧
+                                    ExecEffOpt (planFrameWeight ctx.plan) (fc.stackBudget - fc.fplan.frameBytes)
+                                      ctx.m nFinal ctx.memBase ps allEffs stSym1.effects.length tailEffs linMem' fuel' optEnd ∧
                                     MemEqOutside2 st'.mem st.mem
                                       (fc.initSp.toNat - fc.stackBudget) fc.initSp.toNat
-                                      ctx.memBase.toNat (ctx.memBase.toNat + ctx.m.memSize) := by
+                                      ctx.memBase.toNat (ctx.memBase.toNat + ctx.m.memSize))
+                                  ∨ (optEnd = none ∧ TrappedOutcome ctx fc st) := by
                                 intro n_1 a0Ok he1 hwf1 ha0Mb hStep2
                                 have hRel1 := machStateRel_ext he1 hwf1 hRel
                                 cases hok : (if ctx.m.memSize > 0 then a0Ok && decide (argWords ≤ 7) else decide (argWords ≤ 8)) with
@@ -2733,10 +3013,57 @@ private theorem symStepInstr_sim {ctx : ProgCtx} {fc : FrameCtx ctx}
                                         have hRem : remEffs = .call callee callArgs :: tailEffs := by
                                           simpa using List.append_cancel_left hEffSplit
                                         rw [hRem] at hExec
-                                        cases hExec with
-                                        | call _ _ _ _ cf' cb0' args64 retVal _ linMem' _ _ fuel' remFuel _
-                                            _ hcf' hcb0' hArgsLen hArgsMask hFlatEq hFuelEq hEvCallee hCallPeak hRetMask hAllEff hExecTail =>
-                                            rw [hcf] at hcf'; cases hcf'
+                                        have hCallStep :
+                                            (∃ cf' cb0' args64 retVal linMem' fuel' remFuel,
+                                              ctx.m.functions[callee]? = some cf' ∧
+                                              cf'.blocks[0]? = some cb0' ∧
+                                              args64.length = cb0'.params.length ∧
+                                              (∀ (j p : Nat) (v : UInt64) (ty : IntTy),
+                                                cb0'.params[j]? = some p → args64[j]? = some v → cf'.valueTypes[p]? = some ty → maskVal ty v = v) ∧
+                                              flattenU64Args cf' cb0'.params args64 = callArgs.map (evalSym32 nFinal ctx.memBase ps allEffs) ∧
+                                              fuelCur = fuel' + 1 ∧
+                                              evalFuncV2 ctx.m callee args64 linMem (fuel' + 1) = .ok (retVal, linMem', remFuel) ∧
+                                              evalFuncV2Peak (planFrameWeight ctx.plan) ctx.m callee args64 linMem (fuel' + 1) ≤ fc.stackBudget - fc.fplan.frameBytes ∧
+                                              maskVal cf'.retTy retVal = retVal ∧
+                                              allEffs[stSym.effects.length]? = some (lo32 retVal, hi32 retVal) ∧
+                                              ExecEffOpt (planFrameWeight ctx.plan) (fc.stackBudget - fc.fplan.frameBytes)
+                                                ctx.m nFinal ctx.memBase ps allEffs (stSym.effects.length + 1) tailEffs linMem' (min remFuel fuel') optEnd)
+                                            ∨
+                                            (optEnd = none ∧ ∃ cf' cb0' args64 fuel',
+                                              ctx.m.functions[callee]? = some cf' ∧
+                                              cf'.blocks[0]? = some cb0' ∧
+                                              args64.length = cb0'.params.length ∧
+                                              (∀ (j p : Nat) (v : UInt64) (ty : IntTy),
+                                                cb0'.params[j]? = some p → args64[j]? = some v → cf'.valueTypes[p]? = some ty → maskVal ty v = v) ∧
+                                              flattenU64Args cf' cb0'.params args64 = callArgs.map (evalSym32 nFinal ctx.memBase ps allEffs) ∧
+                                              fuelCur = fuel' + 1 ∧
+                                              evalFuncV2 ctx.m callee args64 linMem (fuel' + 1) = .error .trapped ∧
+                                              evalFuncV2Peak (planFrameWeight ctx.plan) ctx.m callee args64 linMem (fuel' + 1) ≤ fc.stackBudget - fc.fplan.frameBytes) := by
+                                          cases hOpt : optEnd with
+                                          | some pEnd =>
+                                              rw [hOpt] at hExec
+                                              cases hExec with
+                                              | call _ _ _ _ cf' cb0' args64 retVal _ linMem' _ _ fuel' remFuel _
+                                                  _ hcf' hcb0' hArgsLen hArgsMask hFlatEq hFuelEq hEvCallee hCallPeak hRetMask hAllEff hExecTail =>
+                                                  exact Or.inl ⟨cf', cb0', args64, retVal, linMem', fuel', remFuel,
+                                                    hcf', hcb0', hArgsLen, hArgsMask, hFlatEq, hFuelEq, hEvCallee, hCallPeak, hRetMask, hAllEff, hExecTail⟩
+                                          | none =>
+                                              rw [hOpt] at hExec
+                                              cases hExec with
+                                              | callOk _ _ _ _ cf' cb0' args64 retVal _ linMem' _ fuel' remFuel
+                                                  _ hcf' hcb0' hArgsLen hArgsMask hFlatEq hFuelEq hEvCallee hCallPeak hRetMask hAllEff hExecTail =>
+                                                  exact Or.inl ⟨cf', cb0', args64, retVal, linMem', fuel', remFuel,
+                                                    hcf', hcb0', hArgsLen, hArgsMask, hFlatEq, hFuelEq, hEvCallee, hCallPeak, hRetMask, hAllEff, hExecTail⟩
+                                              | callTrap _ _ _ _ cf' cb0' args64 _ _ fuel'
+                                                  _ hcf' hcb0' hArgsLen hArgsMask hFlatEq hFuelEq hEvCallee hCallPeak =>
+                                                  exact Or.inr ⟨rfl, cf', cb0', args64, fuel',
+                                                    hcf', hcb0', hArgsLen, hArgsMask, hFlatEq, hFuelEq, hEvCallee, hCallPeak⟩
+                                        rcases hCallStep with
+                                          ⟨cf', cb0', args64, retVal, linMem', fuel', remFuel,
+                                            hcf', hcb0', hArgsLen, hArgsMask, hFlatEq, hFuelEq, hEvCallee, hCallPeak, hRetMask, hAllEff, hExecTail⟩ |
+                                          ⟨hOptNone, cf', cb0', args64, fuel',
+                                            hcf', hcb0', hArgsLen, hArgsMask, hFlatEq, hFuelEq, hEvCallee, hCallPeak⟩
+                                        ·   rw [hcf] at hcf'; cases hcf'
                                             rw [hb0] at hcb0'; cases hcb0'
                                             have hTargBytesEq : UInt32.ofNat pcIdx * 4 + sext21 imm21 =
                                                 UInt32.ofNat cfplan.entryIdx * 4 := by
@@ -2987,10 +3314,112 @@ private theorem symStepInstr_sim {ctx : ProgCtx} {fc : FrameCtx ctx}
                                                   dsimp only [stJal]
                                                   rw [readReg_writeReg_ne _ _ _ _ (by decide : regS11 ≠ regRa)]
                                                   exact hRel.hS11 hm ha }
-                                            refine ⟨1 + stepsCall, stAfter, linMem', min remFuel fuel', by omega,
-                                              runInCode_trans (runInCode_single hPcLo hPcHi hJalStep) hRunCall,
+                                            refine Or.inl ⟨1 + stepsCall, stAfter, linMem', min remFuel fuel', by omega,
+                                              runInCode_trans (runInCode_single hPcLo hPcHi hJalStep (fun _ _ _ => rfl)) hRunCall,
                                               hEndPc.trans hRaJal, hRelAfter,
                                               by rw [List.length_append]; exact hExecTail, hEndOut2⟩
+                                        ·   rw [hcf] at hcf'; cases hcf'
+                                            rw [hb0] at hcb0'; cases hcb0'
+                                            have hTargBytesEq : UInt32.ofNat pcIdx * 4 + sext21 imm21 =
+                                                UInt32.ofNat cfplan.entryIdx * 4 := by
+                                              have hR := u32_ofNat_mul4 ((UInt32.ofNat pcIdx * 4 + sext21 imm21).toNat / 4)
+                                              rw [hcfEntry, hR]
+                                              apply u32_eq_of_toNat_eq
+                                              have hdiv : 4 * ((UInt32.ofNat pcIdx * 4 + sext21 imm21).toNat / 4) =
+                                                  (UInt32.ofNat pcIdx * 4 + sext21 imm21).toNat := by omega
+                                              have hlt : (UInt32.ofNat pcIdx * 4 + sext21 imm21).toNat < 4294967296 :=
+                                                (UInt32.ofNat pcIdx * 4 + sext21 imm21).toBitVec.isLt
+                                              have h4 : (UInt32.ofNat (4 * ((UInt32.ofNat pcIdx * 4 + sext21 imm21).toNat / 4))).toNat =
+                                                  (4 * ((UInt32.ofNat pcIdx * 4 + sext21 imm21).toNat / 4)) % 4294967296 := rfl
+                                              rw [h4, hdiv, Nat.mod_eq_of_lt hlt]
+                                            have hTargPc : st.pc + sext21 imm21 = idxPc ctx cfplan.entryIdx := by
+                                              rw [hPc]; exact idxPc_add_delta ctx hTargBytesEq
+                                            have hEntryLt : cfplan.entryIdx < ctx.prog.length := by
+                                              rw [hcfEntry]; exact hTargLt
+                                            have hTargMod4 : (st.pc + sext21 imm21).toNat % 4 = 0 := by
+                                              rw [hTargPc, idxPc_toNat_lt ctx hEntryLt]; have := ctx.hBaseAlign; omega
+                                            let stJal : MachineState :=
+                                              { st with regs := writeReg st regRa (st.pc + 4),
+                                                        pc := idxPc ctx cfplan.entryIdx, steps := st.steps + 1 }
+                                            have hJalStep : stepUnified st = .ok stJal := by
+                                              rw [hStepUnif]; dsimp only [stepInstr]
+                                              rw [hTargMod4]; simp [hTargPc, stJal]
+                                            have hSpJal : readReg stJal regSp = frameSp fc := by
+                                              dsimp only [stJal]
+                                              rw [readReg_writeReg_ne _ _ _ _ (by decide : regSp ≠ regRa)]
+                                              exact hRel.hSp
+                                            have hRaJal : readReg stJal regRa = idxPc ctx (pcIdx + 1) := by
+                                              dsimp only [stJal]
+                                              rw [readReg_writeReg_self _ _ _ (by decide : regRa ≠ 0), hNextPc]
+                                            have hRaAlign : (readReg stJal regRa).toNat % 4 = 0 := by
+                                              rw [hRaJal]
+                                              by_cases hlt1 : pcIdx + 1 < ctx.prog.length
+                                              · rw [idxPc_toNat_lt ctx hlt1]; have := ctx.hBaseAlign; omega
+                                              · have heq : pcIdx + 1 = ctx.prog.length := by omega
+                                                have h1 : idxPc ctx ctx.prog.length = ctx.basePc + UInt32.ofNat (4 * ctx.prog.length) := by
+                                                  unfold idxPc; rw [u32_ofNat_mul4]
+                                                rw [heq, h1, UInt32.toNat_add]
+                                                have h232 : (2 ^ 32 : Nat) = 4294967296 := by decide
+                                                have h4p : (UInt32.ofNat (4 * ctx.prog.length)).toNat = 4 * ctx.prog.length :=
+                                                  Nat.mod_eq_of_lt (by have := ctx.hCodeLen; omega)
+                                                rw [h232, h4p]
+                                                have hsum : ctx.basePc.toNat + 4 * ctx.prog.length ≤ 4294967296 := by
+                                                  have := ctx.hBaseBound; omega
+                                                by_cases hlt2 : ctx.basePc.toNat + 4 * ctx.prog.length < 4294967296
+                                                · rw [Nat.mod_eq_of_lt hlt2]; have := ctx.hBaseAlign; omega
+                                                · have heq2 : ctx.basePc.toNat + 4 * ctx.prog.length = 4294967296 := by omega
+                                                  rw [heq2, Nat.mod_self]
+                                            let childBudget := fc.stackBudget - fc.fplan.frameBytes
+                                            have hChildLo : (readReg stJal regSp).toNat - childBudget =
+                                                fc.initSp.toNat - fc.stackBudget := by
+                                              rw [hSpJal]; omega
+                                            have hChildLe : childBudget ≤ (readReg stJal regSp).toNat := by
+                                              rw [hSpJal]; omega
+                                            have hMemBaseA0 : ctx.m.memSize > 0 → readReg stJal regA0 = ctx.memBase := by
+                                              intro hm
+                                              dsimp only [stJal]
+                                              rw [readReg_writeReg_ne _ _ _ _ (by decide : regA0 ≠ regRa)]
+                                              have h1 : a0Ok = true := by
+                                                simp only [hm, ↓reduceIte, Bool.and_eq_true] at hok; exact hok.1
+                                              exact ha0Mb h1
+                                            have hFlatArgsJal :
+                                                ∀ (k : Nat) (w : UInt32), (flattenU64Args cf entryBlock.params args64)[k]? = some w →
+                                                  readReg stJal ((if ctx.m.memSize > 0 then regA1 else regA0) + k) = w := by
+                                              intro k w hk
+                                              rw [hFlatEq, List.getElem?_map] at hk
+                                              cases hg : callArgs[k]? with
+                                              | none => simp [hg] at hk
+                                              | some id =>
+                                                  simp only [hg, Option.map_some, Option.some.injEq] at hk
+                                                  rcases hTailGet k id hg with ⟨hid2, hregk⟩
+                                                  have hneRa : (if ctx.m.memSize > 0 then regA1 else regA0) + k ≠ regRa := by
+                                                    unfold regA1 regA0 regRa; split <;> omega
+                                                  dsimp only [stJal]
+                                                  rw [readReg_writeReg_ne _ _ _ _ hneRa]
+                                                  have hregk' : readReg st ((if ctx.m.memSize > 0 then regA1 else regA0) + k) =
+                                                      evalSym32 n2 ctx.memBase ps allEffs id := by
+                                                    simpa using hregk
+                                                  rw [hregk', ← hk]
+                                                  exact (evalSym32_ext (sym32ArenaExt_trans hi1.1 (sym32ArenaExt_trans hi2.1 hExtFinal))
+                                                    ctx.memBase ps allEffs id hid2).symm
+                                            rcases hCallTrapIH hOptNone (fuel' + 1) (by omega) callee cf cfplan entryBlock args64
+                                                linMem stJal childBudget
+                                                hcf hcfp hb0 hArgsLen hArgsMask hRel.hLinLen hEvCallee
+                                                hRel.hCode hRel.hLin rfl
+                                                (by rw [hSpJal]; exact hProProps.2.2.2.2.2.2.2.2) hRaAlign
+                                                hChildLe hCallPeak
+                                                (fun a ha => fc.hCodeStack a ⟨ha.1, ha.2.1, by omega, by rw [hSpJal] at ha; omega⟩)
+                                                (fun a ha => fc.hMemStack a ⟨ha.1, ha.2.1, by omega, by rw [hSpJal] at ha; omega⟩)
+                                                hMemBaseA0 hFlatArgsJal with
+                                              ⟨stepsCall, trapPc, stFinal, hTAl, hTLo, hTHi, hRunCall, hTPc, hTCode, hTOut, hTWord, hTDec, hTPark⟩
+                                            have hTOut2 : MemEqOutside2 stFinal.mem st.mem
+                                                (fc.initSp.toNat - fc.stackBudget) fc.initSp.toNat
+                                                ctx.memBase.toNat (ctx.memBase.toNat + ctx.m.memSize) := by
+                                              rw [hChildLo, hSpJal] at hTOut
+                                              exact memEqOutside2_mono_left hTOut (Nat.le_refl _) (by omega)
+                                            exact Or.inr ⟨hOptNone, 1 + stepsCall, trapPc, stFinal, hTAl, hTLo, hTHi,
+                                              runInCode_trans (runInCode_single hPcLo hPcHi hJalStep (fun _ _ _ => rfl)) hRunCall,
+                                              hTPc, hTCode, hTOut2, hTWord, hTDec, hTPark⟩
                               cases hr0 : readSymReg nodes stSym regA0 with
                               | none =>
                                   simp only [hr0] at hStep
@@ -3001,6 +3430,100 @@ private theorem symStepInstr_sim {ctx : ProgCtx} {fc : FrameCtx ctx}
                                   exact hAfterA0 na (na[id]? == some .memBase) he0 hwf0
                                     (fun hok => by rw [hva0, evalSym32_memBase (beq_iff_eq.mp hok)]) hStep
   | _ => simp [symStepInstr] at hStep
+
+private theorem symStepInstr_sim {ctx : ProgCtx} {fc : FrameCtx ctx}
+    {maxFuel : Nat} (hCallIH : FuncCorrectAt ctx maxFuel)
+    {nodes n1 nFinal : List Sym32} {ps : List UInt64} {allEffs : List (UInt32 × UInt32)}
+    {stSym stSym1 : SymMachState} {st : MachineState} {linMem linMemEnd : List UInt8}
+    {allowEffects allowS11 : Bool} {pcIdx : Nat} {ins : Instr}
+    {remEffs tailEffs : List MachEffect} {fuelCur fuelEnd : Nat}
+    (hFuelLe : fuelCur ≤ maxFuel)
+    (hExtFinal : Sym32ArenaExt n1 nFinal)
+    (hProgAt : ctx.prog[pcIdx]? = some ins)
+    (hPc : st.pc = idxPc ctx pcIdx)
+    (hRel : MachStateRel ctx fc nodes ps allEffs stSym st linMem allowS11)
+    (hStep : symStepInstr nodes ctx.m ctx.plan fc.fplan ctx.prog.length pcIdx ins allowEffects allowS11 stSym = some (n1, stSym1))
+    (hEffSplit : stSym.effects ++ remEffs = stSym1.effects ++ tailEffs)
+    (hExec : ExecMachEffects (planFrameWeight ctx.plan) (fc.stackBudget - fc.fplan.frameBytes)
+      ctx.m nFinal ctx.memBase ps allEffs stSym.effects.length remEffs linMem fuelCur linMemEnd fuelEnd) :
+    ∃ (steps : Nat) (st' : MachineState) (linMem' : List UInt8) (fuel' : Nat),
+      fuel' ≤ fuelCur ∧
+      RunInCode ctx.basePc ctx.codeBytes.length steps st st' ∧
+      st'.pc = idxPc ctx (pcIdx + 1) ∧
+      MachStateRel ctx fc n1 ps allEffs stSym1 st' linMem' allowS11 ∧
+      ExecMachEffects (planFrameWeight ctx.plan) (fc.stackBudget - fc.fplan.frameBytes)
+        ctx.m nFinal ctx.memBase ps allEffs stSym1.effects.length tailEffs linMem' fuel' linMemEnd fuelEnd ∧
+      MemEqOutside2 st'.mem st.mem
+        (fc.initSp.toNat - fc.stackBudget) fc.initSp.toNat
+        ctx.memBase.toNat (ctx.memBase.toNat + ctx.m.memSize) := by
+  rcases symStepInstr_sim_gen (optEnd := some (linMemEnd, fuelEnd)) hCallIH (fun h => by cases h)
+      hFuelLe hExtFinal hProgAt hPc hRel hStep hEffSplit hExec with hOk | ⟨hNone, _⟩
+  · exact hOk
+  · cases hNone
+
+private theorem symExecRangeAux_sim_trap {ctx : ProgCtx} {fc : FrameCtx ctx}
+    {maxFuel : Nat} (hCallIH : FuncCorrectAt ctx maxFuel) (hCallTrapIH : FuncTrappedAt ctx maxFuel)
+    {nFinal : List Sym32} {ps : List UInt64} {allEffs : List (UInt32 × UInt32)}
+    {allowEffects allowS11 : Bool} :
+    ∀ (rem cur : Nat) (nodes nEnd : List Sym32) (stSym stSymEnd : SymMachState)
+      (st : MachineState) (linMem : List UInt8) (remEffs : List MachEffect) (fuelCur : Nat),
+      fuelCur ≤ maxFuel →
+      Sym32ArenaExt nEnd nFinal →
+      st.pc = idxPc ctx cur →
+      MachStateRel ctx fc nodes ps allEffs stSym st linMem allowS11 →
+      symExecRangeAux ctx.m ctx.plan fc.fplan ctx.prog allowEffects allowS11 nodes cur rem stSym = some (nEnd, stSymEnd) →
+      stSymEnd.effects = stSym.effects ++ remEffs →
+      ExecMachEffectsTrap (planFrameWeight ctx.plan) (fc.stackBudget - fc.fplan.frameBytes)
+        ctx.m nFinal ctx.memBase ps allEffs stSym.effects.length remEffs linMem fuelCur →
+      TrappedOutcome ctx fc st
+  | 0, cur, nodes, nEnd, stSym, stSymEnd, st, linMem, remEffs, fuelCur, _, _, _, _, hExecR, hEffEq, hMachEff => by
+      simp only [symExecRangeAux, Option.some.injEq, Prod.mk.injEq] at hExecR
+      rcases hExecR with ⟨rfl, rfl⟩
+      have hNil : remEffs = [] := List.append_cancel_left (hEffEq.symm.trans (List.append_nil stSym.effects).symm)
+      subst hNil; cases hMachEff
+  | rem + 1, cur, nodes, nEnd, stSym, stSymEnd, st, linMem, remEffs, fuelCur, hFuelLe, hExtF, hPc, hRel, hExecR, hEffEq, hMachEff => by
+      simp only [symExecRangeAux] at hExecR
+      cases hProg : ctx.prog[cur]? with
+      | none => simp [hProg] at hExecR
+      | some ins =>
+          simp only [hProg] at hExecR
+          cases hSt1 : symStepInstr nodes ctx.m ctx.plan fc.fplan ctx.prog.length cur ins allowEffects allowS11 stSym with
+          | none => simp [hSt1] at hExecR
+          | some p1 =>
+              rcases p1 with ⟨n1, stSym1⟩; simp only [hSt1] at hExecR
+              rcases symStepInstr_wf_ext (symMachStateWF_of_rel hRel) hSt1 with ⟨_, hwf1, _, _, _⟩
+              rcases symExecRangeAux_wf_ext rem (cur + 1) n1 nEnd stSym1 stSymEnd hwf1 hExecR with
+                ⟨he1End, _, tailEffs, hTailEq, _⟩
+              have hEffSplit : stSym.effects ++ remEffs = stSym1.effects ++ tailEffs :=
+                hEffEq.symm.trans hTailEq
+              rcases symStepInstr_sim_gen (optEnd := none) hCallIH (fun _ => hCallTrapIH)
+                  hFuelLe (sym32ArenaExt_trans he1End hExtF) hProg hPc hRel hSt1 hEffSplit hMachEff with
+                hStepOk | ⟨_, hTrap⟩
+              · rcases hStepOk with ⟨s1, st1, linMem1, fuel1, hFuel1, hRun1, hPc1, hRel1, hMach1, hOut1⟩
+                rcases symExecRangeAux_sim_trap hCallIH hCallTrapIH rem (cur + 1) n1 nEnd stSym1 stSymEnd st1 linMem1 tailEffs fuel1
+                    (Nat.le_trans hFuel1 hFuelLe) hExtF hPc1 hRel1 hExecR hTailEq hMach1 with
+                  ⟨s2, trapPc, stF, hTAl, hTLo, hTHi, hRun2, hTPc, hTCode, hTOut, hTWord, hTDec, hTPark⟩
+                exact ⟨s1 + s2, trapPc, stF, hTAl, hTLo, hTHi, runInCode_trans hRun1 hRun2,
+                  hTPc, hTCode, memEqOutside2_trans hTOut hOut1, hTWord, hTDec, hTPark⟩
+              · exact hTrap
+
+private theorem symExecRange_sim_trap {ctx : ProgCtx} {fc : FrameCtx ctx}
+    {maxFuel : Nat} (hCallIH : FuncCorrectAt ctx maxFuel) (hCallTrapIH : FuncTrappedAt ctx maxFuel)
+    {nodes nEnd nFinal : List Sym32} {ps : List UInt64} {allEffs : List (UInt32 × UInt32)}
+    {allowEffects allowS11 : Bool} {cur endIdx : Nat}
+    {stSym stSymEnd : SymMachState} {st : MachineState} {linMem : List UInt8}
+    {remEffs : List MachEffect} {fuelCur : Nat}
+    (hFuelLe : fuelCur ≤ maxFuel)
+    (hExtFinal : Sym32ArenaExt nEnd nFinal)
+    (hPc : st.pc = idxPc ctx cur)
+    (hRel : MachStateRel ctx fc nodes ps allEffs stSym st linMem allowS11)
+    (hExecR : symExecRange nodes ctx.m ctx.plan fc.fplan ctx.prog cur endIdx allowEffects allowS11 stSym = some (nEnd, stSymEnd))
+    (hEffEq : stSymEnd.effects = stSym.effects ++ remEffs)
+    (hMachEff : ExecMachEffectsTrap (planFrameWeight ctx.plan) (fc.stackBudget - fc.fplan.frameBytes)
+      ctx.m nFinal ctx.memBase ps allEffs stSym.effects.length remEffs linMem fuelCur) :
+    TrappedOutcome ctx fc st :=
+  symExecRangeAux_sim_trap hCallIH hCallTrapIH (endIdx - cur) cur nodes nEnd stSym stSymEnd st linMem remEffs fuelCur
+    hFuelLe hExtFinal hPc hRel hExecR hEffEq hMachEff
 
 /-- Multi-instruction range symbolic simulation (`symExecRangeAux`). -/
 private theorem symExecRangeAux_sim {ctx : ProgCtx} {fc : FrameCtx ctx}
@@ -3453,7 +3976,7 @@ private theorem checkEdgeJump_sim {ctx : ProgCtx} {sliceStart sliceEnd targetSta
               rw [stepUnified_of_decoded hCode ctx.hDec ctx.hBaseAlign ctx.hBaseBound hAt hPc]
               dsimp only [stepInstr]; rw [hTargMod]; simp [hTargPc, writeReg, regZero]
             exact ⟨1, { st1 with pc := idxPc ctx targetStart, steps := st1.steps + 1 },
-              runInCode_single (by rw [hPc, hPcNat]; omega) (by rw [hPc, hPcNat]; omega) hStep,
+              runInCode_single (by rw [hPc, hPcNat]; omega) (by rw [hPc, hPcNat]; omega) hStep (fun _ _ _ => rfl),
               rfl, rfl, rfl⟩
   · simp only [hgt, ↓reduceIte, Prod.mk.injEq, beq_iff_eq] at hChk
     rcases hChk with ⟨rfl, rfl⟩
@@ -3651,6 +4174,7 @@ private theorem checkPrologueSaves_sim {ctx : ProgCtx} {fc : FrameCtx ctx}
             fun a ha => (hOutRest a ha).trans (hOutS a ha)⟩
           have hOne := runInCode_single (basePc := ctx.basePc) (codeLen := ctx.codeBytes.length)
             (by rw [hPc, hPcNat]; omega) (by rw [hPc, hPcNat, hCodeLen]; omega) hStep1
+            (fun a ha1 ha2 => hOutS a (by have hnd := fc.hCodeStack a.toNat; omega))
           have hComb := runInCode_trans hOne hRunRest
           simpa [Nat.add_comm] using hComb
 
@@ -3953,7 +4477,7 @@ private theorem prologue_sim {ctx : ProgCtx} (fc : FrameCtx ctx)
                               have hEntryLt : fc.fplan.entryIdx < ctx.prog.length := by omega
                               have hRun1 := runInCode_single (basePc := ctx.basePc) (codeLen := ctx.codeBytes.length)
                                 (by rw [hPc, idxPc_toNat_lt ctx hEntryLt]; omega)
-                                (by rw [hPc, idxPc_toNat_lt ctx hEntryLt, hCodeLen]; omega) hStep1
+                                (by rw [hPc, idxPc_toNat_lt ctx hEntryLt, hCodeLen]; omega) hStep1 (fun _ _ _ => rfl)
                               -- Step 2: Execute `sw sp, ra, (frameBytes - 4)`
                               have hRaSwWf : (Instr.sw regSp regRa (UInt32.ofNat (fc.fplan.frameBytes - 4))).wf :=
                                 ⟨by decide, by decide, by
@@ -3987,6 +4511,7 @@ private theorem prologue_sim {ctx : ProgCtx} (fc : FrameCtx ctx)
                               have hRun2 := runInCode_single (basePc := ctx.basePc) (codeLen := ctx.codeBytes.length)
                                 (by dsimp only [st1]; rw [idxPc_toNat_lt ctx hEntry1Lt]; omega)
                                 (by dsimp only [st1]; rw [idxPc_toNat_lt ctx hEntry1Lt, hCodeLen]; omega) hStep2
+                                (fun a ha1 ha2 => hOutRaS a (by have hnd := fc.hCodeStack a.toNat; omega))
                               -- Step 3: Execute `checkPrologueSaves`
                               have hRegs2 : ∀ r, isCalleeSavedReg r = true → readReg st2 r = fc.initRegs r := by
                                 intro r hcs
@@ -4185,6 +4710,7 @@ private theorem checkEpilogueRestores_sim {ctx : ProgCtx} {fc : FrameCtx ctx}
             ⟨st', hRunRest, hPcEnd, hMemEnd, hSpEnd, hA0End, hA1End, hPrevEnd, hUnsEnd⟩
           have hOne := runInCode_single (basePc := ctx.basePc) (codeLen := ctx.codeBytes.length)
             (by rw [hPc, hPcNat]; omega) (by rw [hPc, hPcNat, hCodeLen]; omega) hStep1
+            (fun _ _ _ => rfl)
           have hComb := runInCode_trans hOne hRunRest
           refine ⟨st', by simpa [Nat.add_comm] using hComb, by rw [hPcEnd]; congr 1; simp; omega, hMemEnd, hSpEnd,
             hA0End.trans (readReg_writeReg_ne st r regA0 _ (Ne.symm hrA0)),
@@ -4254,7 +4780,7 @@ private theorem epilogue_sim {ctx : ProgCtx} (fc : FrameCtx ctx)
   have hRaLt : epStart + fc.fplan.savedRegs.length < ctx.prog.length := (List.getElem?_eq_some_iff.mp hAtRa).1
   have hRun4 := runInCode_single (basePc := ctx.basePc) (codeLen := ctx.codeBytes.length)
     (by rw [hPc3', idxPc_toNat_lt ctx hRaLt]; omega)
-    (by rw [hPc3', idxPc_toNat_lt ctx hRaLt, hCodeLen]; omega) hStep4
+    (by rw [hPc3', idxPc_toNat_lt ctx hRaLt, hCodeLen]; omega) hStep4 (fun _ _ _ => rfl)
   -- Restore `sp`
   have hSpWf : (Instr.addi regSp regSp (UInt32.ofNat fc.fplan.frameBytes)).wf :=
     ⟨by decide, by decide, by
@@ -4274,7 +4800,7 @@ private theorem epilogue_sim {ctx : ProgCtx} (fc : FrameCtx ctx)
   have hSpLtI : epStart + fc.fplan.savedRegs.length + 1 < ctx.prog.length := (List.getElem?_eq_some_iff.mp hAtSp).1
   have hRun5 := runInCode_single (basePc := ctx.basePc) (codeLen := ctx.codeBytes.length)
     (by dsimp only [st4]; rw [idxPc_toNat_lt ctx hSpLtI]; omega)
-    (by dsimp only [st4]; rw [idxPc_toNat_lt ctx hSpLtI, hCodeLen]; omega) hStep5
+    (by dsimp only [st4]; rw [idxPc_toNat_lt ctx hSpLtI, hCodeLen]; omega) hStep5 (fun _ _ _ => rfl)
   -- Return `jalr zero, ra, 0`
   have hRetWf : (Instr.jalr regZero regRa 0).wf := ⟨by decide, by decide, by decide⟩
   have hRetEq := instr_eq_of_encode_eq
@@ -4292,7 +4818,7 @@ private theorem epilogue_sim {ctx : ProgCtx} (fc : FrameCtx ctx)
   have hRetLt : epStart + fc.fplan.savedRegs.length + 2 < ctx.prog.length := (List.getElem?_eq_some_iff.mp hAtRet).1
   have hRun6 := runInCode_single (basePc := ctx.basePc) (codeLen := ctx.codeBytes.length)
     (by dsimp only [st5]; rw [idxPc_toNat_lt ctx hRetLt]; omega)
-    (by dsimp only [st5]; rw [idxPc_toNat_lt ctx hRetLt, hCodeLen]; omega) hStep6
+    (by dsimp only [st5]; rw [idxPc_toNat_lt ctx hRetLt, hCodeLen]; omega) hStep6 (fun _ _ _ => rfl)
   refine ⟨fc.fplan.savedRegs.length + 1 + 1 + 1, st6,
     runInCode_trans (runInCode_trans (runInCode_trans hRun3 hRun4) hRun5) hRun6, rfl, hMem3,
     readReg_writeReg_self st4 regSp fc.initSp (by decide), ?_, ?_, ?_⟩
@@ -4466,7 +4992,7 @@ private theorem execBlock_sim {ctx : ProgCtx} (fc : FrameCtx ctx)
                   have he13 := sym32ArenaExt_trans hiMb.1 heInit
                   cases hTerm : block.term with
                   | trap =>
-                      rw [hTerm] at hvb hTermSpec; dsimp only at hvb hTermSpec
+                      rw [hTerm] at hTermSpec; cases hTermSpec
                   | ret rv =>
                       rw [hTerm] at hvb hTermSpec; dsimp only at hvb hTermSpec
                       rcases hTermSpec with ⟨hMemEq, _, _, hRetLoLt, hRetHiLt, hRetLoEv, hRetHiEv⟩
@@ -4762,7 +5288,7 @@ private theorem execBlock_sim {ctx : ProgCtx} (fc : FrameCtx ctx)
                                             { st2 with pc := idxPc ctx (if isBne == taken then bplan.elseStubIdx else bplan.brIdx + 1),
                                                        steps := st2.steps + 1 }
                                           have hRunBr := runInCode_single (basePc := ctx.basePc) (codeLen := ctx.codeBytes.length)
-                                            (by rw [hPc2, hBrPcNat]; omega) (by rw [hPc2, hBrPcNat, hCodeLen]; omega) hBrStep
+                                            (by rw [hPc2, hBrPcNat]; omega) (by rw [hPc2, hBrPcNat, hCodeLen]; omega) hBrStep (fun _ _ _ => rfl)
                                           have hRelBr : MachStateRel ctx fc n5 paramVals allEffs stSym2 stBr memEnd false :=
                                             { hRel5 with }
                                           have hRelBrSec : MachStateRel ctx fc n5 paramVals allEffs
@@ -5132,5 +5658,903 @@ theorem validateRv32iV2_sound
                                 exact ⟨steps, stFinal,
                                   runInCode_to_runUntilPcUnified hRun hEndPc hRaOut,
                                   hEndPc, hEndSp, hEndCs, hEndA0, hEndA1, hEndCode, hEndLin, hEndOut⟩
+
+/-! ## Trapped-Execution Gate 2 Soundness (`validateRv32iV2_sound_trapped`) -/
+
+/-- Intra-function CFG block simulation for trapped runs (`evalV2Core = .error .trapped`). -/
+private theorem execBlock_sim_trap {ctx : ProgCtx} (fc : FrameCtx ctx)
+    {maxFuel : Nat} (hCallIH : FuncCorrectAt ctx maxFuel) (hCallTrapIH : FuncTrappedAt ctx maxFuel) :
+    ∀ (fuelBlock : Nat), fuelBlock ≤ maxFuel →
+    ∀ (bi : Nat) (block : BlockV2) (bplan : Rv32iBlockPlan)
+      (paramVals env0 : List UInt64) (linMem0 : List UInt8) (st0 : MachineState),
+      fc.f.blocks[bi]? = some block →
+      fc.fplan.blocks[bi]? = some bplan →
+      paramVals.length = block.params.length →
+      (∀ (j p : Nat) (v : UInt64) (ty : IntTy),
+        block.params[j]? = some p → paramVals[j]? = some v → fc.f.valueTypes[p]? = some ty → maskVal ty v = v) →
+      bindParams fc.f.valueTypes.length fc.f.valueTypes block.params paramVals = .ok env0 →
+      linMem0.length = ctx.m.memSize →
+      evalV2Core ctx.m fuelBlock linMem0 (.block fc.fi bi env0) = .error .trapped →
+      evalV2CorePeak (planFrameWeight ctx.plan) ctx.m fuelBlock linMem0 (.block fc.fi bi env0) ≤ fc.stackBudget - fc.fplan.frameBytes →
+      CodeLoaded st0.mem ctx.basePc ctx.codeBytes →
+      LinearMemLoaded st0.mem ctx.memBase linMem0 →
+      st0.pc = idxPc ctx bplan.startIdx →
+      readReg st0 regSp = frameSp fc →
+      FrameSavedIntact st0.mem (frameSp fc) fc.fplan fc.initRa fc.initRegs →
+      (∀ r, isCalleeSavedReg r = true → fc.fplan.savedRegs.contains r = false → readReg st0 r = fc.initRegs r) →
+      (ctx.m.memSize > 0 → readReg st0 regS11 = ctx.memBase) →
+      LocsHoldValues (frameSp fc) st0 bplan.paramLocs paramVals →
+      TrappedOutcome ctx fc st0 := by
+  intro fuelBlock
+  induction fuelBlock using Nat.strongRecOn with
+  | ind fuelBlock ih =>
+      intro hFuelLe bi block bplan paramVals env0 linMem0 st0
+        hBlk hBplan hPLen hPMask hBp hLinLen hEv hBlockPeak hCode0 hLin0 hPc0 hSp0 hSaved0 hUns0 hS110 hLocs0
+      have hbiLt : bi < fc.f.blocks.length := (List.getElem?_eq_some_iff.mp hBlk).1
+      have hvb := List.all_eq_true.mp fc.hBlocks bi (List.mem_range.mpr hbiLt)
+      unfold validateSingleRv32iBlock at hvb; dsimp only at hvb
+      simp only [hBlk, hBplan] at hvb
+      cases hbd : (decide (bplan.startIdx > bplan.endIdx) || decide (bplan.endIdx > ctx.prog.length) ||
+          (bplan.paramLocs.length != block.params.length)) with
+      | true => simp [hbd] at hvb
+      | false =>
+          simp only [hbd, Bool.false_eq_true, ↓reduceIte] at hvb
+          simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not, bne_eq_false_iff_eq] at hbd
+          cases hLow : lowerIrBlockSym [] ctx.m fc.f block with
+          | none => simp [hLow] at hvb
+          | some pLow =>
+              rcases pLow with ⟨n1, irSym⟩; simp only [hLow] at hvb
+              rcases progCtx_block_valid ctx fc.hFunc hBlk with ⟨d0, d1, hValBlk⟩
+              have hTrapSim := lowerIrBlockSym_sim_trapped (mb := ctx.memBase) fc.hFunc hBlk
+                (by rw [hLinLen]; have := ctx.hMemBound; omega)
+                hPMask hValBlk hBp hLow hEv hBlockPeak
+              -- Helper for building the initial symbolic machine state
+              have hBuildRel1 : ∀ (allEffs : List (UInt32 × UInt32)), Sym32ArenaWF n1 →
+                  ∃ n3 stSym1,
+                    Sym32ArenaExt n1 n3 ∧ stSym1.effects = [] ∧
+                    MachStateRel ctx fc n3 paramVals allEffs stSym1 st0 linMem0 false ∧
+                    (match block.term with
+                     | .trap =>
+                         (if bplan.endIdx ≤ bplan.startIdx then false
+                          else match symExecRange n3 ctx.m ctx.plan fc.fplan ctx.prog bplan.startIdx (bplan.endIdx - 1) true false stSym1 with
+                               | none => false
+                               | some (_, st2) =>
+                                   if st2.effects != irSym.effects then false
+                                   else match ctx.prog[bplan.endIdx - 1]? with
+                                        | some iTrap => encodeInstr iTrap == encodeInstr (.jal regZero 0)
+                                        | none => false) = true
+                     | .ret _ =>
+                         (if bplan.endIdx < bplan.startIdx + (fc.fplan.savedRegs.length + 3) then false
+                          else match symExecRange n3 ctx.m ctx.plan fc.fplan ctx.prog bplan.startIdx
+                              (bplan.endIdx - (fc.fplan.savedRegs.length + 3)) true false stSym1 with
+                               | none => false
+                               | some (_, st2) => st2.effects == irSym.effects) = true
+                     | .jump target _ =>
+                         (match fc.fplan.blocks[target]? with
+                          | none => false
+                          | some tb =>
+                              let (bodyEnd, jumpOk) := checkEdgeJump ctx.prog bplan.startIdx bplan.endIdx tb.startIdx
+                              if !jumpOk then false
+                              else match symExecRange n3 ctx.m ctx.plan fc.fplan ctx.prog bplan.startIdx bodyEnd true false stSym1 with
+                                   | none => false
+                                   | some (_, st2) => (st2.effects == irSym.effects) && checkLocsMatchPairs st2 tb.paramLocs irSym.edge1Pairs) = true
+                     | .brIf _ tt _ et _ =>
+                         (if bplan.brIdx < bplan.startIdx || bplan.brIdx + 1 > bplan.elseStubIdx || bplan.elseStubIdx > bplan.endIdx then false
+                          else match symExecRange n3 ctx.m ctx.plan fc.fplan ctx.prog bplan.startIdx bplan.brIdx true false stSym1 with
+                               | none => false
+                               | some (n4, st2) =>
+                                   if st2.effects != irSym.effects then false
+                                   else match ctx.prog[bplan.brIdx]? with
+                                        | none => false
+                                        | some brIns =>
+                                            match asBranchZero brIns with
+                                            | none => false
+                                            | some (isBne, condReg, imm13) =>
+                                                match readSymReg n4 st2 condReg with
+                                                | none => false
+                                                | some (n5, cSym) =>
+                                                    if cSym != irSym.condSym || UInt32.ofNat bplan.brIdx * 4 + sext13 imm13 != UInt32.ofNat bplan.elseStubIdx * 4 then false
+                                                    else
+                                                      let stSecond : SymMachState := { regs := st2.regs, spills := st2.spills, effects := [] }
+                                                      if !isBne then
+                                                        match validateEdgeSlice n5 ctx.m ctx.plan fc.fplan ctx.prog (bplan.brIdx + 1) bplan.elseStubIdx tt irSym.edge1Pairs st2 with
+                                                        | some n6 => (validateEdgeSlice n6 ctx.m ctx.plan fc.fplan ctx.prog bplan.elseStubIdx bplan.endIdx et irSym.edge2Pairs stSecond).isSome
+                                                        | none => false
+                                                      else
+                                                        match validateEdgeSlice n5 ctx.m ctx.plan fc.fplan ctx.prog (bplan.brIdx + 1) bplan.elseStubIdx et irSym.edge2Pairs st2 with
+                                                        | some n6 => (validateEdgeSlice n6 ctx.m ctx.plan fc.fplan ctx.prog bplan.elseStubIdx bplan.endIdx tt irSym.edge1Pairs stSecond).isSome
+                                                        | none => false) = true) := by
+                intro allEffs hWF1
+                have hiMb := arenaIntern32_spec hWF1 (nd := .memBase) trivial
+                have hRel0 : MachStateRel ctx fc (arenaIntern32 n1 .memBase).1 paramVals allEffs
+                    { regs := (List.replicate 32 none).set regS11 (if ctx.m.memSize > 0 then some (arenaIntern32 n1 .memBase).2 else none)
+                      spills := List.replicate fc.fplan.spillSlots none
+                      effects := [] } st0 linMem0 false :=
+                  { hWF := hiMb.2.1
+                    hNoSpec := ⟨by simp, fun r id hr => by
+                      by_cases h27 : r = regS11
+                      · subst h27; decide
+                      · rw [List.getElem?_set_ne (Ne.symm h27)] at hr
+                        simp only [List.getElem?_replicate] at hr; split at hr <;> cases hr⟩
+                    hSpillsL := by simp
+                    hCode := hCode0
+                    hLin := hLin0
+                    hLinLen := hLinLen
+                    hSp := hSp0
+                    hSaved := hSaved0
+                    hUnsaved := hUns0
+                    hRegs := fun r id hr => by
+                      by_cases h27 : r = regS11
+                      · subst h27
+                        rw [List.getElem?_set_self (by simp; decide)] at hr
+                        by_cases hm : ctx.m.memSize > 0
+                        · simp only [hm, ↓reduceIte, Option.some.injEq] at hr; subst hr
+                          exact ⟨hiMb.2.2.1, by rw [hS110 hm, evalSym32_memBase hiMb.2.2.2]⟩
+                        · simp [hm] at hr
+                      · rw [List.getElem?_set_ne (Ne.symm h27)] at hr
+                        simp only [List.getElem?_replicate] at hr; split at hr <;> cases hr
+                    hSpills := fun s id hs => by
+                      simp only [List.getElem?_replicate] at hs; split at hs <;> cases hs
+                    hS11 := fun hm _ => hS110 hm }
+                cases hInit : initParamLocs fc.f fc.fplan (decide (ctx.m.memSize > 0))
+                    (arenaIntern32 n1 .memBase).1 block.params bplan.paramLocs 0
+                    { regs := (List.replicate 32 none).set regS11 (if ctx.m.memSize > 0 then some (arenaIntern32 n1 .memBase).2 else none)
+                      spills := List.replicate fc.fplan.spillSlots none
+                      effects := [] } with
+                | none => simp only [hInit] at hvb; cases hvb
+                | some pInit =>
+                    rcases pInit with ⟨n3, stSym1⟩; simp only [hInit] at hvb
+                    rcases initParamLocs_sim block.params bplan.paramLocs 0 _ n3 _ stSym1 hRel0 (by simpa using hLocs0) hInit with
+                      ⟨heInit, hEff1Nil, hRel1⟩
+                    refine ⟨n3, stSym1, sym32ArenaExt_trans hiMb.1 heInit, hEff1Nil, hRel1, ?_⟩
+                    cases hTerm : block.term with
+                    | trap => rw [hTerm] at hvb; exact hvb
+                    | ret _ =>
+                        rw [hTerm] at hvb; dsimp only at hvb
+                        by_cases hShort : bplan.endIdx < bplan.startIdx + (fc.fplan.savedRegs.length + 3)
+                        · simp [hShort] at hvb
+                        · simp only [hShort, ↓reduceIte] at hvb ⊢
+                          cases hsr : symExecRange n3 ctx.m ctx.plan fc.fplan ctx.prog bplan.startIdx
+                              (bplan.endIdx - (fc.fplan.savedRegs.length + 3)) true false stSym1 with
+                          | none => simp [hsr] at hvb
+                          | some p2 =>
+                              rcases p2 with ⟨n4, st2⟩; simp only [hsr] at hvb
+                              cases hEf : (st2.effects != irSym.effects) with
+                              | true => simp [hEf] at hvb
+                              | false => exact beq_iff_eq.mpr (bne_eq_false_iff_eq.mp hEf)
+                    | jump _ _ => rw [hTerm] at hvb; exact hvb
+                    | brIf _ _ _ _ _ => rw [hTerm] at hvb; exact hvb
+              -- Note: extract `hWF1` directly from `lowerIrBlockSym` via `sym32ArenaWF` helper?
+              -- Actually `ExecMachEffectsTrap` already fires during the body prefix BEFORE the terminator.
+              rcases hTrapSim with hCallTr | hTermTr
+              · rcases hCallTr with ⟨allEffs, hExecTr⟩
+                -- Extract `Sym32ArenaWF n1` from `lowerIrBlockSym`
+                have hWF1 : Sym32ArenaWF n1 :=
+                  lowerIrBlockSym_wf (fun i _ _ _ h => by simp at h) hLow
+                rcases hBuildRel1 allEffs hWF1 with ⟨n3, stSym1, he13, hEff1Nil, hRel1, hvbT⟩
+                cases hTerm : block.term with
+                | trap =>
+                    rw [hTerm] at hvbT; dsimp only at hvbT
+                    by_cases hLe : bplan.endIdx ≤ bplan.startIdx
+                    · simp [hLe] at hvbT
+                    · simp only [hLe, ↓reduceIte] at hvbT
+                      cases hsr : symExecRange n3 ctx.m ctx.plan fc.fplan ctx.prog bplan.startIdx (bplan.endIdx - 1) true false stSym1 with
+                      | none => simp [hsr] at hvbT
+                      | some pExec =>
+                          rcases pExec with ⟨n4, stSym2⟩; simp only [hsr] at hvbT
+                          have hEffEq : stSym2.effects = irSym.effects := by
+                            cases h : (stSym2.effects != irSym.effects) with
+                            | true => simp [h] at hvbT
+                            | false => exact bne_eq_false_iff_eq.mp h
+                          have hExecAux : symExecRangeAux ctx.m ctx.plan fc.fplan ctx.prog true false n3 bplan.startIdx
+                              ((bplan.endIdx - 1) - bplan.startIdx) stSym1 = some (n4, stSym2) := hsr
+                          rcases symExecRangeAux_wf_ext _ _ n3 n4 stSym1 stSym2 (symMachStateWF_of_rel hRel1) hExecAux with
+                            ⟨he34, _, _, _, _⟩
+                          exact symExecRange_sim_trap hCallIH hCallTrapIH hFuelLe (sym32ArenaExt_refl n4) hPc0 hRel1 hsr
+                            (by rw [hEffEq, hEff1Nil]; rfl)
+                            (by rw [hEff1Nil]; exact execMachEffectsTrap_ext (sym32ArenaExt_trans he13 he34) hExecTr)
+                | ret _ =>
+                    rw [hTerm] at hvbT; dsimp only at hvbT
+                    by_cases hShort : bplan.endIdx < bplan.startIdx + (fc.fplan.savedRegs.length + 3)
+                    · simp [hShort] at hvbT
+                    · simp only [hShort, ↓reduceIte] at hvbT
+                      cases hsr : symExecRange n3 ctx.m ctx.plan fc.fplan ctx.prog bplan.startIdx
+                          (bplan.endIdx - (fc.fplan.savedRegs.length + 3)) true false stSym1 with
+                      | none => simp [hsr] at hvbT
+                      | some pExec =>
+                          rcases pExec with ⟨n4, stSym2⟩; simp only [hsr, beq_iff_eq] at hvbT
+                          have hExecAux : symExecRangeAux ctx.m ctx.plan fc.fplan ctx.prog true false n3 bplan.startIdx
+                              ((bplan.endIdx - (fc.fplan.savedRegs.length + 3)) - bplan.startIdx) stSym1 = some (n4, stSym2) := hsr
+                          rcases symExecRangeAux_wf_ext _ _ n3 n4 stSym1 stSym2 (symMachStateWF_of_rel hRel1) hExecAux with
+                            ⟨he34, _, _, _, _⟩
+                          exact symExecRange_sim_trap hCallIH hCallTrapIH hFuelLe (sym32ArenaExt_refl n4) hPc0 hRel1 hsr
+                            (by rw [hvbT, hEff1Nil]; rfl)
+                            (by rw [hEff1Nil]; exact execMachEffectsTrap_ext (sym32ArenaExt_trans he13 he34) hExecTr)
+                | jump target _ =>
+                    rw [hTerm] at hvbT; dsimp only at hvbT
+                    cases htbPlan : fc.fplan.blocks[target]? with
+                    | none => simp [htbPlan] at hvbT
+                    | some tbPlan =>
+                        simp only [htbPlan] at hvbT
+                        cases hce : checkEdgeJump ctx.prog bplan.startIdx bplan.endIdx tbPlan.startIdx with
+                        | mk bodyEnd jumpOk =>
+                            simp only [hce] at hvbT
+                            cases jumpOk with
+                            | false => simp at hvbT
+                            | true =>
+                                simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hvbT
+                                cases hsr : symExecRange n3 ctx.m ctx.plan fc.fplan ctx.prog bplan.startIdx bodyEnd true false stSym1 with
+                                | none => simp [hsr] at hvbT
+                                | some pExec =>
+                                    rcases pExec with ⟨n4, stSym2⟩
+                                    simp only [hsr, Bool.and_eq_true, beq_iff_eq] at hvbT
+                                    have hExecAux : symExecRangeAux ctx.m ctx.plan fc.fplan ctx.prog true false n3 bplan.startIdx
+                                        (bodyEnd - bplan.startIdx) stSym1 = some (n4, stSym2) := hsr
+                                    rcases symExecRangeAux_wf_ext _ _ n3 n4 stSym1 stSym2 (symMachStateWF_of_rel hRel1) hExecAux with
+                                      ⟨he34, _, _, _, _⟩
+                                    exact symExecRange_sim_trap hCallIH hCallTrapIH hFuelLe (sym32ArenaExt_refl n4) hPc0 hRel1 hsr
+                                      (by rw [hvbT.1, hEff1Nil]; rfl)
+                                      (by rw [hEff1Nil]; exact execMachEffectsTrap_ext (sym32ArenaExt_trans he13 he34) hExecTr)
+                | brIf _ tt _ et _ =>
+                    rw [hTerm] at hvbT; dsimp only at hvbT
+                    cases hBrBd : (decide (bplan.brIdx < bplan.startIdx) ||
+                        decide (bplan.brIdx + 1 > bplan.elseStubIdx) ||
+                        decide (bplan.elseStubIdx > bplan.endIdx)) with
+                    | true => simp [hBrBd] at hvbT
+                    | false =>
+                        simp only [hBrBd, Bool.false_eq_true, ↓reduceIte] at hvbT
+                        cases hsr : symExecRange n3 ctx.m ctx.plan fc.fplan ctx.prog bplan.startIdx bplan.brIdx true false stSym1 with
+                        | none => simp [hsr] at hvbT
+                        | some pExec =>
+                            rcases pExec with ⟨n4, stSym2⟩; simp only [hsr] at hvbT
+                            have hEffEq : stSym2.effects = irSym.effects := by
+                              cases h : (stSym2.effects != irSym.effects) with
+                              | true => simp [h] at hvbT
+                              | false => exact bne_eq_false_iff_eq.mp h
+                            have hExecAux : symExecRangeAux ctx.m ctx.plan fc.fplan ctx.prog true false n3 bplan.startIdx
+                                (bplan.brIdx - bplan.startIdx) stSym1 = some (n4, stSym2) := hsr
+                            rcases symExecRangeAux_wf_ext _ _ n3 n4 stSym1 stSym2 (symMachStateWF_of_rel hRel1) hExecAux with
+                              ⟨he34, _, _, _, _⟩
+                            exact symExecRange_sim_trap hCallIH hCallTrapIH hFuelLe (sym32ArenaExt_refl n4) hPc0 hRel1 hsr
+                              (by rw [hEffEq, hEff1Nil]; rfl)
+                              (by rw [hEff1Nil]; exact execMachEffectsTrap_ext (sym32ArenaExt_trans he13 he34) hExecTr)
+              · rcases hTermTr with ⟨allEffs, memEnd, fuelEnd, hWF1, hAllEffLen, hMemEndLen, hFuelEndLe, hExec1, hTermSpec⟩
+                rcases hBuildRel1 allEffs hWF1 with ⟨n3, stSym1, he13, hEff1Nil, hRel1, hvbT⟩
+                cases hTerm : block.term with
+                | ret _ => rw [hTerm] at hTermSpec; cases hTermSpec
+                | trap =>
+                    rw [hTerm] at hvbT; dsimp only at hvbT
+                    by_cases hLe : bplan.endIdx ≤ bplan.startIdx
+                    · simp [hLe] at hvbT
+                    · simp only [hLe, ↓reduceIte] at hvbT
+                      cases hsr : symExecRange n3 ctx.m ctx.plan fc.fplan ctx.prog bplan.startIdx (bplan.endIdx - 1) true false stSym1 with
+                      | none => simp [hsr] at hvbT
+                      | some pExec =>
+                          rcases pExec with ⟨n4, stSym2⟩; simp only [hsr] at hvbT
+                          have hEffEq : stSym2.effects = irSym.effects := by
+                            cases h : (stSym2.effects != irSym.effects) with
+                            | true => simp [h] at hvbT
+                            | false => exact bne_eq_false_iff_eq.mp h
+                          simp only [hEffEq, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte] at hvbT
+                          cases hTrapAt : ctx.prog[bplan.endIdx - 1]? with
+                          | none => simp [hTrapAt] at hvbT
+                          | some iTrap =>
+                              simp only [hTrapAt, beq_iff_eq] at hvbT
+                              have hExecAux : symExecRangeAux ctx.m ctx.plan fc.fplan ctx.prog true false n3 bplan.startIdx
+                                  ((bplan.endIdx - 1) - bplan.startIdx) stSym1 = some (n4, stSym2) := hsr
+                              rcases symExecRangeAux_wf_ext _ _ n3 n4 stSym1 stSym2 (symMachStateWF_of_rel hRel1) hExecAux with
+                                ⟨he34, _, _, _, _⟩
+                              have he14 := sym32ArenaExt_trans he13 he34
+                              rcases symExecRange_sim hCallIH (nFinal := n4) (remEffs := irSym.effects)
+                                  (fuelCur := fuelBlock) (fuelEnd := fuelEnd)
+                                  (by omega) hFuelLe (sym32ArenaExt_refl n4) hPc0 hRel1 hsr
+                                  (by rw [hEffEq, hEff1Nil]; rfl)
+                                  (by rw [hEff1Nil]; exact execMachEffects_ext he14 hExec1) with
+                                ⟨sBody, st2, hRunBody, hPc2, hRel2, hOutBody⟩
+                              have hTrapIdxLt : bplan.endIdx - 1 < ctx.prog.length := (List.getElem?_eq_some_iff.mp hTrapAt).1
+                              have hCodeLen := progCtx_codeBytes_len ctx
+                              have hTrapPcNat := idxPc_toNat_lt ctx hTrapIdxLt
+                              have hEnc := jal_zero_0_encoding
+                              have hWord : readWordLE st2.mem (idxPc ctx (bplan.endIdx - 1)) = some 0x0000006F := by
+                                have hDecSpec := decodeProgram_spec ctx.codeBytes ctx.prog ctx.hDec
+                                have hCLen : ctx.codeBytes.length = 4 * ctx.prog.length := by rw [hDecSpec.1, Nat.mul_comm]
+                                have hBB := ctx.hBaseBound
+                                rcases hDecSpec.2 _ iTrap hTrapAt with ⟨_, hlt3, hdecIns⟩
+                                have hPcEq : idxPc ctx (bplan.endIdx - 1) = ctx.basePc + UInt32.ofNat (4 * (bplan.endIdx - 1)) := by
+                                  unfold idxPc; rw [u32_ofNat_mul4]
+                                have hPcNat' : (idxPc ctx (bplan.endIdx - 1)).toNat = ctx.basePc.toNat + 4 * (bplan.endIdx - 1) := by
+                                  rw [hPcEq]; exact u32_add_ofNat_toNat (by omega)
+                                have hMod' : (idxPc ctx (bplan.endIdx - 1)).toNat % 4 = 0 := by have := ctx.hBaseAlign; omega
+                                have hPlus : ∀ d ≤ 3, idxPc ctx (bplan.endIdx - 1) + UInt32.ofNat d =
+                                    ctx.basePc + UInt32.ofNat (4 * (bplan.endIdx - 1) + d) := by
+                                  intro d hd; apply u32_eq_of_toNat_eq
+                                  rw [u32_add_ofNat_toNat (by omega), u32_add_ofNat_toNat (by omega), hPcNat']; omega
+                                have hB : ∀ d (hd : d ≤ 3), st2.mem (idxPc ctx (bplan.endIdx - 1) + UInt32.ofNat d) =
+                                    ctx.codeBytes[4 * (bplan.endIdx - 1) + d]'(by omega) := fun d hd => by
+                                  rw [hPlus d hd]; exact hRel2.hCode (4 * (bplan.endIdx - 1) + d) (by omega)
+                                have h0 := hB 0 (by omega)
+                                rw [show idxPc ctx (bplan.endIdx - 1) + UInt32.ofNat 0 = idxPc ctx (bplan.endIdx - 1) from UInt32.add_zero _] at h0
+                                have h1 : st2.mem (idxPc ctx (bplan.endIdx - 1) + 1) = ctx.codeBytes[4 * (bplan.endIdx - 1) + 1]'(by omega) := hB 1 (by omega)
+                                have h2 : st2.mem (idxPc ctx (bplan.endIdx - 1) + 2) = ctx.codeBytes[4 * (bplan.endIdx - 1) + 2]'(by omega) := hB 2 (by omega)
+                                have h3 : st2.mem (idxPc ctx (bplan.endIdx - 1) + 3) = ctx.codeBytes[4 * (bplan.endIdx - 1) + 3]'(by omega) := hB 3 (by omega)
+                                unfold readWordLE; rw [beq_iff_eq.mpr hMod']; simp only [↓reduceIte, h0, h1, h2, h3]
+                                congr 1
+                                have hTrapWf0 : (Instr.jal regZero 0).wf := ⟨by decide, by decide⟩
+                                have hTrapEq0 := instr_eq_of_encode_eq
+                                  ((decodeProgram_spec ctx.codeBytes ctx.prog ctx.hDec).2 _ iTrap hTrapAt).1 hTrapWf0 hvbT
+                                exact decodeInstr_jal_zero_0_word _ (by
+                                  simpa [hTrapEq0] using hdecIns (by omega) (by omega) (by omega) (by omega))
+                              have hTrapWf : (Instr.jal regZero 0).wf := ⟨by decide, by decide⟩
+                              have hTrapEq := instr_eq_of_encode_eq
+                                ((decodeProgram_spec ctx.codeBytes ctx.prog ctx.hDec).2 _ iTrap hTrapAt).1 hTrapWf hvbT
+                              subst hTrapEq
+                              have hStepPark : stepUnified st2 = .ok { st2 with steps := st2.steps + 1 } := by
+                                rw [stepUnified_of_decoded hRel2.hCode ctx.hDec ctx.hBaseAlign ctx.hBaseBound hTrapAt hPc2]
+                                have hSext0 : sext21 0 = 0 := rfl
+                                have hModT : st2.pc.toNat % 4 = 0 := by rw [hPc2, hTrapPcNat]; have := ctx.hBaseAlign; omega
+                                simp only [stepInstr, hSext0, UInt32.add_zero, hModT,
+                                  beq_self_eq_true, ↓reduceIte, writeReg, regZero]
+                              refine ⟨sBody, idxPc ctx (bplan.endIdx - 1), st2,
+                                by rw [hTrapPcNat]; have := ctx.hBaseAlign; omega,
+                                by rw [hTrapPcNat]; omega,
+                                by rw [hTrapPcNat, hCodeLen]; omega,
+                                hRunBody, hPc2, hRel2.hCode, hOutBody, hWord, hEnc.2, hStepPark⟩
+                | jump target _ =>
+                    rw [hTerm] at hvbT hTermSpec; dsimp only at hvbT hTermSpec
+                    rcases hTermSpec with ⟨tb, nextArgs, nextEnv, fuelNext, hFuelNextEq, hTbBlk, hNextLen,
+                      hEdgeLen, hNextMask, hEdgeVals, hNextBp, hNextEv, hNextPeak⟩
+                    cases htbPlan : fc.fplan.blocks[target]? with
+                    | none => simp [htbPlan] at hvbT
+                    | some tbPlan =>
+                        simp only [htbPlan] at hvbT
+                        cases hce : checkEdgeJump ctx.prog bplan.startIdx bplan.endIdx tbPlan.startIdx with
+                        | mk bodyEnd jumpOk =>
+                            simp only [hce] at hvbT
+                            cases jumpOk with
+                            | false => simp at hvbT
+                            | true =>
+                                simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hvbT
+                                cases hsr : symExecRange n3 ctx.m ctx.plan fc.fplan ctx.prog bplan.startIdx bodyEnd true false stSym1 with
+                                | none => simp [hsr] at hvbT
+                                | some pExec =>
+                                    rcases pExec with ⟨n4, stSym2⟩
+                                    simp only [hsr, Bool.and_eq_true, beq_iff_eq] at hvbT
+                                    rcases hvbT with ⟨hEffEq, hMatchLocs⟩
+                                    rcases checkEdgeJump_sim (by omega) (by omega) (block_startIdx_le_prog htbPlan) hce with
+                                      ⟨hStartBody, _, hJump⟩
+                                    have hExecAux : symExecRangeAux ctx.m ctx.plan fc.fplan ctx.prog true false n3 bplan.startIdx
+                                        (bodyEnd - bplan.startIdx) stSym1 = some (n4, stSym2) := hsr
+                                    rcases symExecRangeAux_wf_ext _ _ n3 n4 stSym1 stSym2 (symMachStateWF_of_rel hRel1) hExecAux with
+                                      ⟨he34, _, _, _, _⟩
+                                    have he14 := sym32ArenaExt_trans he13 he34
+                                    rcases symExecRange_sim hCallIH (nFinal := n4) (remEffs := irSym.effects)
+                                        (fuelCur := fuelBlock) (fuelEnd := fuelEnd)
+                                        hStartBody hFuelLe (sym32ArenaExt_refl n4) hPc0 hRel1 hsr
+                                        (by rw [hEffEq, hEff1Nil]; rfl)
+                                        (by rw [hEff1Nil]; exact execMachEffects_ext he14 hExec1) with
+                                      ⟨sBody, st2, hRunBody, hPc2, hRel2, hOutBody⟩
+                                    have hLocs2 := checkLocsMatchPairs_sim hRel2 tbPlan.paramLocs irSym.edge1Pairs nextArgs
+                                      hMatchLocs hEdgeLen (fun j v lo hi hv hj => by
+                                        rcases hEdgeVals j v lo hi hv hj with ⟨hlo, hhi, helo, hehi⟩
+                                        exact ⟨by rw [evalSym32_ext he14 _ _ _ lo hlo, helo],
+                                               by rw [evalSym32_ext he14 _ _ _ hi hhi, hehi]⟩)
+                                    rcases hJump st2 hRel2.hCode hPc2 with ⟨sJ, st3, hRunJ, hPc3, hRegs3, hMem3⟩
+                                    have hRead3 : ∀ r, readReg st3 r = readReg st2 r := fun r => by simp [readReg, hRegs3]
+                                    have hLocs3 : LocsHoldValues (frameSp fc) st3 tbPlan.paramLocs nextArgs := by
+                                      have hTr : ∀ ls vs, LocsHoldValues (frameSp fc) st2 ls vs → LocsHoldValues (frameSp fc) st3 ls vs := by
+                                        intro ls; induction ls with
+                                        | nil => intro vs hv; cases vs <;> exact hv
+                                        | cons l ls ihL =>
+                                            intro vs hv; cases vs with
+                                            | nil => exact hv
+                                            | cons v vs =>
+                                                refine ⟨?_, ihL vs hv.2⟩
+                                                cases l <;> simp only [hRead3, hMem3] at hv ⊢ <;> exact hv.1
+                                      exact hTr _ _ hLocs2
+                                    rcases ih fuelNext (by omega) (by omega) target tb tbPlan nextArgs nextEnv memEnd st3
+                                        hTbBlk htbPlan hNextLen hNextMask hNextBp (hMemEndLen.trans hLinLen)
+                                        hNextEv hNextPeak (by rw [hMem3]; exact hRel2.hCode) (by rw [hMem3]; exact hRel2.hLin) hPc3
+                                        (by rw [hRead3]; exact hRel2.hSp) (by rw [hMem3]; exact hRel2.hSaved)
+                                        (fun r hcs hnc => by rw [hRead3]; exact hRel2.hUnsaved r hcs hnc)
+                                        (fun hm => by rw [hRead3]; exact hRel2.hS11 hm rfl) hLocs3 with
+                                      ⟨sRest, trapPc, stFinal, hTAl, hTLo, hTHi, hRunRest, hTPc, hTCode, hTOut, hTWord, hTDec, hTPark⟩
+                                    exact ⟨sBody + sJ + sRest, trapPc, stFinal, hTAl, hTLo, hTHi,
+                                      runInCode_trans (runInCode_trans hRunBody hRunJ) hRunRest,
+                                      hTPc, hTCode, memEqOutside2_trans (by rw [← hMem3]; exact hTOut) hOutBody,
+                                      hTWord, hTDec, hTPark⟩
+                | brIf _ tt _ et _ =>
+                    rw [hTerm] at hvbT hTermSpec; dsimp only at hvbT hTermSpec
+                    rcases hTermSpec with ⟨taken, tb, nextArgs, nextEnv, fuelNext, hFuelNextEq, hCondLt, hCondEv,
+                      hTbBlk, hNextLen, hEdgeLen, hNextMask, hEdgeVals, hNextBp, hNextEv, hNextPeak⟩
+                    cases hBrBd : (decide (bplan.brIdx < bplan.startIdx) ||
+                        decide (bplan.brIdx + 1 > bplan.elseStubIdx) ||
+                        decide (bplan.elseStubIdx > bplan.endIdx)) with
+                    | true => simp [hBrBd] at hvbT
+                    | false =>
+                        simp only [hBrBd, Bool.false_eq_true, ↓reduceIte] at hvbT
+                        simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not] at hBrBd
+                        cases hsr : symExecRange n3 ctx.m ctx.plan fc.fplan ctx.prog bplan.startIdx bplan.brIdx true false stSym1 with
+                        | none => simp [hsr] at hvbT
+                        | some pExec =>
+                            rcases pExec with ⟨n4, stSym2⟩; simp only [hsr] at hvbT
+                            have hEffEq : stSym2.effects = irSym.effects := by
+                              cases h : (stSym2.effects != irSym.effects) with
+                              | true => simp [h] at hvbT
+                              | false => exact bne_eq_false_iff_eq.mp h
+                            simp only [hEffEq, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte] at hvbT
+                            have hExecAux : symExecRangeAux ctx.m ctx.plan fc.fplan ctx.prog true false n3 bplan.startIdx
+                                (bplan.brIdx - bplan.startIdx) stSym1 = some (n4, stSym2) := hsr
+                            rcases symExecRangeAux_wf_ext _ _ n3 n4 stSym1 stSym2 (symMachStateWF_of_rel hRel1) hExecAux with
+                              ⟨he34, _, _, _, _⟩
+                            have he14 := sym32ArenaExt_trans he13 he34
+                            rcases symExecRange_sim hCallIH (nFinal := n4) (remEffs := irSym.effects)
+                                (fuelCur := fuelBlock) (fuelEnd := fuelEnd)
+                                (by omega) hFuelLe (sym32ArenaExt_refl n4) hPc0 hRel1 hsr
+                                (by rw [hEffEq, hEff1Nil]; rfl)
+                                (by rw [hEff1Nil]; exact execMachEffects_ext he14 hExec1) with
+                              ⟨sBody, st2, hRunBody, hPc2, hRel2, hOutBody⟩
+                            cases hBrAt : ctx.prog[bplan.brIdx]? with
+                            | none => simp [hBrAt] at hvbT
+                            | some brIns =>
+                                simp only [hBrAt] at hvbT
+                                cases hBrZ : asBranchZero brIns with
+                                | none => simp [hBrZ] at hvbT
+                                | some pBr =>
+                                    rcases pBr with ⟨isBne, condReg, imm13⟩; simp only [hBrZ] at hvbT
+                                    cases hRc : readSymReg n4 stSym2 condReg with
+                                    | none => simp [hRc] at hvbT
+                                    | some pC =>
+                                        rcases pC with ⟨n5, cSym⟩; simp only [hRc] at hvbT
+                                        rcases readSymReg_spec hRel2 hRc with ⟨he45, hwf5, _, hValCond⟩
+                                        have hBrChk : ((cSym != irSym.condSym) ||
+                                            (UInt32.ofNat bplan.brIdx * 4 + sext13 imm13 != UInt32.ofNat bplan.elseStubIdx * 4)) = false := by
+                                          cases h : ((cSym != irSym.condSym) ||
+                                            (UInt32.ofNat bplan.brIdx * 4 + sext13 imm13 != UInt32.ofNat bplan.elseStubIdx * 4)) with
+                                          | true => simp [h] at hvbT
+                                          | false => rfl
+                                        simp only [hBrChk, Bool.false_eq_true, ↓reduceIte] at hvbT
+                                        simp only [Bool.or_eq_false_iff, bne_eq_false_iff_eq] at hBrChk
+                                        rcases hBrChk with ⟨hcSymEq, hStubPc⟩
+                                        have hCondConcrete : (readReg st2 condReg != 0) = taken := by
+                                          rw [hValCond, hcSymEq, evalSym32_ext (sym32ArenaExt_trans he14 he45) _ _ _ _ hCondLt, hCondEv]
+                                        have hCodeLen := progCtx_codeBytes_len ctx
+                                        have hBrLt : bplan.brIdx < ctx.prog.length := (List.getElem?_eq_some_iff.mp hBrAt).1
+                                        have hBrPcNat := idxPc_toNat_lt ctx hBrLt
+                                        have hRel5 := machStateRel_ext he45 hwf5 hRel2
+                                        have hRel5Sec : MachStateRel ctx fc n5 paramVals allEffs
+                                            { regs := stSym2.regs, spills := stSym2.spills, effects := [] } st2 memEnd false :=
+                                          { hRel5 with }
+                                        have hStubTarg : st2.pc + sext13 imm13 = idxPc ctx bplan.elseStubIdx := by
+                                          rw [hPc2]; exact idxPc_add_delta ctx hStubPc
+                                        have hBrNextPc : st2.pc + 4 = idxPc ctx (bplan.brIdx + 1) := by
+                                          rw [hPc2]; exact idxPc_add4 ctx bplan.brIdx
+                                        have hBrStep : stepUnified st2 =
+                                            .ok { st2 with pc := idxPc ctx (if isBne == taken then bplan.elseStubIdx else bplan.brIdx + 1),
+                                                           steps := st2.steps + 1 } := by
+                                          rw [stepUnified_of_decoded hRel2.hCode ctx.hDec ctx.hBaseAlign ctx.hBaseBound hBrAt hPc2]
+                                          have hAlStub : (idxPc ctx bplan.elseStubIdx).toNat % 4 = 0 := idxPc_aligned ctx (by omega)
+                                          have hAlFall : (idxPc ctx (bplan.brIdx + 1)).toNat % 4 = 0 := idxPc_aligned ctx (by omega)
+                                          cases brIns with
+                                          | beq rs1 rs2 imm =>
+                                              simp only [asBranchZero] at hBrZ
+                                              dsimp only [stepInstr]
+                                              have hBrCond : isBne = false ∧ imm = imm13 ∧
+                                                  (readReg st2 rs1 == readReg st2 rs2) = !taken := by
+                                                cases h2 : (rs2 == regZero) with
+                                                | true =>
+                                                    simp only [h2, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hBrZ
+                                                    rcases hBrZ with ⟨rfl, rfl, rfl⟩
+                                                    refine ⟨rfl, rfl, ?_⟩
+                                                    rw [beq_iff_eq.mp h2, show readReg st2 regZero = 0 from rfl]
+                                                    cases taken <;> simp [bne] at hCondConcrete ⊢ <;> exact hCondConcrete
+                                                | false =>
+                                                    simp only [h2, Bool.false_eq_true, ↓reduceIte] at hBrZ
+                                                    cases h1 : (rs1 == regZero) with
+                                                    | false => simp [h1] at hBrZ
+                                                    | true =>
+                                                        simp only [h1, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hBrZ
+                                                        rcases hBrZ with ⟨rfl, rfl, rfl⟩
+                                                        refine ⟨rfl, rfl, ?_⟩
+                                                        have hbc : (0 == readReg st2 rs2) = (readReg st2 rs2 == 0) := by
+                                                          cases h : (0 == readReg st2 rs2) with
+                                                          | true => simp [(beq_iff_eq.mp h).symm]
+                                                          | false => exact (beq_false_of_ne (Ne.symm (beq_eq_false_iff_ne.mp h))).symm
+                                                        rw [beq_iff_eq.mp h1, show readReg st2 regZero = 0 from rfl, hbc]
+                                                        cases taken <;> simp [bne] at hCondConcrete ⊢ <;> exact hCondConcrete
+                                              rcases hBrCond with ⟨rfl, rfl, hEq⟩
+                                              rw [hEq, hStubTarg, hBrNextPc]
+                                              cases taken <;> simp [hAlStub, hAlFall]
+                                          | bne rs1 rs2 imm =>
+                                              simp only [asBranchZero] at hBrZ
+                                              dsimp only [stepInstr]
+                                              have hBrCond : isBne = true ∧ imm = imm13 ∧
+                                                  (readReg st2 rs1 != readReg st2 rs2) = taken := by
+                                                cases h2 : (rs2 == regZero) with
+                                                | true =>
+                                                    simp only [h2, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hBrZ
+                                                    rcases hBrZ with ⟨rfl, rfl, rfl⟩
+                                                    refine ⟨rfl, rfl, ?_⟩
+                                                    rw [beq_iff_eq.mp h2, show readReg st2 regZero = 0 from rfl]; exact hCondConcrete
+                                                | false =>
+                                                    simp only [h2, Bool.false_eq_true, ↓reduceIte] at hBrZ
+                                                    cases h1 : (rs1 == regZero) with
+                                                    | false => simp [h1] at hBrZ
+                                                    | true =>
+                                                        simp only [h1, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hBrZ
+                                                        rcases hBrZ with ⟨rfl, rfl, rfl⟩
+                                                        refine ⟨rfl, rfl, ?_⟩
+                                                        have hbc : (0 == readReg st2 rs2) = (readReg st2 rs2 == 0) := by
+                                                          cases h : (0 == readReg st2 rs2) with
+                                                          | true => simp [(beq_iff_eq.mp h).symm]
+                                                          | false => exact (beq_false_of_ne (Ne.symm (beq_eq_false_iff_ne.mp h))).symm
+                                                        rw [beq_iff_eq.mp h1, show readReg st2 regZero = 0 from rfl]
+                                                        unfold bne; rw [hbc]; exact hCondConcrete
+                                              rcases hBrCond with ⟨rfl, rfl, hNe⟩
+                                              rw [hNe, hStubTarg, hBrNextPc]
+                                              cases taken <;> simp [hAlStub, hAlFall]
+                                          | _ => simp [asBranchZero] at hBrZ
+                                        let stBr : MachineState :=
+                                          { st2 with pc := idxPc ctx (if isBne == taken then bplan.elseStubIdx else bplan.brIdx + 1),
+                                                     steps := st2.steps + 1 }
+                                        have hRunBr : RunInCode ctx.basePc ctx.codeBytes.length 1 st2 stBr :=
+                                          runInCode_single (by rw [hPc2, hBrPcNat]; omega)
+                                            (by rw [hPc2, hBrPcNat, hCodeLen]; omega) hBrStep (fun _ _ _ => rfl)
+                                        have hRelBr : MachStateRel ctx fc n5 paramVals allEffs stSym2 stBr memEnd false :=
+                                          { hRel5 with }
+                                        have hRelBrSec : MachStateRel ctx fc n5 paramVals allEffs
+                                            { regs := stSym2.regs, spills := stSym2.spills, effects := [] } stBr memEnd false :=
+                                          { hRel5Sec with }
+                                        have hLiftPairs : ∀ (pairs : List (Nat × Nat)),
+                                            (∀ (j : Nat) (v : UInt64) (lo hi : Nat),
+                                              nextArgs[j]? = some v → pairs[j]? = some (lo, hi) →
+                                              lo < n1.length ∧ hi < n1.length ∧
+                                              evalSym32 n1 ctx.memBase paramVals allEffs lo = lo32 v ∧
+                                              evalSym32 n1 ctx.memBase paramVals allEffs hi = hi32 v) →
+                                            ∀ (nX : List Sym32), Sym32ArenaExt n1 nX →
+                                            ∀ (j : Nat) (v : UInt64) (lo hi : Nat),
+                                              nextArgs[j]? = some v → pairs[j]? = some (lo, hi) →
+                                              lo < nX.length ∧ hi < nX.length ∧
+                                              evalSym32 nX ctx.memBase paramVals allEffs lo = lo32 v ∧
+                                              evalSym32 nX ctx.memBase paramVals allEffs hi = hi32 v := by
+                                          intro pairs hp nX heX j v lo hi hv hj
+                                          rcases hp j v lo hi hv hj with ⟨hlo, hhi, helo, hehi⟩
+                                          exact ⟨Nat.lt_of_lt_of_le hlo heX.1, Nat.lt_of_lt_of_le hhi heX.1,
+                                            by rw [evalSym32_ext heX _ _ _ lo hlo, helo],
+                                            by rw [evalSym32_ext heX _ _ _ hi hhi, hehi]⟩
+                                        have he15 := sym32ArenaExt_trans he14 he45
+                                        have hFinishEdge : ∀ {slStart slEnd tgt : Nat} {pairs : List (Nat × Nat)}
+                                            {nIn nOut : List Sym32} {stSymE : SymMachState},
+                                            Sym32ArenaExt n5 nIn → Sym32ArenaWF nIn →
+                                            MachStateRel ctx fc nIn paramVals allEffs stSymE stBr memEnd false →
+                                            stBr.pc = idxPc ctx slStart →
+                                            tgt = (if taken then tt else et) →
+                                            pairs = (if taken then irSym.edge1Pairs else irSym.edge2Pairs) →
+                                            validateEdgeSlice nIn ctx.m ctx.plan fc.fplan ctx.prog slStart slEnd tgt pairs stSymE = some nOut →
+                                            TrappedOutcome ctx fc st0 := by
+                                          intro slStart slEnd tgt pairs nIn nOut stSymE he5In _ hRelE hPcE htgt hpairs hValE
+                                          subst htgt; subst hpairs
+                                          rcases validateEdgeSlice_sim hRelE hPcE hValE (fun _ h => block_startIdx_le_prog h)
+                                              hEdgeLen (hLiftPairs _ hEdgeVals nIn (sym32ArenaExt_trans he15 he5In)) with
+                                            ⟨tbPlan, sEdge, st3, htbPlan, hRunEdge, hPc3, hCode3, hLin3, hSp3, hSaved3, hUns3, hS113, hLocs3, hOutEdge⟩
+                                          rcases ih fuelNext (by omega) (by omega) (if taken then tt else et) tb tbPlan
+                                              nextArgs nextEnv memEnd st3 hTbBlk htbPlan hNextLen hNextMask
+                                              hNextBp (hMemEndLen.trans hLinLen) hNextEv hNextPeak hCode3 hLin3 hPc3 hSp3 hSaved3 hUns3 hS113 hLocs3 with
+                                            ⟨sRest, trapPc, stFinal, hTAl, hTLo, hTHi, hRunRest, hTPc, hTCode, hTOut, hTWord, hTDec, hTPark⟩
+                                          exact ⟨sBody + 1 + sEdge + sRest, trapPc, stFinal, hTAl, hTLo, hTHi,
+                                            runInCode_trans (runInCode_trans (runInCode_trans hRunBody hRunBr) hRunEdge) hRunRest,
+                                            hTPc, hTCode, memEqOutside2_trans hTOut (memEqOutside2_trans hOutEdge hOutBody),
+                                            hTWord, hTDec, hTPark⟩
+                                        cases hBne : isBne with
+                                        | false =>
+                                            simp only [hBne, Bool.not_false, ↓reduceIte] at hvbT
+                                            cases he1 : validateEdgeSlice n5 ctx.m ctx.plan fc.fplan ctx.prog (bplan.brIdx + 1) bplan.elseStubIdx tt irSym.edge1Pairs stSym2 with
+                                            | none => simp [he1] at hvbT
+                                            | some n6 =>
+                                                simp only [he1] at hvbT
+                                                cases he2 : validateEdgeSlice n6 ctx.m ctx.plan fc.fplan ctx.prog bplan.elseStubIdx bplan.endIdx et irSym.edge2Pairs { regs := stSym2.regs, spills := stSym2.spills, effects := [] } with
+                                                | none => simp [he2] at hvbT
+                                                | some n7 =>
+                                                    cases taken with
+                                                    | true =>
+                                                        exact hFinishEdge (sym32ArenaExt_refl n5) hwf5 hRelBr (by dsimp only [stBr]; simp [hBne]) rfl rfl he1
+                                                    | false =>
+                                                        have h56 : Sym32ArenaExt n5 n6 ∧ Sym32ArenaWF n6 := by
+                                                          unfold validateEdgeSlice at he1
+                                                          cases htb' : fc.fplan.blocks[tt]? with
+                                                          | none => simp [htb'] at he1
+                                                          | some tb' =>
+                                                              simp only [htb'] at he1
+                                                              cases hbd' : (decide (bplan.brIdx + 1 > bplan.elseStubIdx) || decide (bplan.elseStubIdx > ctx.prog.length)) with
+                                                              | true => simp [hbd'] at he1
+                                                              | false =>
+                                                                  simp only [hbd', Bool.false_eq_true, ↓reduceIte] at he1
+                                                                  cases hce' : checkEdgeJump ctx.prog (bplan.brIdx + 1) bplan.elseStubIdx tb'.startIdx with
+                                                                  | mk me' jok' =>
+                                                                      simp only [hce'] at he1
+                                                                      cases jok' with
+                                                                      | false => simp at he1
+                                                                      | true =>
+                                                                          simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at he1
+                                                                          cases hsr' : symExecRange n5 ctx.m ctx.plan fc.fplan ctx.prog (bplan.brIdx + 1) me' false false stSym2 with
+                                                                          | none => simp [hsr'] at he1
+                                                                          | some p' =>
+                                                                              rcases p' with ⟨n6', st6'⟩; simp only [hsr'] at he1
+                                                                              cases hcm' : checkLocsMatchPairs st6' tb'.paramLocs irSym.edge1Pairs with
+                                                                              | false => simp [hcm'] at he1
+                                                                              | true =>
+                                                                                  simp only [hcm', ↓reduceIte, Option.some.injEq] at he1; subst he1
+                                                                                  have hA : symExecRangeAux ctx.m ctx.plan fc.fplan ctx.prog false false n5 (bplan.brIdx + 1) (me' - (bplan.brIdx + 1)) stSym2 = some (n6', st6') := hsr'
+                                                                                  rcases symExecRangeAux_wf_ext _ _ n5 n6' stSym2 st6' (symMachStateWF_of_rel hRel5) hA with ⟨he56', hwf6', _, _, _⟩
+                                                                                  exact ⟨he56', hwf6'.1⟩
+                                                        exact hFinishEdge h56.1 h56.2 (machStateRel_ext h56.1 h56.2 hRelBrSec) (by dsimp only [stBr]; simp [hBne]) rfl rfl he2
+                                        | true =>
+                                            simp only [hBne, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hvbT
+                                            cases he1 : validateEdgeSlice n5 ctx.m ctx.plan fc.fplan ctx.prog (bplan.brIdx + 1) bplan.elseStubIdx et irSym.edge2Pairs stSym2 with
+                                            | none => simp [he1] at hvbT
+                                            | some n6 =>
+                                                simp only [he1] at hvbT
+                                                cases he2 : validateEdgeSlice n6 ctx.m ctx.plan fc.fplan ctx.prog bplan.elseStubIdx bplan.endIdx tt irSym.edge1Pairs { regs := stSym2.regs, spills := stSym2.spills, effects := [] } with
+                                                | none => simp [he2] at hvbT
+                                                | some n7 =>
+                                                    cases taken with
+                                                    | false =>
+                                                        exact hFinishEdge (sym32ArenaExt_refl n5) hwf5 hRelBr (by dsimp only [stBr]; simp [hBne]) rfl rfl he1
+                                                    | true =>
+                                                        have h56 : Sym32ArenaExt n5 n6 ∧ Sym32ArenaWF n6 := by
+                                                          unfold validateEdgeSlice at he1
+                                                          cases htb' : fc.fplan.blocks[et]? with
+                                                          | none => simp [htb'] at he1
+                                                          | some tb' =>
+                                                              simp only [htb'] at he1
+                                                              cases hbd' : (decide (bplan.brIdx + 1 > bplan.elseStubIdx) || decide (bplan.elseStubIdx > ctx.prog.length)) with
+                                                              | true => simp [hbd'] at he1
+                                                              | false =>
+                                                                  simp only [hbd', Bool.false_eq_true, ↓reduceIte] at he1
+                                                                  cases hce' : checkEdgeJump ctx.prog (bplan.brIdx + 1) bplan.elseStubIdx tb'.startIdx with
+                                                                  | mk me' jok' =>
+                                                                      simp only [hce'] at he1
+                                                                      cases jok' with
+                                                                      | false => simp at he1
+                                                                      | true =>
+                                                                          simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at he1
+                                                                          cases hsr' : symExecRange n5 ctx.m ctx.plan fc.fplan ctx.prog (bplan.brIdx + 1) me' false false stSym2 with
+                                                                          | none => simp [hsr'] at he1
+                                                                          | some p' =>
+                                                                              rcases p' with ⟨n6', st6'⟩; simp only [hsr'] at he1
+                                                                              cases hcm' : checkLocsMatchPairs st6' tb'.paramLocs irSym.edge2Pairs with
+                                                                              | false => simp [hcm'] at he1
+                                                                              | true =>
+                                                                                  simp only [hcm', ↓reduceIte, Option.some.injEq] at he1; subst he1
+                                                                                  have hA : symExecRangeAux ctx.m ctx.plan fc.fplan ctx.prog false false n5 (bplan.brIdx + 1) (me' - (bplan.brIdx + 1)) stSym2 = some (n6', st6') := hsr'
+                                                                                  rcases symExecRangeAux_wf_ext _ _ n5 n6' stSym2 st6' (symMachStateWF_of_rel hRel5) hA with ⟨he56', hwf6', _, _, _⟩
+                                                                                  exact ⟨he56', hwf6'.1⟩
+                                                        exact hFinishEdge h56.1 h56.2 (machStateRel_ext h56.1 h56.2 hRelBrSec) (by dsimp only [stBr]; simp [hBne]) rfl rfl he2
+
+/-- Full function-level trapped simulation by induction on `maxFuel`. -/
+private theorem execFunc_sim_trap (ctx : ProgCtx) : ∀ (maxFuel : Nat), FuncTrappedAt ctx maxFuel
+  | 0 => by
+      intro fuel hle _ _ _ _ _ _ _ _ _ _ _ _ _ _ hEv
+      have hz : fuel = 0 := by omega
+      subst hz; simp [evalFuncV2] at hEv
+  | k + 1 => by
+      have ihTrap := execFunc_sim_trap ctx k
+      have ihOk := execFunc_sim ctx k
+      intro fuel hFuelLe fi f fplan b0 args linMem0 st0 stackBudget
+        hf hfp hb0 hArgsLen hArgsMask hLinLen hEv hCode hLin hPc hSpAl hRaAl hBudLe hBudPeak
+        hCodeStack hMemStack hA0 hFlat
+      by_cases hle : fuel ≤ k
+      · exact ihTrap fuel hle fi f fplan b0 args linMem0 st0 stackBudget
+          hf hfp hb0 hArgsLen hArgsMask hLinLen hEv hCode hLin hPc hSpAl hRaAl hBudLe hBudPeak
+          hCodeStack hMemStack hA0 hFlat
+      · have hfeq : fuel = k + 1 := by omega
+        subst hfeq
+        unfold evalFuncV2 at hEv
+        simp only [hf, hb0] at hEv
+        cases hbp : bindParams f.valueTypes.length f.valueTypes b0.params args with
+        | error e =>
+            simp only [hbp] at hEv
+            exfalso
+            unfold bindParams at hbp
+            by_cases hl : (b0.params.length != args.length) = true
+            · simp [hl] at hbp; subst hbp; cases hEv
+            · simp only [hl, Bool.false_eq_true, ↓reduceIte] at hbp
+              have hne : ∀ (ps : List Nat) (vs : List UInt64) (acc : List UInt64),
+                  bindParams.go f.valueTypes ps vs acc = Except.error e → e ≠ .trapped := by
+                intro ps; induction ps with
+                | nil => intro vs acc h; cases vs <;> simp [bindParams.go] at h; subst h; decide
+                | cons p ps ihp =>
+                    intro vs acc h; cases vs with
+                    | nil => simp [bindParams.go] at h; subst h; decide
+                    | cons v vs =>
+                        simp only [bindParams.go] at h
+                        cases hvt : f.valueTypes[p]? with
+                        | none => simp [hvt] at h; subst h; decide
+                        | some ty =>
+                            simp only [hvt] at h
+                            by_cases hp : p < acc.length
+                            · simp only [hp, ↓reduceIte] at h; exact ihp vs _ h
+                            · simp only [hp, ↓reduceIte] at h; cases h; decide
+              exact hne b0.params args _ hbp (Except.error.inj hEv)
+        | ok env0 =>
+            simp only [hbp] at hEv
+            rcases progCtx_func_valid ctx hf hfp with ⟨hPro, hBlocks⟩
+            unfold evalFuncV2Peak planFrameWeight at hBudPeak
+            simp only [hf, hb0, hbp, hfp] at hBudPeak
+            have hBudMin : fplan.frameBytes ≤ stackBudget := by omega
+            have hBlockPeak : evalV2CorePeak (planFrameWeight ctx.plan) ctx.m k linMem0 (.block fi 0 env0) ≤
+                stackBudget - fplan.frameBytes := by
+              unfold planFrameWeight; omega
+            let fc : FrameCtx ctx :=
+              { fi := fi, f := f, fplan := fplan,
+                initSp := readReg st0 regSp, initRa := readReg st0 regRa,
+                initRegs := fun r => readReg st0 r, stackBudget := stackBudget,
+                hFunc := hf, hFplan := hfp, hPro := hPro, hBlocks := hBlocks,
+                hSpAlign := hSpAl, hRaAlign := hRaAl, hBudgetLe := hBudLe,
+                hBudgetMin := hBudMin, hCodeStack := hCodeStack, hMemStack := hMemStack }
+            rcases prologue_sim fc hb0 hArgsLen hArgsMask hLinLen hCode hLin hPc rfl rfl (fun _ _ => rfl) hA0 hFlat with
+              ⟨bp0, sPro, st1, hbp0, hRunPro, hPc1, hCode1, hLin1, hSp1, hSaved1, hUns1, hS111, hLocs1, hOutPro⟩
+            rcases execBlock_sim_trap fc ihOk ihTrap k (Nat.le_refl k) 0 b0 bp0 args env0 linMem0 st1
+                hb0 hbp0 hArgsLen hArgsMask hbp hLinLen hEv hBlockPeak hCode1 hLin1 hPc1 hSp1 hSaved1 hUns1 hS111 hLocs1 with
+              ⟨sBlk, trapPc, stFinal, hTAl, hTLo, hTHi, hRunBlk, hTPc, hTCode, hTOut, hTWord, hTDec, hTPark⟩
+            exact ⟨sPro + sBlk, trapPc, stFinal, hTAl, hTLo, hTHi,
+              runInCode_trans hRunPro hRunBlk, hTPc, hTCode,
+              memEqOutside2_trans hTOut hOutPro, hTWord, hTDec, hTPark⟩
+
+/--
+  **Gate 2 Trapped Soundness Theorem (`validateRv32iV2_sound_trapped`)**
+
+  Whenever `validateRv32iV2 m plan codeBytes = true` and `evalModuleV2 m fi args initMem fuel = .error .trapped`
+  on canonically masked arguments `args` with a disjoint stack budget covering `evalFuncV2Peak`,
+  executing the exact raw `.text` machine-code bytes `codeBytes` directly under unified von Neumann
+  RV32I operational semantics (`runUntilPcUnified`) from entry `fplan.entryIdx`:
+  * reaches a 4-byte-aligned `trapPc` strictly inside `[basePc, basePc + codeBytes.length)`,
+  * preserves `.text` (`CodeLoaded`) and all memory outside `[initSp - stackBudget, initSp)` and `[memBase, memBase + m.memSize)`,
+  * holds the exact RV32I `jal x0, 0` word `0x0000006F` (`decodeInstr 0x0000006F = some (.jal regZero 0)`) at `trapPc`,
+  * parks cleanly forever (`stepUnified stFinal = .ok { stFinal with steps := stFinal.steps + 1 }`) without returning to `ra`.
+-/
+theorem validateRv32iV2_sound_trapped
+    {m : ModuleV2} {plan : Rv32iPlan} {codeBytes : List UInt8}
+    {fi : Nat} {f : FunctionV2} {fplan : Rv32iFuncPlan} {b0 : BlockV2}
+    {args : List UInt64} {initMem : List UInt8} {fuel : Nat}
+    {basePc memBase : UInt32} {st0 : MachineState} {stackBudget : Nat}
+    (hVal : validateRv32iV2 m plan codeBytes = true)
+    (hf : m.functions[fi]? = some f)
+    (hfp : plan.funcs[fi]? = some fplan)
+    (hb0 : f.blocks[0]? = some b0)
+    (hArgsMask : ∀ (j p : Nat) (v : UInt64) (ty : IntTy),
+      b0.params[j]? = some p → args[j]? = some v → f.valueTypes[p]? = some ty → maskVal ty v = v)
+    (hEval : evalModuleV2 m fi args initMem fuel = .error .trapped)
+    (hBaseAlign : basePc.toNat % 4 = 0)
+    (hBaseBound : basePc.toNat + codeBytes.length ≤ 4294967296)
+    (hMemAlign : memBase.toNat % 4 = 0)
+    (hMemBound : memBase.toNat + m.memSize ≤ 4294967296)
+    (hCodeMem : MemDisjoint basePc.toNat (basePc.toNat + codeBytes.length)
+      memBase.toNat (memBase.toNat + m.memSize))
+    (hCode : CodeLoaded st0.mem basePc codeBytes)
+    (hLin : LinearMemLoaded st0.mem memBase initMem)
+    (hPc0 : st0.pc = basePc + UInt32.ofNat fplan.entryIdx * 4)
+    (hSpAlign : (readReg st0 regSp).toNat % 16 = 0)
+    (hRaAlign : (readReg st0 regRa).toNat % 4 = 0)
+    (hBudgetLe : stackBudget ≤ (readReg st0 regSp).toNat)
+    (hBudgetPeak : evalFuncV2Peak (planFrameWeight plan) m fi args initMem fuel ≤ stackBudget)
+    (hCodeStack : MemDisjoint basePc.toNat (basePc.toNat + codeBytes.length)
+      ((readReg st0 regSp).toNat - stackBudget) (readReg st0 regSp).toNat)
+    (hMemStack : MemDisjoint memBase.toNat (memBase.toNat + m.memSize)
+      ((readReg st0 regSp).toNat - stackBudget) (readReg st0 regSp).toNat)
+    (hA0 : m.memSize > 0 → readReg st0 regA0 = memBase)
+    (hFlat : let flat := flattenU64Args f b0.params args
+             let startReg := if m.memSize > 0 then regA1 else regA0
+             ∀ (k : Nat) (w : UInt32), flat[k]? = some w → readReg st0 (startReg + k) = w) :
+    ∃ (steps : Nat) (trapPc : UInt32) (stFinal : MachineState),
+      trapPc.toNat % 4 = 0 ∧
+      basePc.toNat ≤ trapPc.toNat ∧
+      trapPc.toNat + 4 ≤ basePc.toNat + codeBytes.length ∧
+      (∀ stepFuel, steps ≤ stepFuel → runUntilPcUnified trapPc stepFuel st0 = .ok stFinal) ∧
+      stFinal.pc = trapPc ∧
+      CodeLoaded stFinal.mem basePc codeBytes ∧
+      MemEqOutside2 stFinal.mem st0.mem
+        ((readReg st0 regSp).toNat - stackBudget) (readReg st0 regSp).toNat
+        memBase.toNat (memBase.toNat + m.memSize) ∧
+      readWordLE stFinal.mem trapPc = some 0x0000006F ∧
+      decodeInstr 0x0000006F = some (.jal regZero 0) ∧
+      stepUnified stFinal = .ok { stFinal with steps := stFinal.steps + 1 } := by
+  unfold validateRv32iV2 at hVal
+  cases hvm : validateModuleV2 m with
+  | false => simp [hvm] at hVal
+  | true =>
+      simp only [hvm, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hVal
+      cases hfl : (plan.funcs.length != m.functions.length) with
+      | true => simp [hfl] at hVal
+      | false =>
+          simp only [hfl, Bool.false_eq_true, ↓reduceIte] at hVal
+          by_cases hcl : codeBytes.length > 65536
+          · simp [hcl] at hVal
+          · simp only [hcl, ↓reduceIte] at hVal
+            unfold decodeCodeBytes at hVal
+            cases hempty : codeBytes.isEmpty with
+            | true => simp [hempty] at hVal
+            | false =>
+                simp only [hempty, Bool.false_eq_true, ↓reduceIte] at hVal
+                cases hdec : decodeProgram codeBytes with
+                | none => simp [hdec] at hVal
+                | some prog =>
+                    simp only [hdec] at hVal
+                    let ctx : ProgCtx :=
+                      { m := m, plan := plan, codeBytes := codeBytes, prog := prog,
+                        basePc := basePc, memBase := memBase,
+                        hValMod := hvm, hFuncLen := bne_eq_false_iff_eq.mp hfl,
+                        hCodeLen := by omega, hDec := hdec, hPlanFuncs := hVal,
+                        hBaseAlign := hBaseAlign, hBaseBound := hBaseBound,
+                        hMemAlign := hMemAlign, hMemBound := hMemBound, hCodeMem := hCodeMem }
+                    unfold evalModuleV2 at hEval
+                    simp only [hvm, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hf] at hEval
+                    cases hAr : (args.length != f.paramCount) with
+                    | true => simp [hAr] at hEval
+                    | false =>
+                        simp only [hAr, Bool.false_eq_true, ↓reduceIte] at hEval
+                        cases hMs : (initMem.length != m.memSize) with
+                        | true => simp [hMs] at hEval
+                        | false =>
+                            simp only [hMs, Bool.false_eq_true, ↓reduceIte] at hEval
+                            cases hevf : evalFuncV2 m fi args initMem fuel with
+                            | ok _ => simp [hevf] at hEval
+                            | error e =>
+                                simp only [hevf, Except.error.injEq] at hEval
+                                subst hEval
+                                have hB0Len : b0.params.length = f.paramCount := by
+                                  unfold validateModuleV2 at hvm; simp only [Bool.and_eq_true] at hvm
+                                  have hvf := List.all_eq_true.mp hvm.2 f (List.mem_of_getElem? hf)
+                                  unfold validateFunctionV2 at hvf
+                                  cases h1 : (!isValidAsciiName f.name || f.blocks.isEmpty) with
+                                  | true => simp [h1] at hvf
+                                  | false =>
+                                      simp only [h1, Bool.false_eq_true, ↓reduceIte, hb0] at hvf
+                                      cases hpc : (b0.params.length != f.paramCount) with
+                                      | true => simp [hpc] at hvf
+                                      | false => exact bne_eq_false_iff_eq.mp hpc
+                                have hArgsLen : args.length = b0.params.length :=
+                                  (bne_eq_false_iff_eq.mp hAr).trans hB0Len.symm
+                                rcases execFunc_sim_trap ctx fuel fuel (Nat.le_refl fuel) fi f fplan b0 args initMem st0
+                                    stackBudget hf hfp hb0 hArgsLen hArgsMask (bne_eq_false_iff_eq.mp hMs) hevf
+                                    hCode hLin hPc0 hSpAlign hRaAlign hBudgetLe hBudgetPeak hCodeStack hMemStack hA0 hFlat with
+                                  ⟨steps, trapPc, stFinal, hTAl, hTLo, hTHi, hRun, hTPc, hTCode, hTOut, hTWord, hTDec, hTPark⟩
+                                have hStay : ∀ st, st.pc = trapPc →
+                                    (∀ (a : UInt32), basePc.toNat ≤ a.toNat → a.toNat < basePc.toNat + codeBytes.length → st.mem a = stFinal.mem a) →
+                                    stepUnified st = .ok { st with steps := st.steps + 1 } := by
+                                  intro st hStPc hStMem
+                                  have hRw : readWordLE st.mem trapPc = some 0x0000006F := by
+                                    have hBytes : ∀ d < 4, st.mem (trapPc + UInt32.ofNat d) = stFinal.mem (trapPc + UInt32.ofNat d) := by
+                                      intro d hd
+                                      have hTLo' : basePc.toNat ≤ trapPc.toNat := hTLo
+                                      have hTHi' : trapPc.toNat + 4 ≤ basePc.toNat + codeBytes.length := hTHi
+                                      have hAd : (trapPc + UInt32.ofNat d).toNat = trapPc.toNat + d :=
+                                        u32_add_ofNat_toNat (base := trapPc) (k := d) (by omega)
+                                      exact hStMem _ (by omega) (by omega)
+                                    rw [← hTWord]
+                                    unfold readWordLE
+                                    split
+                                    · have hb0' := hBytes 0 (by omega)
+                                      rw [show trapPc + UInt32.ofNat 0 = trapPc from UInt32.add_zero trapPc] at hb0'
+                                      have hb1' : st.mem (trapPc + 1) = stFinal.mem (trapPc + 1) := hBytes 1 (by omega)
+                                      have hb2' : st.mem (trapPc + 2) = stFinal.mem (trapPc + 2) := hBytes 2 (by omega)
+                                      have hb3' : st.mem (trapPc + 3) = stFinal.mem (trapPc + 3) := hBytes 3 (by omega)
+                                      rw [hb0', hb1', hb2', hb3']
+                                    · rfl
+                                  unfold stepUnified
+                                  rw [hStPc]
+                                  simp only [hRw, hTDec]
+                                  have hSext0 : sext21 0 = 0 := rfl
+                                  simp only [stepInstr, hSext0, UInt32.add_zero, hStPc, hTAl, beq_self_eq_true, ↓reduceIte, writeReg, regZero]
+                                rcases runInCode_to_runUntilPcUnified_selfLoop hRun hTPc hStay with
+                                  ⟨stStop, hSP, hSM, hSR, hSU⟩
+                                exact ⟨steps, trapPc, stStop, hTAl, hTLo, hTHi, hSU, hSP,
+                                  by rw [hSM]; exact hTCode,
+                                  by rw [hSM]; exact hTOut,
+                                  by rw [hSM]; exact hTWord,
+                                  hTDec,
+                                  by rw [show stStop = { stFinal with steps := stStop.steps } by
+                                       cases stStop; cases stFinal; simp_all]
+                                     have h := hStay { stFinal with steps := stStop.steps } hTPc (fun _ _ _ => rfl)
+                                     exact h⟩
 
 end Magnetite.Proofs.Rv32iV2Validator

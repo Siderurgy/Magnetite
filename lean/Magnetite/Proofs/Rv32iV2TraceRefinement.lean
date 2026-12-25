@@ -248,6 +248,7 @@ private theorem build_rv32i_trace_entry_spec
               have hBvLift : (liftFunctionV2 opt_f).blocks[opt_block.val]? = some (liftBlockV2 bv) := by
                 simp [liftFunctionV2, List.getElem?_map, hgBv]
               cases hTm : bv.term with
+              | Trap => rw [hTm] at h3; simp only [ok.injEq] at h3; cases h3
               | Jump _ _ => rw [hTm] at h3; simp only [ok.injEq] at h3; cases h3
               | Return _ => rw [hTm] at h3; simp only [ok.injEq] at h3; cases h3
               | BrIf cond then_target then_args else_target else_args =>

@@ -1818,6 +1818,7 @@ def runSymBlock (m : ModuleV2) (f : FunctionV2) (funcIdx : Nat)
     Except EvalErrorV2 (UInt64 × List UInt8 × Nat)
   | fuel, mem, effVals, [] =>
       match term with
+      | .trap => .error .trapped
       | .ret sv =>
           match evalSym nodes params effVals sv with
           | some v => .ok (maskVal f.retTy v, mem, fuel)
@@ -1898,6 +1899,7 @@ def runSymBlockPeak (w : Nat → Nat) (m : ModuleV2) (f : FunctionV2) (funcIdx :
     Nat → List UInt8 → List UInt64 → List SymEffect → Nat
   | fuel, mem, effVals, [] =>
       match term with
+      | .trap => 0
       | .ret _ => 0
       | .jump target sargs =>
           match fuel with
@@ -1965,6 +1967,8 @@ def runSymBlockPeak (w : Nat → Nat) (m : ModuleV2) (f : FunctionV2) (funcIdx :
                           | .error _ => 0
                           | .ok cenv =>
                               match evalV2Core m fuel' mem (.block callee 0 cenv) with
+                              | .error .trapped =>
+                                  w callee + evalV2CorePeak w m fuel' mem (.block callee 0 cenv)
                               | .error _ => 0
                               | .ok (retVal, mem2, remFuel) =>
                                   max (w callee + evalV2CorePeak w m fuel' mem (.block callee 0 cenv))
@@ -2123,6 +2127,7 @@ def runSymBlockVisits (m : ModuleV2) (f : FunctionV2) (funcIdx targetFi targetBi
     Nat → List UInt8 → List UInt64 → List SymEffect → Bool
   | fuel, mem, effVals, [] =>
       match term with
+      | .trap => false
       | .ret _ => false
       | .jump target sargs =>
           match fuel with
@@ -2784,8 +2789,7 @@ private def checkBlockTerm (m : ModuleV2) (f : FunctionV2) (defB : List Bool) (t
 private def symExecTerm (nodes : List SymNode) (vm : List Nat) (vd : List Bool) (t : TermV2) :
     Option CanonTerm :=
   match t with
-  -- The verified Gate 1 spec has no trap case: reject rather than canonicalise an abort.
-  | .trap => none
+  | .trap => some .trap
   | .jump target args =>
       match mapSymIds vm vd args with
       | some sargs => some (.jump target sargs)
@@ -2846,6 +2850,7 @@ private theorem evalInstrs_eq_runSymBlock (w : Nat → Nat) (tFi tBi : Nat) (m :
       | trap =>
           simp only [checkBlockTerm, symExecTerm, hbt] at hTermOk hTermSym
           cases hTermSym
+          simp only [runSymBlock, runSymBlockPeak, runSymBlockVisits, and_self]
       | ret val =>
           simp only [checkBlockTerm, symExecTerm, hbt] at hTermOk hTermSym
           simp only [Bool.and_eq_true, beq_iff_eq] at hTermOk
@@ -3456,7 +3461,7 @@ private theorem evalInstrs_eq_runSymBlock (w : Nat → Nat) (tFi tBi : Nat) (m :
                                             | ok cenv =>
                                                 dsimp only
                                                 cases hcal : evalV2Core m fuel' mem (.block callee 0 cenv) with
-                                                | error e => exact ⟨rfl, rfl, rfl⟩
+                                                | error e => cases e <;> exact ⟨rfl, rfl, rfl⟩
                                                 | ok res =>
                                                     rcases res with ⟨retVal, mem2, remFuel⟩
                                                     dsimp only
@@ -4209,6 +4214,7 @@ private def EdgeSargsWF (f : FunctionV2) (nodes : List SymNode) (target : Nat) (
       s < nodes.length ∧ ∃ ty nd, f.valueTypes[p]? = some ty ∧ nodes[s]? = some nd ∧ symNodeTy nd = ty
 
 private def CanonTermWF (f : FunctionV2) (nodes : List SymNode) : CanonTerm → Prop
+  | .trap => True
   | .ret sv => sv < nodes.length ∧ ∃ nd, nodes[sv]? = some nd ∧ symNodeTy nd = f.retTy
   | .jump target sargs => EdgeSargsWF f nodes target sargs
   | .brIf sc tt sta et ea => sc < nodes.length ∧ EdgeSargsWF f nodes tt sta ∧ EdgeSargsWF f nodes et ea
@@ -4223,6 +4229,7 @@ private theorem EdgeSargsWF_mono {f : FunctionV2} {a b : List SymNode} {target :
 private theorem CanonTermWF_mono {f : FunctionV2} {a b : List SymNode} {term : CanonTerm}
     (hExt : ArenaExt a b) (h : CanonTermWF f a term) : CanonTermWF f b term := by
   cases term with
+  | trap => trivial
   | ret sv =>
       rcases h with ⟨hlt, nd, hnd, hty⟩
       exact ⟨Nat.lt_of_lt_of_le hlt hExt.1, nd, by rw [hExt.2 sv hlt]; exact hnd, hty⟩
@@ -4316,6 +4323,7 @@ private theorem canonTermWF_of_symExecTerm {m : ModuleV2} {f : FunctionV2} {nds 
   | trap =>
       simp only [symExecTerm] at hTermSym
       cases hTermSym
+      trivial
   | ret val =>
       simp only [checkBlockTerm, Bool.and_eq_true, beq_iff_eq] at hTermOk
       simp only [symExecTerm] at hTermSym
@@ -4369,8 +4377,9 @@ private theorem symExecBlockBody_split {m : ModuleV2} {b : BlockV2} {nodes nodes
       refine ⟨vm2, vd2, ?_⟩
       cases hbt : b.term with
       | trap =>
-          simp only [hbt, symExecTerm] at h
+          simp only [hbt, symExecTerm] at h ⊢
           cases h
+          exact ⟨rfl, rfl⟩
       | jump target args =>
           simp only [hbt, symExecTerm] at h ⊢
           cases hma : mapSymIds vm2 vd2 args with
@@ -5259,7 +5268,7 @@ private theorem resolveEdgeHops_wf_ext {origM : ModuleV2} {origF : FunctionV2} {
                       | cons _ _ => cases hRes
                       | nil =>
                           cases hopTerm with
-                          | ret _ | brIf _ _ _ _ _ => cases hRes
+                          | ret _ | trap | brIf _ _ _ _ _ => cases hRes
                           | jump nextT nextArgs =>
                               rcases symExecBlockWithArgs_wf_ext hModVal hf hhb hWF hTyped hE hsym with
                                 ⟨hExt1, hWF1, hTyped1, hCTWF1⟩
@@ -5278,6 +5287,11 @@ private theorem remapOrigTerm_wf_ext {origM : ModuleV2} {origF : FunctionV2} {fc
     (hRemap : remapOrigTerm origM origF fcert nodes origTerm h1 h2 = some (nodes', mappedTerm)) :
     ArenaExt nodes nodes' ∧ ArenaWF nodes' ∧ ArenaTyped paramTys effTys nodes' := by
   cases origTerm with
+  | trap =>
+      simp only [remapOrigTerm] at hRemap
+      split at hRemap
+      · cases hRemap; exact ⟨ArenaExt.refl nodes, hWF, hTyped⟩
+      · cases hRemap
   | ret val =>
       simp only [remapOrigTerm] at hRemap
       split at hRemap
@@ -5395,7 +5409,7 @@ private theorem resolveEdgeHops_sound (w : Nat → Nat) {origM : ModuleV2} {orig
                   | cons _ _ => cases hRes
                   | nil =>
                       cases hopTerm with
-                      | ret _ | brIf _ _ _ _ _ => cases hRes
+                      | ret _ | trap | brIf _ _ _ _ _ => cases hRes
                       | jump nextT nextArgs =>
                           rcases symExecBlockWithArgs_wf_ext hModVal hf hTb hWF hTyped hE hsym with
                             ⟨hExt1, hWF1, hTyped1, hCTWF1⟩
@@ -5588,6 +5602,13 @@ private theorem runSymBlock_sim (w : Nat → Nat) {orig opt : ModuleV2} {cert : 
   | nil =>
       intro fuelOrig fuelOpt mem effVals retVal finalMem remOrig hFLe hEM _ hIH hRun
       cases origTerm with
+      | trap =>
+          simp only [remapOrigTerm] at hRemap
+          split at hRemap
+          · cases hRemap
+            simp only [runSymBlock] at hRun
+            cases hRun
+          · cases hRemap
       | ret sv =>
           simp only [remapOrigTerm] at hRemap
           split at hRemap
@@ -6180,6 +6201,811 @@ theorem validateIrOpt_peak_eq (orig opt : ModuleV2) (cert : OptCert) (w : Nat �
                             ⟨optB0, envP, _, hOptB0, hBpP, _, _, hPeakP⟩
                           simp only [hOptB0, hBpP, hbo, hPeakP]
 
+private theorem memLoadLE_ne_trapped (mem : List UInt8) (addr : UInt32) (w : MemWidth) :
+    ∀ e, memLoadLE mem addr w = .error e → e ≠ .trapped := by
+  intro e h
+  unfold memLoadLE at h
+  dsimp only at h
+  split at h
+  · cases h; decide
+  · split at h
+    · cases h; decide
+    · cases h
+
+private theorem memStoreLE_ne_trapped (mem : List UInt8) (addr : UInt32) (w : MemWidth) (val : UInt64) :
+    ∀ e, memStoreLE mem addr w val = .error e → e ≠ .trapped := by
+  intro e h
+  unfold memStoreLE at h
+  dsimp only at h
+  split at h
+  · cases h; decide
+  · split at h
+    · cases h; decide
+    · cases h
+
+private theorem bindParams_go_ne_trapped (vts : List IntTy) :
+    ∀ ps vs env e, bindParams.go vts ps vs env = .error e → e ≠ .trapped
+  | [], [], _, _, h => by simp [bindParams.go] at h
+  | [], _ :: _, _, _, h => by simp [bindParams.go] at h; cases h; decide
+  | _ :: _, [], _, _, h => by simp [bindParams.go] at h; cases h; decide
+  | p :: ps, v :: vs, env, e, h => by
+      simp only [bindParams.go] at h
+      split at h
+      · cases hvt : vts[p]? with
+        | none => simp [hvt] at h; cases h; decide
+        | some ty => simp [hvt] at h; exact bindParams_go_ne_trapped vts ps vs _ e h
+      · cases h; decide
+
+private theorem bindParams_ne_trapped (n : Nat) (vts : List IntTy) (ps : List Nat) (vs : List UInt64) :
+    ∀ e, bindParams n vts ps vs = .error e → e ≠ .trapped := by
+  intro e h
+  unfold bindParams at h
+  split at h
+  · cases h; decide
+  · exact bindParams_go_ne_trapped vts ps vs _ e h
+
+/-- Forward simulation of a symbolic block whose execution terminates in `.error .trapped`.
+    Reuses `runSymBlock_sim` / `evalBlockPair_sim` for any `.ok` sub-call preceding the trap,
+    and proves that both `.error .trapped` and exact peak call-stack weight are preserved. -/
+private theorem resolveEdgeHops_sound_trapped (w : Nat → Nat) {origM : ModuleV2} {origF : FunctionV2}
+    {fcert : OptFuncCert} {fi : Nat} {paramTys : List IntTy} {effTys : List (Option IntTy)}
+    {allParams effVals : List UInt64} {nodesFinal : List SymNode}
+    (hModVal : validateModuleV2 origM = true)
+    (hf : origM.functions[fi]? = some origF)
+    (hWFF : ArenaWF nodesFinal)
+    (hPM : ∀ (i : Nat) (ty : IntTy) (v : UInt64), paramTys[i]? = some ty → allParams[i]? = some v → maskVal ty v = v)
+    (hEM : ∀ (eidx : Nat) (ty : IntTy) (v : UInt64), effTys[eidx]? = some (some ty) → effVals[eidx]? = some v → maskVal ty v = v) :
+    ∀ hops nodes target sargs nodes' destOrig destSargs fuel mem startVals tbStart envStart,
+      ArenaWF nodes →
+      ArenaTyped paramTys effTys nodes →
+      EdgeSargsWF origF nodes target sargs →
+      resolveEdgeHops origM origF fcert nodes target sargs hops = some (nodes', destOrig, destSargs) →
+      ArenaExt nodes' nodesFinal →
+      evalSymList nodes allParams effVals sargs = some startVals →
+      origF.blocks[target]? = some tbStart →
+      bindParams origF.valueTypes.length origF.valueTypes tbStart.params startVals = .ok envStart →
+      evalV2Core origM fuel mem (.block fi target envStart) = .error .trapped →
+      hops.length ≤ fuel ∧
+      ∃ tbDest destVals envDest,
+        origF.blocks[destOrig]? = some tbDest ∧
+        evalSymList nodesFinal allParams effVals destSargs = some destVals ∧
+        bindParams origF.valueTypes.length origF.valueTypes tbDest.params destVals = .ok envDest ∧
+        evalV2Core origM (fuel - hops.length) mem (.block fi destOrig envDest) = .error .trapped ∧
+        evalV2CorePeak w origM fuel mem (.block fi target envStart) =
+          evalV2CorePeak w origM (fuel - hops.length) mem (.block fi destOrig envDest) := by
+  intro hops
+  induction hops with
+  | nil =>
+      intro nodes target sargs nodes' destOrig destSargs fuel mem startVals tbStart envStart
+            hWF _ hE hRes hExtF hEv hTb hBind hEval
+      simp [resolveEdgeHops] at hRes
+      rcases hRes with ⟨rfl, rfl, rfl⟩
+      rcases hE with ⟨tb0, htb0, hSLen, hSAll⟩
+      have hSLt : ∀ s ∈ sargs, s < nodes.length := by
+        intro s hs
+        rcases List.getElem_of_mem hs with ⟨k, hk, rfl⟩
+        have hkp : k < tb0.params.length := by omega
+        exact (hSAll k sargs[k] tb0.params[k] (List.getElem?_eq_getElem hk) (List.getElem?_eq_getElem hkp)).1
+      refine ⟨Nat.zero_le _, tbStart, startVals, envStart, hTb, ?_, hBind, by simpa using hEval, by simp⟩
+      rw [evalSymList_ext hWF hExtF sargs hSLt]; exact hEv
+  | cons hop rest ih =>
+      intro nodes target sargs nodes' destOrig destSargs fuel mem startVals tbStart envStart
+            hWF hTyped hE hRes hExtF hEv hTb hBind hEval
+      simp only [resolveEdgeHops] at hRes
+      split at hRes
+      · cases hRes
+      · rename_i hne
+        have htEq : target = hop := by
+          cases hb : (target != hop) with
+          | true => exact absurd hb hne
+          | false => exact bne_eq_false_iff_eq.mp hb
+        subst htEq
+        rw [hTb] at hRes
+        cases hrl : fcert.blocks[target]? with
+        | none => simp only [hrl] at hRes; cases hRes
+        | some rule =>
+            simp only [hrl] at hRes
+            split at hRes
+            · cases hRes
+            · cases hsym : symExecBlockWithArgs origM origF tbStart nodes sargs with
+              | none => simp only [hsym] at hRes; cases hRes
+              | some sr =>
+                  rcases sr with ⟨nodes1, hopEffs, hopTerm⟩
+                  simp only [hsym] at hRes
+                  cases hopEffs with
+                  | cons _ _ => cases hRes
+                  | nil =>
+                      cases hopTerm with
+                      | ret _ | trap | brIf _ _ _ _ _ => cases hRes
+                      | jump nextT nextArgs =>
+                          rcases symExecBlockWithArgs_wf_ext hModVal hf hTb hWF hTyped hE hsym with
+                            ⟨hExt1, hWF1, hTyped1, hCTWF1⟩
+                          rcases resolveEdgeHops_wf_ext hModVal hf rest nodes1 nextT nextArgs nodes' destOrig destSargs
+                            hWF1 hTyped1 hCTWF1 hRes with ⟨hExt2, _, _, _⟩
+                          have hExt1F : ArenaExt nodes1 nodesFinal := ArenaExt.trans hExt2 hExtF
+                          have hStepEv := evalBlockWithArgs_eq_runSymBlock w 0 0 hModVal hf hTb hWF hTyped hPM hEM hE hEv hsym hExt1F hWFF hBind (fuel := fuel) (mem := mem)
+                          rw [hStepEv.1] at hEval
+                          cases fuel with
+                          | zero => simp [runSymBlock] at hEval
+                          | succ fuel' =>
+                              simp only [runSymBlock] at hEval
+                              cases htbN : origF.blocks[nextT]? with
+                              | none => simp only [htbN] at hEval; cases hEval
+                              | some tbNext =>
+                                  simp only [htbN] at hEval
+                                  cases hevN : evalSymList nodesFinal allParams effVals nextArgs with
+                                  | none => simp only [hevN] at hEval; cases hEval
+                                  | some nextVals =>
+                                      simp only [hevN] at hEval
+                                      cases hbpN : bindParams origF.valueTypes.length origF.valueTypes tbNext.params nextVals with
+                                      | error _ =>
+                                          simp only [hbpN] at hEval; cases hEval
+                                          exact absurd rfl (bindParams_ne_trapped _ _ _ _ _ hbpN)
+                                      | ok envNext =>
+                                          simp only [hbpN] at hEval
+                                          have hNextLt : ∀ s ∈ nextArgs, s < nodes1.length := by
+                                            rcases hCTWF1 with ⟨tb0, _, hSLen, hSAll⟩
+                                            intro s hs
+                                            rcases List.getElem_of_mem hs with ⟨k, hk, rfl⟩
+                                            have hkp : k < tb0.params.length := by omega
+                                            exact (hSAll k nextArgs[k] tb0.params[k] (List.getElem?_eq_getElem hk) (List.getElem?_eq_getElem hkp)).1
+                                          have hevN1 : evalSymList nodes1 allParams effVals nextArgs = some nextVals := by
+                                            rwa [evalSymList_ext hWF1 hExt1F nextArgs hNextLt] at hevN
+                                          rcases ih nodes1 nextT nextArgs nodes' destOrig destSargs fuel' mem nextVals tbNext envNext
+                                            hWF1 hTyped1 hCTWF1 hRes hExtF hevN1 htbN hbpN hEval with
+                                            ⟨hRestLe, tbDest, destVals, envDest, hTbD, hEvD, hBpD, hEvalD, hPeakD⟩
+                                          have hPeakStep : evalV2CorePeak w origM (fuel' + 1) mem (.block fi target envStart) =
+                                              evalV2CorePeak w origM fuel' mem (.block fi nextT envNext) := by
+                                            rw [hStepEv.2.1]
+                                            simp [runSymBlockPeak, htbN, hevN, hbpN]
+                                          refine ⟨by simp; omega, tbDest, destVals, envDest, hTbD, hEvD, hBpD, ?_, ?_⟩
+                                          · simpa [Nat.succ_sub_succ] using hEvalD
+                                          · rw [hPeakStep]; simpa [Nat.succ_sub_succ] using hPeakD
+
+private theorem runSymBlock_sim_trapped (w : Nat → Nat) {orig opt : ModuleV2} {cert : OptCert}
+    (hRel : ValidOptRel orig opt cert)
+    {fi : Nat} {origF optF : FunctionV2} {fcert : OptFuncCert}
+    (hof : orig.functions[fi]? = some origF)
+    (hopf : opt.functions[fi]? = some optF)
+    (hcf : cert.funcs[fi]? = some fcert)
+    {paramTys : List IntTy} {effTys : List (Option IntTy)}
+    {nodes1 nodes2 nodes3 : List SymNode}
+    {params : List UInt64} {origTerm optTerm : CanonTerm} {h1 h2 : List Nat}
+    (hWF1 : ArenaWF nodes1)
+    (hTyped1 : ArenaTyped paramTys effTys nodes1)
+    (hCTWF1 : CanonTermWF origF nodes1 origTerm)
+    (hRemap : remapOrigTerm orig origF fcert nodes1 origTerm h1 h2 = some (nodes2, optTerm))
+    (hExt12 : ArenaExt nodes1 nodes2)
+    (hExt23 : ArenaExt nodes2 nodes3)
+    (hWF3 : ArenaWF nodes3)
+    (hPM : ∀ (i : Nat) (ty : IntTy) (v : UInt64), paramTys[i]? = some ty → params[i]? = some v → maskVal ty v = v) :
+    ∀ remEffs fuelOrig fuelOpt mem effVals,
+      fuelOrig ≤ fuelOpt →
+      (∀ (eidx : Nat) (ty : IntTy) (v : UInt64), effTys[eidx]? = some (some ty) → effVals[eidx]? = some v → maskVal ty v = v) →
+      (∀ (k : Nat) (e : SymEffect), remEffs[k]? = some e → effTys[effVals.length + k]? = some (symEffectResultTy orig e)) →
+      (∀ (fO' fP' : Nat), fO' < fuelOrig → fO' ≤ fP' →
+        ∀ (fi' biO' biP' : Nat) (origF' optF' : FunctionV2) (fcert' : OptFuncCert)
+          (origB' : BlockV2) (vals' : List UInt64) (mem' : List UInt8)
+          (envO' : List UInt64) (lh1 lh2 : List Nat),
+          orig.functions[fi']? = some origF' →
+          opt.functions[fi']? = some optF' →
+          cert.funcs[fi']? = some fcert' →
+          fcert'.blocks[biO']? = some (.live biP' lh1 lh2) →
+          origF'.blocks[biO']? = some origB' →
+          bindParams origF'.valueTypes.length origF'.valueTypes origB'.params vals' = .ok envO' →
+          evalV2Core orig fO' mem' (.block fi' biO' envO') = .error .trapped →
+          ∃ optB' envP',
+            optF'.blocks[biP']? = some optB' ∧
+            bindParams optF'.valueTypes.length optF'.valueTypes optB'.params vals' = .ok envP' ∧
+            evalV2Core opt fP' mem' (.block fi' biP' envP') = .error .trapped ∧
+            evalV2CorePeak w opt fP' mem' (.block fi' biP' envP') =
+              evalV2CorePeak w orig fO' mem' (.block fi' biO' envO')) →
+      runSymBlock orig origF fi nodes3 params origTerm fuelOrig mem effVals remEffs = .error .trapped →
+      runSymBlock opt optF fi nodes3 params optTerm fuelOpt mem effVals remEffs = .error .trapped ∧
+      runSymBlockPeak w opt optF fi nodes3 params optTerm fuelOpt mem effVals remEffs =
+        runSymBlockPeak w orig origF fi nodes3 params origTerm fuelOrig mem effVals remEffs := by
+  intro remEffs
+  induction remEffs with
+  | nil =>
+      intro fuelOrig fuelOpt mem effVals hFLe hEM _ hIH hRun
+      cases origTerm with
+      | trap =>
+          simp only [remapOrigTerm] at hRemap
+          split at hRemap
+          · cases hRemap
+            simp only [runSymBlock, runSymBlockPeak, and_self]
+          · cases hRemap
+      | ret sv =>
+          simp only [remapOrigTerm] at hRemap
+          split at hRemap
+          · cases hRemap
+            simp only [runSymBlock] at hRun
+            cases hev : evalSym nodes3 params effVals sv with
+            | none => rw [hev] at hRun; cases hRun
+            | some v => rw [hev] at hRun; cases hRun
+          · cases hRemap
+      | jump target sargs =>
+          simp only [remapOrigTerm] at hRemap
+          split at hRemap
+          · cases hRemap
+          · cases hres : resolveEdgeHops orig origF fcert nodes1 target sargs h1 with
+            | none => simp only [hres] at hRemap; cases hRemap
+            | some r1 =>
+                rcases r1 with ⟨nodes2', destOrig, destArgs⟩
+                simp only [hres] at hRemap
+                cases hlu : lookupLiveOptBlock fcert destOrig with
+                | none => simp only [hlu] at hRemap; cases hRemap
+                | some destOpt =>
+                    simp only [hlu] at hRemap; cases hRemap
+                    rcases lookupLiveOptBlock_some hlu with ⟨dh1, dh2, hDestLive⟩
+                    simp only [runSymBlock, runSymBlockPeak] at hRun ⊢
+                    cases fuelOrig with
+                    | zero => cases hRun
+                    | succ fO' =>
+                        obtain ⟨fP', rfl⟩ : ∃ fP', fuelOpt = fP' + 1 := ⟨fuelOpt - 1, by omega⟩
+                        dsimp only at hRun ⊢
+                        cases htb : origF.blocks[target]? with
+                        | none => rw [htb] at hRun; cases hRun
+                        | some tb =>
+                            simp only [htb] at hRun
+                            cases hevl : evalSymList nodes3 params effVals sargs with
+                            | none => rw [hevl] at hRun; cases hRun
+                            | some startVals =>
+                                simp only [hevl] at hRun
+                                cases hbp : bindParams origF.valueTypes.length origF.valueTypes tb.params startVals with
+                                | error e =>
+                                    simp only [hbp] at hRun; cases hRun
+                                    exact absurd rfl (bindParams_ne_trapped _ _ _ _ _ hbp)
+                                | ok startEnv =>
+                                    simp only [hbp] at hRun
+                                    rcases hCTWF1 with ⟨tb', htb', hLen, hEdgeTy⟩
+                                    rw [htb] at htb'; cases htb'
+                                    have hStartVals1 : evalSymList nodes1 params effVals sargs = some startVals := by
+                                      have hAllLt : ∀ s ∈ sargs, s < nodes1.length := by
+                                        intro s hs
+                                        rcases List.getElem_of_mem hs with ⟨k, hk, rfl⟩
+                                        have hkl : k < tb.params.length := by omega
+                                        exact (hEdgeTy k sargs[k] tb.params[k] (List.getElem?_eq_getElem hk) (List.getElem?_eq_getElem hkl)).1
+                                      rwa [evalSymList_ext hWF1 (ArenaExt.trans hExt12 hExt23) sargs hAllLt] at hevl
+                                    rcases resolveEdgeHops_sound_trapped w hRel.valOrig hof hWF3 hPM hEM
+                                      h1 nodes1 target sargs nodes2 destOrig destArgs fO' mem startVals tb startEnv
+                                      hWF1 hTyped1 ⟨tb, htb, hLen, hEdgeTy⟩ hres hExt23 hStartVals1 htb hbp hRun with
+                                      ⟨hRemHLe, destB, destVals, destEnv, hDestB, hDestEval3, hDestBP, hJumpRed, hJumpPeak⟩
+                                    rcases hIH (fO' - h1.length) fP' (by omega) (by omega)
+                                      fi destOrig destOpt origF optF fcert destB destVals mem destEnv dh1 dh2
+                                      hof hopf hcf hDestLive hDestB hDestBP hJumpRed with
+                                      ⟨optDestB, optDestEnv, hOptDestB, hOptDestBP, hOptRun, hOptPeak⟩
+                                    simp only [hbp, hOptDestB, hDestEval3, hOptDestBP, hOptRun, hJumpPeak, hOptPeak, and_self]
+      | brIf sc tt sta et ea =>
+          simp only [remapOrigTerm] at hRemap
+          rcases hCTWF1 with ⟨hScLt, hWT, hWE⟩
+          cases hr1 : resolveEdgeHops orig origF fcert nodes1 tt sta h1 with
+          | none => simp only [hr1] at hRemap; cases hRemap
+          | some r1 =>
+              rcases r1 with ⟨nodes1', ttOrig, ttArgs⟩
+              simp only [hr1] at hRemap
+              cases hl1 : lookupLiveOptBlock fcert ttOrig with
+              | none => simp only [hl1] at hRemap; cases hRemap
+              | some ttOpt =>
+                  simp only [hl1] at hRemap
+                  rcases resolveEdgeHops_wf_ext hRel.valOrig hof h1 nodes1 tt sta nodes1' ttOrig ttArgs hWF1 hTyped1 hWT hr1 with
+                    ⟨hExtA, hWF1', hTyped1', _⟩
+                  cases hr2 : resolveEdgeHops orig origF fcert nodes1' et ea h2 with
+                  | none => simp only [hr2] at hRemap; cases hRemap
+                  | some r2 =>
+                      rcases r2 with ⟨nodes2', etOrig, etArgs⟩
+                      simp only [hr2] at hRemap
+                      cases hl2 : lookupLiveOptBlock fcert etOrig with
+                      | none => simp only [hl2] at hRemap; cases hRemap
+                      | some etOpt =>
+                          simp only [hl2] at hRemap
+                          have hExtB : ArenaExt nodes1' nodes2' :=
+                            (resolveEdgeHops_wf_ext hRel.valOrig hof h2 nodes1' et ea nodes2' etOrig etArgs
+                              hWF1' hTyped1' (EdgeSargsWF_mono hExtA hWE) hr2).1
+                          rcases lookupLiveOptBlock_some hl1 with ⟨th1, th2, hTLive⟩
+                          rcases lookupLiveOptBlock_some hl2 with ⟨eh1, eh2, hELive⟩
+                          have hOptEq : optTerm = if ttOpt == etOpt && ttArgs == etArgs then .jump ttOpt ttArgs else .brIf sc ttOpt ttArgs etOpt etArgs := by
+                            split at hRemap <;> (cases hRemap; simp_all)
+                          have hN2Eq : nodes2' = nodes2 := by
+                            split at hRemap <;> (cases hRemap; rfl)
+                          have hExt2'3 : ArenaExt nodes2' nodes3 := hN2Eq ▸ hExt23
+                          have hExt1'3 : ArenaExt nodes1' nodes3 := ArenaExt.trans hExtB hExt2'3
+                          subst hOptEq
+                          cases fuelOrig with
+                          | zero => simp [runSymBlock] at hRun
+                          | succ fO' =>
+                              obtain ⟨fP', rfl⟩ : ∃ fP', fuelOpt = fP' + 1 := ⟨fuelOpt - 1, by omega⟩
+                              simp only [runSymBlock] at hRun
+                              cases hsc : evalSym nodes3 params effVals sc with
+                              | none => rw [hsc] at hRun; cases hRun
+                              | some cv =>
+                                  simp only [hsc] at hRun
+                                  by_cases hTaken : (cv != 0) = true
+                                  · simp only [hTaken, ↓reduceIte] at hRun
+                                    cases htb : origF.blocks[tt]? with
+                                    | none => rw [htb] at hRun; cases hRun
+                                    | some tb =>
+                                        simp only [htb] at hRun
+                                        cases hevl : evalSymList nodes3 params effVals sta with
+                                        | none => rw [hevl] at hRun; cases hRun
+                                        | some startVals =>
+                                            simp only [hevl] at hRun
+                                            cases hbp : bindParams origF.valueTypes.length origF.valueTypes tb.params startVals with
+                                            | error e =>
+                                                simp only [hbp] at hRun; cases hRun
+                                                exact absurd rfl (bindParams_ne_trapped _ _ _ _ _ hbp)
+                                            | ok startEnv =>
+                                                simp only [hbp] at hRun
+                                                rcases hWT with ⟨tb', htb', hLen, hEdgeTy⟩
+                                                rw [htb] at htb'; cases htb'
+                                                have hStartVals1 : evalSymList nodes1 params effVals sta = some startVals := by
+                                                  have hAllLt : ∀ s ∈ sta, s < nodes1.length := by
+                                                    intro s hs
+                                                    rcases List.getElem_of_mem hs with ⟨k, hk, rfl⟩
+                                                    have hkl : k < tb.params.length := by omega
+                                                    exact (hEdgeTy k sta[k] tb.params[k] (List.getElem?_eq_getElem hk) (List.getElem?_eq_getElem hkl)).1
+                                                  rwa [evalSymList_ext hWF1 (ArenaExt.trans hExt12 hExt23) sta hAllLt] at hevl
+                                                rcases resolveEdgeHops_sound_trapped w hRel.valOrig hof hWF3 hPM hEM
+                                                  h1 nodes1 tt sta nodes1' ttOrig ttArgs fO' mem startVals tb startEnv
+                                                  hWF1 hTyped1 ⟨tb, htb, hLen, hEdgeTy⟩ hr1 hExt1'3 hStartVals1 htb hbp hRun with
+                                                  ⟨hRemHLe, destB, destVals, destEnv, hDestB, hDestEval3, hDestBP, hJumpRed, hJumpPeak⟩
+                                                rcases hIH (fO' - h1.length) fP' (by omega) (by omega)
+                                                  fi ttOrig ttOpt origF optF fcert destB destVals mem destEnv th1 th2
+                                                  hof hopf hcf hTLive hDestB hDestBP hJumpRed with
+                                                  ⟨optDestB, optDestEnv, hOptDestB, hOptDestBP, hOptRun, hOptPeak⟩
+                                                split
+                                                · simp only [runSymBlock, runSymBlockPeak, hsc, hTaken, ↓reduceIte, htb, hevl, hbp, hOptDestB, hDestEval3, hOptDestBP, hOptRun, hJumpPeak, hOptPeak, and_self]
+                                                · simp only [runSymBlock, runSymBlockPeak, hsc, hTaken, ↓reduceIte, htb, hevl, hbp, hOptDestB, hDestEval3, hOptDestBP, hOptRun, hJumpPeak, hOptPeak, and_self]
+                                  · have hNotTaken : (cv != 0) = false := Bool.eq_false_iff.mpr hTaken
+                                    simp only [hNotTaken, Bool.false_eq_true, ↓reduceIte] at hRun
+                                    cases htb : origF.blocks[et]? with
+                                    | none => rw [htb] at hRun; cases hRun
+                                    | some tb =>
+                                        simp only [htb] at hRun
+                                        cases hevl : evalSymList nodes3 params effVals ea with
+                                        | none => rw [hevl] at hRun; cases hRun
+                                        | some startVals =>
+                                            simp only [hevl] at hRun
+                                            cases hbp : bindParams origF.valueTypes.length origF.valueTypes tb.params startVals with
+                                            | error e =>
+                                                simp only [hbp] at hRun; cases hRun
+                                                exact absurd rfl (bindParams_ne_trapped _ _ _ _ _ hbp)
+                                            | ok startEnv =>
+                                                simp only [hbp] at hRun
+                                                rcases hWE with ⟨tb', htb', hLen, hEdgeTy⟩
+                                                rw [htb] at htb'; cases htb'
+                                                have hStartVals1' : evalSymList nodes1' params effVals ea = some startVals := by
+                                                  have hAllLt : ∀ s ∈ ea, s < nodes1'.length := by
+                                                    intro s hs
+                                                    rcases List.getElem_of_mem hs with ⟨k, hk, rfl⟩
+                                                    have hkl : k < tb.params.length := by omega
+                                                    exact Nat.lt_of_lt_of_le (hEdgeTy k ea[k] tb.params[k] (List.getElem?_eq_getElem hk) (List.getElem?_eq_getElem hkl)).1 hExtA.1
+                                                  rwa [evalSymList_ext hWF1' hExt1'3 ea hAllLt] at hevl
+                                                rcases resolveEdgeHops_sound_trapped w hRel.valOrig hof hWF3 hPM hEM
+                                                  h2 nodes1' et ea nodes2' etOrig etArgs fO' mem startVals tb startEnv
+                                                  hWF1' hTyped1' (EdgeSargsWF_mono hExtA ⟨tb, htb, hLen, hEdgeTy⟩) hr2 hExt2'3 hStartVals1' htb hbp hRun with
+                                                  ⟨hRemHLe, destB, destVals, destEnv, hDestB, hDestEval3, hDestBP, hJumpRed, hJumpPeak⟩
+                                                rcases hIH (fO' - h2.length) fP' (by omega) (by omega)
+                                                  fi etOrig etOpt origF optF fcert destB destVals mem destEnv eh1 eh2
+                                                  hof hopf hcf hELive hDestB hDestBP hJumpRed with
+                                                  ⟨optDestB, optDestEnv, hOptDestB, hOptDestBP, hOptRun, hOptPeak⟩
+                                                split
+                                                · rename_i hFold
+                                                  simp only [Bool.and_eq_true, beq_iff_eq] at hFold
+                                                  rcases hFold with ⟨rfl, rfl⟩
+                                                  simp only [runSymBlock, runSymBlockPeak, hsc, hNotTaken, Bool.false_eq_true, ↓reduceIte, htb, hevl, hbp, hOptDestB, hDestEval3, hOptDestBP, hOptRun, hJumpPeak, hOptPeak, and_self]
+                                                · simp only [runSymBlock, runSymBlockPeak, hsc, hNotTaken, Bool.false_eq_true, ↓reduceIte, htb, hevl, hbp, hOptDestB, hDestEval3, hOptDestBP, hOptRun, hJumpPeak, hOptPeak, and_self]
+  | cons eff rest ih =>
+      intro fuelOrig fuelOpt mem effVals hFLe hEM hET hIH hRun
+      cases eff with
+      | load width signed dstTy asid =>
+          simp only [runSymBlock, runSymBlockPeak] at hRun ⊢
+          cases heva : evalSym nodes3 params effVals asid with
+          | none => rw [heva] at hRun; cases hRun
+          | some av =>
+              rw [heva] at hRun; dsimp only at hRun ⊢
+              cases hld : memLoadLE mem av.toUInt32 width with
+              | error _ =>
+                  rw [hld] at hRun; cases hRun
+                  exact absurd rfl (memLoadLE_ne_trapped _ _ _ _ hld)
+              | ok raw =>
+                  rw [hld] at hRun; dsimp only at hRun ⊢
+                  let loaded := if signed then maskVal dstTy (sextToU64 width.asIntTy raw) else maskVal dstTy raw
+                  have hLM : maskVal dstTy loaded = loaded := by
+                    dsimp only [loaded]; split <;> exact maskVal_idem dstTy _
+                  have hCurET : effTys[effVals.length]? = some (some dstTy) := by
+                    simpa [symEffectResultTy] using hET 0 (.load width signed dstTy asid) rfl
+                  have hEM1 : ∀ (eidx : Nat) (ty : IntTy) (v : UInt64),
+                      effTys[eidx]? = some (some ty) → (effVals ++ [loaded])[eidx]? = some v → maskVal ty v = v := by
+                    intro eidx ty v het hv
+                    by_cases hlt : eidx < effVals.length
+                    · rw [List.getElem?_append_left hlt] at hv; exact hEM eidx ty v het hv
+                    · have heq : eidx = effVals.length := by
+                        have hlen := lt_of_getElem?_some hv; simp at hlen; omega
+                      subst heq; simp at hv; subst hv
+                      rw [hCurET] at het; cases het; exact hLM
+                  exact ih fuelOrig fuelOpt mem (effVals ++ [loaded]) hFLe hEM1
+                    (fun k e hk => by simpa [Nat.add_assoc, Nat.add_comm 1 k] using hET (k + 1) e hk)
+                    hIH hRun
+      | store width asid vsid =>
+          simp only [runSymBlock, runSymBlockPeak] at hRun ⊢
+          cases heva : evalSym nodes3 params effVals asid with
+          | none => rw [heva] at hRun; cases hRun
+          | some av =>
+              cases hevv : evalSym nodes3 params effVals vsid with
+              | none => rw [heva, hevv] at hRun; cases hRun
+              | some vv =>
+                  rw [heva, hevv] at hRun; dsimp only at hRun ⊢
+                  cases hst : memStoreLE mem av.toUInt32 width vv with
+                  | error _ =>
+                      rw [hst] at hRun; cases hRun
+                      exact absurd rfl (memStoreLE_ne_trapped _ _ _ _ _ hst)
+                  | ok mem' =>
+                      rw [hst] at hRun; dsimp only at hRun ⊢
+                      have hCurET : effTys[effVals.length]? = some none := by
+                        simpa [symEffectResultTy] using hET 0 (.store width asid vsid) rfl
+                      have hEM1 : ∀ (eidx : Nat) (ty : IntTy) (v : UInt64),
+                          effTys[eidx]? = some (some ty) → (effVals ++ [0])[eidx]? = some v → maskVal ty v = v := by
+                        intro eidx ty v het hv
+                        by_cases hlt : eidx < effVals.length
+                        · rw [List.getElem?_append_left hlt] at hv; exact hEM eidx ty v het hv
+                        · have heq : eidx = effVals.length := by
+                            have hlen := lt_of_getElem?_some hv; simp at hlen; omega
+                          subst heq; rw [hCurET] at het; cases het
+                      exact ih fuelOrig fuelOpt mem' (effVals ++ [0]) hFLe hEM1
+                        (fun k e hk => by simpa [Nat.add_assoc, Nat.add_comm 1 k] using hET (k + 1) e hk)
+                        hIH hRun
+      | call callee sargs =>
+          simp only [runSymBlock, runSymBlockPeak] at hRun ⊢
+          cases hevl : evalSymList nodes3 params effVals sargs with
+          | none => rw [hevl] at hRun; cases hRun
+          | some callArgs =>
+              rw [hevl] at hRun; dsimp only at hRun ⊢
+              cases fuelOrig with
+              | zero => cases hRun
+              | succ fO' =>
+                  obtain ⟨fP', rfl⟩ : ∃ fP', fuelOpt = fP' + 1 := ⟨fuelOpt - 1, by omega⟩
+                  dsimp only at hRun ⊢
+                  cases hocf : orig.functions[callee]? with
+                  | none => rw [hocf] at hRun; cases hRun
+                  | some origCF =>
+                      simp only [hocf] at hRun
+                      have hcLt : callee < orig.functions.length := lt_of_getElem?_some hocf
+                      have hcLt2 : callee < opt.functions.length := by have := hRel.funcsLen; omega
+                      have hcLt3 : callee < cert.funcs.length := by have := hRel.certLen; omega
+                      have hopcf : opt.functions[callee]? = some opt.functions[callee] := List.getElem?_eq_getElem hcLt2
+                      have hccf : cert.funcs[callee]? = some cert.funcs[callee] := List.getElem?_eq_getElem hcLt3
+                      rcases hRel.funcRel callee origCF opt.functions[callee] cert.funcs[callee] hocf hopcf hccf with
+                        ⟨_, _, _, _, _, ⟨ch1, ch2, hCEntry⟩, _⟩
+                      cases hob0 : origCF.blocks[0]? with
+                      | none => simp only [hob0] at hRun; cases hRun
+                      | some cb0 =>
+                          simp only [hob0] at hRun
+                          cases hbp : bindParams origCF.valueTypes.length origCF.valueTypes cb0.params callArgs with
+                          | error e =>
+                              simp only [hbp] at hRun; cases hRun
+                              exact absurd rfl (bindParams_ne_trapped _ _ _ _ _ hbp)
+                          | ok cenvO =>
+                              simp only [hbp] at hRun
+                              cases hcal : evalV2Core orig fO' mem (.block callee 0 cenvO) with
+                              | error e =>
+                                  simp only [hcal] at hRun
+                                  cases hRun
+                                  rcases hIH fO' fP' (Nat.lt_succ_self _) (by omega)
+                                    callee 0 0 origCF opt.functions[callee] cert.funcs[callee] cb0 callArgs mem cenvO
+                                    ch1 ch2 hocf hopcf hccf hCEntry hob0 hbp hcal with
+                                    ⟨optCB0, cenvP, hOptCB0, hBpP, hCalP, hPeakC⟩
+                                  simp only [hopcf, hOptCB0, hBpP, hCalP, hob0, hbp, hcal, hPeakC, and_self]
+                              | ok cres =>
+                                  rcases cres with ⟨retValC, mem2, remOrigC⟩
+                                  simp only [hcal] at hRun
+                                  rcases evalBlockPair_sim w hRel fO' fP' callee 0 0
+                                    origCF opt.functions[callee] cert.funcs[callee] cb0 callArgs mem cenvO
+                                    retValC mem2 remOrigC ch1 ch2 (by omega) hocf hopcf hccf hCEntry hob0 hbp hcal with
+                                    ⟨optCB0, cenvP, remOptC, hOptCB0, hBpP, hRmCLe, hCalP, hPeakC⟩
+                                  have hRetM : maskVal origCF.retTy retValC = retValC :=
+                                    evalV2Core_result_masked orig fO' mem (.block callee 0 cenvO) retValC mem2 remOrigC origCF hcal hocf
+                                  have hCurET : effTys[effVals.length]? = some (some origCF.retTy) := by
+                                    simpa [symEffectResultTy, hocf] using hET 0 (.call callee sargs) rfl
+                                  have hEM1 : ∀ (eidx : Nat) (ty : IntTy) (v : UInt64),
+                                      effTys[eidx]? = some (some ty) → (effVals ++ [retValC])[eidx]? = some v → maskVal ty v = v := by
+                                    intro eidx ty v het hv
+                                    by_cases hlt : eidx < effVals.length
+                                    · rw [List.getElem?_append_left hlt] at hv; exact hEM eidx ty v het hv
+                                    · have heq : eidx = effVals.length := by
+                                        have hlen := lt_of_getElem?_some hv; simp at hlen; omega
+                                      subst heq; simp at hv; subst hv
+                                      rw [hCurET] at het; cases het; exact hRetM
+                                  have hRest := ih (min remOrigC fO') (min remOptC fP') mem2 (effVals ++ [retValC])
+                                    (by omega) hEM1
+                                    (fun k e hk => by simpa [Nat.add_assoc, Nat.add_comm 1 k] using hET (k + 1) e hk)
+                                    (fun fO'' fP'' hlt => hIH fO'' fP'' (by omega)) hRun
+                                  rcases hRest with ⟨hRestRun, hRestPeak⟩
+                                  refine ⟨?_, ?_⟩
+                                  · simp [hopcf, hOptCB0, hBpP, hCalP, hRestRun]
+                                  · simp only [hopcf, hOptCB0, hBpP, hCalP, hob0, hbp, hcal]
+                                    rw [hPeakC, hRestPeak]
+
+private theorem evalBlockPair_sim_trapped (w : Nat → Nat) {orig opt : ModuleV2} {cert : OptCert}
+    (hRel : ValidOptRel orig opt cert) :
+    ∀ (fuelOrig fuelOpt fi biO biP : Nat) (origF optF : FunctionV2) (fcert : OptFuncCert)
+      (origB : BlockV2) (vals : List UInt64) (mem : List UInt8)
+      (envO : List UInt64) (h1 h2 : List Nat),
+      fuelOrig ≤ fuelOpt →
+      orig.functions[fi]? = some origF →
+      opt.functions[fi]? = some optF →
+      cert.funcs[fi]? = some fcert →
+      fcert.blocks[biO]? = some (.live biP h1 h2) →
+      origF.blocks[biO]? = some origB →
+      bindParams origF.valueTypes.length origF.valueTypes origB.params vals = .ok envO →
+      evalV2Core orig fuelOrig mem (.block fi biO envO) = .error .trapped →
+      ∃ optB envP,
+        optF.blocks[biP]? = some optB ∧
+        bindParams optF.valueTypes.length optF.valueTypes optB.params vals = .ok envP ∧
+        evalV2Core opt fuelOpt mem (.block fi biP envP) = .error .trapped ∧
+        evalV2CorePeak w opt fuelOpt mem (.block fi biP envP) =
+          evalV2CorePeak w orig fuelOrig mem (.block fi biO envO) := by
+  intro fuelOrig
+  induction fuelOrig using Nat.strongRecOn with
+  | ind fuelOrig ih =>
+      intro fuelOpt fi biO biP origF optF fcert origB vals mem envO h1 h2
+            hFLe hof hopf hcf hLive hob hBO hEvalO
+      rcases hRel.funcRel fi origF optF fcert hof hopf hcf with ⟨_, _, _, _, _, _, hRuleAll⟩
+      have hRule := hRuleAll biO (.live biP h1 h2) hLive
+      simp only [validateOptBlockRule, hob] at hRule
+      unfold validateOptLiveBlock at hRule
+      cases hopb : optF.blocks[biP]? with
+      | none => simp only [hopb] at hRule; cases hRule
+      | some optB =>
+          simp only [hopb] at hRule
+          split at hRule
+          · cases hRule
+          · rename_i hPTNotF
+            have hPT : paramTypesMatch origF origB.params optF optB.params = true := by
+              cases hm : paramTypesMatch origF origB.params optF optB.params <;> simp [hm] at hPTNotF ⊢
+            have hParamsLen : origB.params.length = optB.params.length := by
+              unfold paramTypesMatch at hPT
+              simp only [Bool.and_eq_true, beq_iff_eq] at hPT
+              exact hPT.1
+            cases hs1 : symExecBlock orig origF origB [] with
+            | none => simp only [hs1] at hRule; cases hRule
+            | some r1 =>
+                rcases r1 with ⟨nodes1, origEff, origTerm⟩
+                simp only [hs1] at hRule
+                cases hrm : remapOrigTerm orig origF fcert nodes1 origTerm h1 h2 with
+                | none => simp only [hrm] at hRule; cases hRule
+                | some r2 =>
+                    rcases r2 with ⟨nodes2, mappedOrigTerm⟩
+                    simp only [hrm] at hRule
+                    cases hs2 : symExecBlock opt optF optB nodes2 with
+                    | none => simp only [hs2] at hRule; cases hRule
+                    | some r3 =>
+                        rcases r3 with ⟨nodes3, optEff, optTerm⟩
+                        simp only [hs2] at hRule
+                        simp only [Bool.and_eq_true, beq_iff_eq] at hRule
+                        rcases hRule with ⟨hEffEq, hTermEq⟩
+                        subst hEffEq hTermEq
+                        have hFuncOrig : validateFunctionV2 orig origF = true := by
+                          have hvo := hRel.valOrig; unfold validateModuleV2 at hvo
+                          simp only [Bool.and_eq_true, List.all_eq_true] at hvo
+                          exact hvo.2 origF (List.mem_of_getElem? hof)
+                        have hFuncOpt : validateFunctionV2 opt optF = true := by
+                          have hvopt := hRel.valOpt; unfold validateModuleV2 at hvopt
+                          simp only [Bool.and_eq_true, List.all_eq_true] at hvopt
+                          exact hvopt.2 optF (List.mem_of_getElem? hopf)
+                        rcases validateFunctionV2_blocks hFuncOrig biO origB hob with ⟨dgO, _, hDgOLen, hValBO⟩
+                        rcases validateFunctionV2_blocks hFuncOpt biP optB hopb with ⟨dgP, _, hDgPLen, hValBP⟩
+                        let effTys := origEff.map (symEffectResultTy orig)
+                        have hEffTysOrig : ∀ (k : Nat) (e : SymEffect), origEff[k]? = some e → effTys[k]? = some (symEffectResultTy orig e) := by
+                          intro k e hk; simp [effTys, hk]
+                        have hEffTysOpt : ∀ (k : Nat) (e : SymEffect), origEff[k]? = some e → effTys[k]? = some (symEffectResultTy opt e) := by
+                          intro k e hk
+                          have h1' := hEffTysOrig k e hk
+                          suffices symEffectResultTy orig e = symEffectResultTy opt e by rw [← this]; exact h1'
+                          cases e with
+                          | load _ _ _ _ | store _ _ _ => rfl
+                          | call callee _ =>
+                              simp only [symEffectResultTy]
+                              by_cases hc : callee < orig.functions.length
+                              · have hc2 : callee < opt.functions.length := by have := hRel.funcsLen; omega
+                                have hc3 : callee < cert.funcs.length := by have := hRel.certLen; omega
+                                have hcf1 : orig.functions[callee]? = some orig.functions[callee] := List.getElem?_eq_getElem hc
+                                have hcf2 : opt.functions[callee]? = some opt.functions[callee] := List.getElem?_eq_getElem hc2
+                                have hcf3 : cert.funcs[callee]? = some cert.funcs[callee] := List.getElem?_eq_getElem hc3
+                                rw [hcf1, hcf2]
+                                rcases hRel.funcRel callee _ _ _ hcf1 hcf2 hcf3 with ⟨_, hrt, _, _, _, _, _⟩
+                                simp [hrt]
+                              · have hc2 : ¬ callee < opt.functions.length := by have := hRel.funcsLen; omega
+                                rw [List.getElem?_eq_none (Nat.le_of_not_lt hc), List.getElem?_eq_none (Nat.le_of_not_lt hc2)]
+                        have hWF0 : ArenaWF [] := fun _ _ h => by cases h
+                        have hTyped0 : ArenaTyped (blockParamTys origF origB.params) effTys [] :=
+                          ⟨fun _ _ _ h => (by cases h), fun _ _ _ h => (by cases h)⟩
+                        rcases symExecBlock_wf_ext hWF0 hTyped0 hEffTysOrig hDgOLen hValBO hs1 with
+                          ⟨_, hWF1, hTyped1, hCTWF1⟩
+                        rcases remapOrigTerm_wf_ext hRel.valOrig hof hWF1 hTyped1 hCTWF1 hrm with
+                          ⟨hExt12, hWF2, hTyped2⟩
+                        have hPTysEq := blockParamTys_eq_of_paramTypesMatch origF optF origB.params optB.params hPT
+                        have hTyped2Opt : ArenaTyped (blockParamTys optF optB.params) effTys nodes2 := by
+                          rw [← hPTysEq]; exact hTyped2
+                        rcases symExecBlock_wf_ext hWF2 hTyped2Opt hEffTysOpt hDgPLen hValBP hs2 with
+                          ⟨hExt23, hWF3, _, _⟩
+                        have hLenV : origB.params.length = vals.length := by
+                          unfold bindParams at hBO
+                          cases hne : (origB.params.length != vals.length) with
+                          | true => simp [hne] at hBO
+                          | false => exact bne_eq_false_iff_eq.mp hne
+                        have hBindOpt : ∃ envP, bindParams optF.valueTypes.length optF.valueTypes optB.params vals = .ok envP := by
+                          unfold bindParams
+                          have hLenP : optB.params.length = vals.length := by omega
+                          simp only [hLenP, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
+                          unfold validateSingleBlockV2 at hValBP; dsimp only at hValBP
+                          cases hvp : validateBlockParams optF.valueTypes.length optB.params dgP (List.replicate optF.valueTypes.length false) with
+                          | none => simp only [hvp] at hValBP; cases hValBP
+                          | some p =>
+                              rcases p with ⟨dg1, db1⟩
+                              exact bindParams_ok_of_valid optF optB.params vals dgP _ dg1 db1
+                                (List.replicate optF.valueTypes.length 0) hLenP (by simp) hDgPLen (by simp) hvp
+                        rcases hBindOpt with ⟨envP, hBP⟩
+                        have hOrigEv := evalBlock_eq_runSymBlock w 0 0 hRel.valOrig hof hob hWF0 hTyped0 hEffTysOrig
+                          hs1 (ArenaExt.trans hExt12 hExt23) hWF3 hBO (fuel := fuelOrig) (mem := mem)
+                        have hOptEv := evalBlock_eq_runSymBlock w 0 0 hRel.valOpt hopf hopb hWF2 hTyped2Opt hEffTysOpt
+                          hs2 (ArenaExt.refl nodes3) hWF3 hBP (fuel := fuelOpt) (mem := mem)
+                        have hParamsMaskEq := maskParamList_eq_of_paramTypesMatch origF optF origB.params optB.params vals hPT
+                        have hPTys0 : ∀ (k p : Nat), origB.params[k]? = some p → ∃ ty, origF.valueTypes[p]? = some ty := by
+                          unfold validateSingleBlockV2 at hValBO; dsimp only at hValBO
+                          cases hvp : validateBlockParams origF.valueTypes.length origB.params dgO (List.replicate origF.valueTypes.length false) with
+                          | none => simp only [hvp] at hValBO; cases hValBO
+                          | some p1 =>
+                              rcases p1 with ⟨dg1, db1⟩
+                              have hGo : ∀ ps dg db dg' db', dg.length = origF.valueTypes.length →
+                                  validateBlockParams origF.valueTypes.length ps dg db = some (dg', db') →
+                                  ∀ (k p : Nat), ps[k]? = some p → ∃ ty, origF.valueTypes[p]? = some ty := by
+                                intro ps; induction ps with
+                                | nil => intro _ _ _ _ _ _ k p h; cases h
+                                | cons q qs ihq =>
+                                    intro dg db dg' db' hdl hv k p hk
+                                    simp only [validateBlockParams] at hv
+                                    split at hv
+                                    · cases hv
+                                    · cases hgq : dg[q]? with
+                                      | none => rw [hgq] at hv; cases hv
+                                      | some bb =>
+                                          cases bb with
+                                          | true => rw [hgq] at hv; cases hv
+                                          | false =>
+                                              rw [hgq] at hv
+                                              cases k with
+                                              | zero =>
+                                                  simp at hk; subst hk
+                                                  have hqLt : q < origF.valueTypes.length := by rw [← hdl]; exact lt_of_getElem?_some hgq
+                                                  exact ⟨origF.valueTypes[q], by simp [hqLt]⟩
+                                              | succ k' => exact ihq _ _ _ _ (by simp [hdl]) hv k' p hk
+                              exact hGo origB.params dgO _ dg1 db1 hDgOLen hvp
+                        have hPM : ∀ (i : Nat) (ty : IntTy) (v : UInt64),
+                            (blockParamTys origF origB.params)[i]? = some ty →
+                            (maskParamList origF origB.params vals)[i]? = some v → maskVal ty v = v :=
+                          fun i ty v hpt hv => maskParamList_masked origF origB.params vals i ty v hPTys0 hpt hv
+                        rw [hOrigEv.1] at hEvalO
+                        rcases runSymBlock_sim_trapped w hRel hof hopf hcf hWF1 hTyped1 hCTWF1 hrm hExt12 hExt23 hWF3 hPM
+                          origEff fuelOrig fuelOpt mem [] hFLe
+                          (fun _ _ _ _ h => by cases h) (by simpa using hEffTysOrig)
+                          (fun fO' fP' hlt hle fi' biO' biP' origF' optF' fcert' origB' vals' mem' envO' lh1 lh2 =>
+                            ih fO' hlt fP' fi' biO' biP' origF' optF' fcert' origB' vals' mem' envO' lh1 lh2 hle)
+                          hEvalO with
+                          ⟨hOptRun, hOptPeak⟩
+                        refine ⟨optB, envP, rfl, hBP, ?_, ?_⟩
+                        · rw [hOptEv.1, ← hParamsMaskEq]; exact hOptRun
+                        · rw [hOptEv.2.1, hOrigEv.2.1, ← hParamsMaskEq]; exact hOptPeak
+
+/-- **Gate 1 Trap Preservation Theorem (`validateIrOpt_sound_trapped`)**:
+    Forward bounded-fuel preservation of explicit `.error .trapped` aborts: if
+    `validateIrOpt orig opt cert = true` and `evalModuleV2 orig` traps at `fuel`,
+    then `evalModuleV2 opt` also traps at the same `fuel`. -/
+theorem validateIrOpt_sound_trapped (orig opt : ModuleV2) (cert : OptCert)
+    (hVal : validateIrOpt orig opt cert = true)
+    (funcIdx : Nat) (args : List UInt64) (initMem : List UInt8) (fuel : Nat)
+    (hOrig : evalModuleV2 orig funcIdx args initMem fuel = .error .trapped) :
+    evalModuleV2 opt funcIdx args initMem fuel = .error .trapped := by
+  have hRel := validOptRel_of_validateIrOpt hVal
+  unfold evalModuleV2 at hOrig ⊢
+  simp only [hRel.valOrig, hRel.valOpt, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hOrig ⊢
+  cases hof : orig.functions[funcIdx]? with
+  | none => rw [hof] at hOrig; cases hOrig
+  | some origF =>
+      rw [hof] at hOrig
+      have hfiLt : funcIdx < orig.functions.length := lt_of_getElem?_some hof
+      have hfiLt2 : funcIdx < opt.functions.length := by have := hRel.funcsLen; omega
+      have hfiLt3 : funcIdx < cert.funcs.length := by have := hRel.certLen; omega
+      have hopf : opt.functions[funcIdx]? = some opt.functions[funcIdx] := List.getElem?_eq_getElem hfiLt2
+      have hcf : cert.funcs[funcIdx]? = some cert.funcs[funcIdx] := List.getElem?_eq_getElem hfiLt3
+      rw [hopf]
+      rcases hRel.funcRel funcIdx origF opt.functions[funcIdx] cert.funcs[funcIdx] hof hopf hcf with
+        ⟨hPC, _, _, _, _, ⟨eh1, eh2, hEntry⟩, _⟩
+      simp only [hPC, hRel.memSize] at hOrig ⊢
+      split at hOrig
+      · cases hOrig
+      · split at hOrig
+        · cases hOrig
+        · rename_i hne1 hne2
+          simp only [hne1, hne2]
+          unfold evalFuncV2 at hOrig ⊢
+          cases fuel with
+          | zero => cases hOrig
+          | succ fuel' =>
+              simp only [hof, hopf] at hOrig ⊢
+              cases hob0 : origF.blocks[0]? with
+              | none => simp only [hob0] at hOrig; cases hOrig
+              | some origB0 =>
+                  simp only [hob0] at hOrig
+                  cases hbo : bindParams origF.valueTypes.length origF.valueTypes origB0.params args with
+                  | error e =>
+                      simp only [hbo] at hOrig; cases hOrig
+                      exact absurd rfl (bindParams_ne_trapped _ _ _ _ _ hbo)
+                  | ok envO =>
+                      simp only [hbo] at hOrig
+                      cases hev : evalV2Core orig fuel' initMem (.block funcIdx 0 envO) with
+                      | error e =>
+                          simp only [hev] at hOrig; cases hOrig
+                          rcases evalBlockPair_sim_trapped (fun _ => 1) hRel fuel' fuel' funcIdx 0 0
+                            origF opt.functions[funcIdx] cert.funcs[funcIdx] origB0 args initMem envO
+                            eh1 eh2 (Nat.le_refl _) hof hopf hcf hEntry hob0 hbo hev with
+                            ⟨optB0, envP, hOptB0, hBpP, hEvalP, _⟩
+                          simp [hOptB0, hBpP, hEvalP]
+                      | ok resO => rcases resO with ⟨_, _, _⟩; simp only [hev] at hOrig; cases hOrig
+
+/-- **Gate 1 Peak Call-Stack Preservation on Trapping Runs (`validateIrOpt_peak_eq_trapped`)**:
+    `opt` and `orig` have the exact same peak active call-stack weight under any per-function
+    weight `w` on every trapping execution. -/
+theorem validateIrOpt_peak_eq_trapped (orig opt : ModuleV2) (cert : OptCert) (w : Nat → Nat)
+    (hVal : validateIrOpt orig opt cert = true)
+    (funcIdx : Nat) (args : List UInt64) (initMem : List UInt8) (fuel : Nat)
+    (hOrig : evalModuleV2 orig funcIdx args initMem fuel = .error .trapped) :
+    evalFuncV2Peak w opt funcIdx args initMem fuel =
+    evalFuncV2Peak w orig funcIdx args initMem fuel := by
+  have hRel := validOptRel_of_validateIrOpt hVal
+  unfold evalModuleV2 at hOrig
+  simp only [hRel.valOrig, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hOrig
+  cases hof : orig.functions[funcIdx]? with
+  | none => simp only [hof] at hOrig; cases hOrig
+  | some origF =>
+      simp only [hof] at hOrig
+      have hfiLt : funcIdx < orig.functions.length := lt_of_getElem?_some hof
+      have hfiLt2 : funcIdx < opt.functions.length := by have := hRel.funcsLen; omega
+      have hfiLt3 : funcIdx < cert.funcs.length := by have := hRel.certLen; omega
+      have hopf : opt.functions[funcIdx]? = some opt.functions[funcIdx] := List.getElem?_eq_getElem hfiLt2
+      have hcf : cert.funcs[funcIdx]? = some cert.funcs[funcIdx] := List.getElem?_eq_getElem hfiLt3
+      rcases hRel.funcRel funcIdx origF opt.functions[funcIdx] cert.funcs[funcIdx] hof hopf hcf with
+        ⟨_, _, _, _, _, ⟨eh1, eh2, hEntry⟩, _⟩
+      split at hOrig
+      · cases hOrig
+      · split at hOrig
+        · cases hOrig
+        · unfold evalFuncV2 at hOrig
+          unfold evalFuncV2Peak
+          cases fuel with
+          | zero => cases hOrig
+          | succ fuel' =>
+              simp only [hof, hopf] at hOrig ⊢
+              cases hob0 : origF.blocks[0]? with
+              | none => simp only [hob0] at hOrig; cases hOrig
+              | some origB0 =>
+                  simp only [hob0] at hOrig
+                  cases hbo : bindParams origF.valueTypes.length origF.valueTypes origB0.params args with
+                  | error e =>
+                      simp only [hbo] at hOrig; cases hOrig
+                      exact absurd rfl (bindParams_ne_trapped _ _ _ _ _ hbo)
+                  | ok envO =>
+                      simp only [hbo] at hOrig
+                      cases hev : evalV2Core orig fuel' initMem (.block funcIdx 0 envO) with
+                      | error e =>
+                          simp only [hev] at hOrig; cases hOrig
+                          rcases evalBlockPair_sim_trapped w hRel fuel' fuel' funcIdx 0 0
+                            origF opt.functions[funcIdx] cert.funcs[funcIdx] origB0 args initMem envO
+                            eh1 eh2 (Nat.le_refl _) hof hopf hcf hEntry hob0 hbo hev with
+                            ⟨optB0, envP, hOptB0, hBpP, _, hPeakP⟩
+                          simp only [hOptB0, hBpP, hbo, hPeakP]
+                      | ok resO => rcases resO with ⟨_, _, _⟩; simp only [hev] at hOrig; cases hOrig
+
 /-! ## Section 6: Dead-Block Unreachability & Target-Independent Branch Provenance -/
 
 private theorem resolveEdgeHops_visits_false {origM : ModuleV2} {origF : FunctionV2}
@@ -6260,7 +7086,7 @@ private theorem resolveEdgeHops_visits_false {origM : ModuleV2} {origF : Functio
                   | cons _ _ => cases hRes
                   | nil =>
                       cases hopTerm with
-                      | ret _ | brIf _ _ _ _ _ => cases hRes
+                      | ret _ | trap | brIf _ _ _ _ _ => cases hRes
                       | jump nextT nextArgs =>
                           rcases symExecBlockWithArgs_wf_ext hModVal hf hTb hWF hTyped hE hsym with
                             ⟨_, hWF1, hTyped1, hCTWF1⟩
@@ -6338,7 +7164,7 @@ private theorem runSymBlockVisits_dead_false {orig opt : ModuleV2} {cert : OptCe
   | nil =>
       intro fuel mem effVals hEM _ hIH
       cases origTerm with
-      | ret _ => rfl
+      | ret _ | trap => rfl
       | jump target sargs =>
           simp only [remapOrigTerm] at hRemap
           split at hRemap
@@ -7198,7 +8024,7 @@ private theorem replaceBlockTerm_equiv_of_symExec {orig : ModuleV2} {fi bi : Nat
                 | nil =>
                     intro fl mm evs hih
                     cases canonTerm with
-                    | ret _ => rfl
+                    | ret _ | trap => rfl
                     | jump tgt sargs =>
                         simp only [runSymBlock]
                         cases fl with
@@ -7717,7 +8543,7 @@ private theorem resolveEdgeHops_mem_effectFree_jump {origM : ModuleV2} {origF : 
                       | nil =>
                           cases term with
                           | brIf _ _ _ _ _ => simp only [hs] at hRes; cases hRes
-                          | ret _ => simp only [hs] at hRes; cases hRes
+                          | ret _ | trap => simp only [hs] at hRes; cases hRes
                           | jump nextT nextArgs =>
                               simp only [hs] at hRes
                               rcases List.mem_cons.mp hmem with rfl | hrest
@@ -7766,7 +8592,7 @@ private theorem resolveEdgeHops_enter_nonLive {origM : ModuleV2} {origF : Functi
                   | nil =>
                       cases term with
                       | brIf _ _ _ _ _ => simp only [hs] at hRes; cases hRes
-                      | ret _ => simp only [hs] at hRes; cases hRes
+                      | ret _ | trap => simp only [hs] at hRes; cases hRes
                       | jump nextT nextArgs =>
                           simp only [hs] at hRes
                           exact ⟨rest, nodes', nextT, nextArgs, rfl, rfl, hRes⟩
@@ -8014,7 +8840,7 @@ private theorem extractIrBranchesBlocksAux_spec {orig opt : ModuleV2} {cert : Op
                                             symExecBlockWithArgs orig origF origB nodesIn sargsIn =
                                               some (nodesOut, [], .jump nextT nextArgs) := by
                                           cases srcTerm with
-                                          | ret _ =>
+                                          | ret _ | trap =>
                                               simp only [remapOrigTerm] at hrm
                                               split at hrm
                                               · rename_i hEmp

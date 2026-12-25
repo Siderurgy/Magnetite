@@ -4654,6 +4654,77 @@ private theorem validate_single_rv32i_block_spec {m : magnetite_ir_v2.ModuleV2} 
                               rw [hepStartV'] at hRest hTailMatch
                               rw [hRest]; simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
                               exact hTailMatch
+          | Trap =>
+              rw [htm] at h; dsimp only at h
+              by_cases hEndLe : UScalar.cast .Usize bplan.end_idx ≤ UScalar.cast .Usize bplan.start_idx
+              · simp only [hEndLe, ↓reduceIte, ok.injEq, Bool.false_eq_true] at h
+              simp only [hEndLe, ↓reduceIte] at h
+              have hEndGtN : ¬(bplan.end_idx.val ≤ bplan.start_idx.val) := by
+                have : ¬((UScalar.cast .Usize bplan.end_idx).val ≤ (UScalar.cast .Usize bplan.start_idx).val) := hEndLe
+                rwa [hStartV, hEndV] at this
+              rcases ok_bind_elim h with ⟨trapIdx, hTrapIdx, h⟩
+              have hTrapIdxV : trapIdx.val = bplan.end_idx.val - 1 := by
+                have hsub := uscalar_sub_ok hTrapIdx
+                rw [hEndV] at hsub; exact hsub.2
+              rcases ok_bind_elim h with ⟨⟨b1, arena3, st1⟩, hse, h⟩; simp only [uncurry_apply_pair] at h
+              cases b1 with
+              | false => simp only [Bool.false_eq_true, ↓reduceIte, ok.injEq] at h
+              | true =>
+                  simp only [↓reduceIte] at h
+                  rcases ok_bind_elim h with ⟨b2, hb2, h⟩
+                  cases b2 with
+                  | false => simp only [Bool.false_eq_true, ↓reduceIte, ok.injEq] at h
+                  | true =>
+                      simp only [↓reduceIte] at h
+                      split at h
+                      · rename_i hBA3'
+                        have hBA3 : arena3.nodes.val.length < 4294967295 := by
+                          have : (alloc.vec.Vec.len arena3.nodes).val <
+                            (UScalar.cast .Usize magnetite_ir_v2.magnetite_v2_validator.rv32i_val.NO_SYM).val := hBA3'
+                          rw [vec_len_val, u32_cast_usize_val, no_sym_val] at this; exact this
+                        rcases ok_bind_elim h with ⟨rii, hrii, h⟩
+                        rcases ok_bind_elim h with ⟨i12, hi12, h⟩
+                        rcases ok_bind_elim h with ⟨i13, hi13, h⟩
+                        simp only [ok.injEq, decide_eq_true_eq] at h
+                        have hEffEq := mach_effects_eq_spec st1.effects.slice s.effects.slice true hb2
+                        simp only [vec_slice_val] at hEffEq
+                        have hEffEqL : st1.effects.val.map liftMachEffect = s.effects.val.map liftMachEffect :=
+                          beq_iff_eq.mp hEffEq.symm
+                        have hSt1EffB : st1.effects.val.length < 4294967295 := by
+                          have := congrArg List.length hEffEqL; simp at this; omega
+                        have ⟨hmA3, _⟩ := sym_exec_range_at_mono m plan fp prog trapIdx true false _
+                          (UScalar.cast .Usize bplan.start_idx) arena2 arena3 st st1 true rfl hse
+                        have ⟨hLowEq, hMbEq, hInitEq, hWF2, hSt2WF⟩ := hSetup (by omega)
+                        have ⟨hSeEq, _, _, _, _⟩ := sym_exec_range_at_refines m plan fp prog trapIdx true false
+                          hFuncsB hProgB _ (UScalar.cast .Usize bplan.start_idx) arena2 arena3 st st1
+                          rfl hWF2 hSt2WF hBA3 hSt1EffB hse
+                        have ⟨_, hgr⟩ := slice_index_ok hrii
+                        rw [hTrapIdxV] at hgr
+                        have hEnc12 := encode_instr_spec rii hi12
+                        have hEnc13 := encode_instr_spec _ hi13
+                        have hEncEq : Magnetite.Rv32i.Encode.encodeInstr (liftRv32iInstr rii) =
+                            Magnetite.Rv32i.Encode.encodeInstr (.jal Magnetite.Rv32i.V2ValidatorSpec.regZero 0) := by
+                          have h := congrArg u32ToUInt32 h
+                          rw [hEnc12, hEnc13] at h
+                          have hRhs : liftRv32iInstr
+                              (magnetite_ir_v2.magnetite_v2_validator.rv32i_isa.Rv32iInstr.Jal
+                                magnetite_ir_v2.magnetite_v2_validator.rv32i_isa.REG_ZERO 0#u32) =
+                              .jal Magnetite.Rv32i.V2ValidatorSpec.regZero 0 := by
+                            dsimp only [liftRv32iInstr, Magnetite.Rv32i.V2ValidatorSpec.regZero]
+                            simp [magnetite_ir_v2.magnetite_v2_validator.rv32i_isa.REG_ZERO, u32ToUInt32]
+                          rw [hRhs] at h; exact h
+                        rw [hLowEq]; dsimp only; rw [← hMbEq]; dsimp only; rw [hInitEq]; dsimp only
+                        simp only [liftBlockV2, htm, liftTermV2, liftRv32iBlockPlan, hEndGtN, ↓reduceIte]
+                        have hSeEq' : symExecRange (liftSym32Arena arena2) (liftModuleV2 m) (liftRv32iPlan plan)
+                            (liftRv32iFuncPlan fp) (prog.val.map liftRv32iInstr) bplan.start_idx.val (bplan.end_idx.val - 1)
+                            true false (liftSymMachState st) = some (liftSym32Arena arena3, liftSymMachState st1) := by
+                          unfold symExecRange; simpa [hStartV, hTrapIdxV] using hSeEq
+                        rw [hSeEq']; dsimp only
+                        have hEffBne : ((liftSymMachState st1).effects != (liftIrBlockSym s).effects) = false := by
+                          simp [liftSymMachState, liftIrBlockSym, hEffEqL]
+                        rw [hEffBne]; simp only [Bool.false_eq_true, ↓reduceIte]
+                        simp [List.getElem?_map, hgr, hEncEq]
+                      · simp only [ok.injEq, Bool.false_eq_true] at h
 
 private theorem validate_func_blocks_at_spec (m : magnetite_ir_v2.ModuleV2) (plan : RPlan)
     (f : magnetite_ir_v2.FunctionV2) (fp : RFuncPlan) (prog : Slice RInstr)

@@ -8,13 +8,17 @@
 //!   `ptr::write`, `ptr.wrapping_add`/`offset`).
 //! - Wrapping & standard integer ops: `+`, `-`, `&`, `|`, `^`, `<<`, `>>`, `!`, unary `-`,
 //!   comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`), and `as` casts between integers/bool/pointers.
-//! - Multiplication (`wrapping_mul`, `unchecked_mul`, and `*` with overflow checks off) and
-//!   division/remainder by a provably nonzero constant divisor are lowered to generated
-//!   `MiniIR v2` helper functions (`arith_helpers`), so they stay inside both verified gates.
-//!   Division whose `Assert` panic check survives MIR optimization still fails closed.
+//! - Multiplication (`wrapping_mul`, `unchecked_mul`, `*`) and division/remainder (`/`, `%`)
+//!   are lowered to generated `MiniIR v2` helper functions (`arith_helpers`), so they stay inside
+//!   both verified gates.
+//! - Checked arithmetic (`AddWithOverflow`, `SubWithOverflow`, `MulWithOverflow`) and MIR
+//!   `TerminatorKind::Assert` checks (overflow, divide-by-zero, signed `INT_MIN / -1`,
+//!   shift-count bounds) lower to `TermV2::BrIf` branching to a per-function `TermV2::Trap`
+//!   block, setting `MINI_IR_V2_FEATURE_TRAP` in `ModuleV2::feature_flags` when emitted.
+//!   Modules without any `Assert` keep `feature_flags = 0`.
 //! - Control flow: `if`/`else`, `while`, `loop`, `match` (`SwitchInt`), `break`, `continue`, `return`.
 //! - Intra-crate function calls and recursion (up to RV32I register-argument capacity).
-//! - Any unsupported construct (floats, heap allocation, panics, FFI calls, aggregates, etc.)
+//! - Any unsupported construct (floats, heap allocation, unwinding, FFI calls, aggregates, etc.)
 //!   fails compilation cleanly with a descriptive diagnostic rather than silently miscompiling.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
@@ -22,7 +26,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use crate::arith_helpers::{unsigned_for, ArithHelpers, ArithKind};
 use magnetite_ir_v2::{
     validate_v2_module, BinOpV2, BlockV2, CastOp, FunctionV2, InstrV2, IntTy, MemWidth, ModuleV2,
-    TermV2, MINI_IR_V2_VERSION,
+    TermV2, MINI_IR_V2_FEATURE_TRAP, MINI_IR_V2_VERSION,
 };
 use rustc_abi::Endian;
 use rustc_hir::def::DefKind;
@@ -174,7 +178,75 @@ fn lower_ptr_elem_ty<'tcx>(ty: Ty<'tcx>) -> Result<PtrElemInfo, String> {
     }
 }
 
-/// Check if a local item should be compiled as a MiniIR v2 function.
+fn lower_checked_tuple_ty<'tcx>(ty: Ty<'tcx>) -> Option<ScalarInfo> {
+    let TyKind::Tuple(fields) = ty.kind() else {
+        return None;
+    };
+    if fields.len() != 2 || !matches!(fields[1].kind(), TyKind::Bool) {
+        return None;
+    }
+    let elem = lower_scalar_ty(fields[0]).ok()?;
+    if elem.is_bool || elem.ptr_elem.is_some() {
+        return None;
+    }
+    Some(elem)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum LocalSlot {
+    Scalar(Local),
+    /// Field 0 (wrapping result) of a `(T, bool)` checked-arithmetic tuple.
+    TupleVal(Local),
+    /// Field 1 (overflow flag `bool`) of a `(T, bool)` checked-arithmetic tuple.
+    TupleFlag(Local),
+}
+
+fn bool_scalar_info() -> ScalarInfo {
+    ScalarInfo {
+        ir_ty: IntTy::U32,
+        is_bool: true,
+        ptr_elem: None,
+    }
+}
+
+fn place_read_slot<'tcx>(
+    place: &Place<'tcx>,
+    scalar_locals: &HashMap<Local, ScalarInfo>,
+    checked_locals: &HashMap<Local, ScalarInfo>,
+) -> Option<LocalSlot> {
+    if place.projection.is_empty() {
+        return scalar_locals
+            .contains_key(&place.local)
+            .then_some(LocalSlot::Scalar(place.local));
+    }
+    if place.projection.len() == 1 {
+        if let ProjectionElem::Field(field_idx, _) = place.projection[0] {
+            if checked_locals.contains_key(&place.local) {
+                return match field_idx.as_u32() {
+                    0 => Some(LocalSlot::TupleVal(place.local)),
+                    1 => Some(LocalSlot::TupleFlag(place.local)),
+                    _ => None,
+                };
+            }
+        }
+    }
+    None
+}
+
+fn is_overflow_binop(op: BinOp) -> bool {
+    matches!(
+        op,
+        BinOp::AddWithOverflow | BinOp::SubWithOverflow | BinOp::MulWithOverflow
+    )
+}
+
+struct LoweredFn {
+    func: FunctionV2,
+    param_tys: Vec<IntTy>,
+    ret_ty: IntTy,
+    uses_linear_mem: bool,
+    uses_trap: bool,
+}
 fn is_compilable_fn<'tcx>(tcx: TyCtxt<'tcx>, local_def_id: LocalDefId) -> bool {
     let def_id = local_def_id.to_def_id();
     if tcx.def_kind(def_id) != DefKind::Fn {
@@ -228,20 +300,21 @@ pub fn lower_crate_to_miniir_v2<'tcx>(tcx: TyCtxt<'tcx>) -> Result<LoweredCrate,
     let mut func_param_types = Vec::with_capacity(fn_defs.len());
     let mut func_ret_types = Vec::with_capacity(fn_defs.len());
     let mut uses_linear_mem = false;
+    let mut uses_trap = false;
     // Helper indices start after every user function, so the MIR `DefId`-to-function-index
     // mapping and `entry_func: 0` stay unchanged.
     let mut helpers = ArithHelpers::new(fn_defs.len() as u32);
 
     for (local_def_id, name) in &fn_defs {
         let body = tcx.optimized_mir(local_def_id.to_def_id());
-        let (func, param_tys, ret_ty, fn_uses_mem) =
-            lower_function_mir(tcx, name, body, &def_to_idx, &mut helpers)
-                .map_err(|e| format!("in function `{name}`: {e}"))?;
-        uses_linear_mem |= fn_uses_mem;
-        functions.push(func);
+        let lowered_fn = lower_function_mir(tcx, name, body, &def_to_idx, &mut helpers)
+            .map_err(|e| format!("in function `{name}`: {e}"))?;
+        uses_linear_mem |= lowered_fn.uses_linear_mem;
+        uses_trap |= lowered_fn.uses_trap;
+        functions.push(lowered_fn.func);
         func_names.push(name.clone());
-        func_param_types.push(param_tys);
-        func_ret_types.push(ret_ty);
+        func_param_types.push(lowered_fn.param_tys);
+        func_ret_types.push(lowered_fn.ret_ty);
     }
 
     let (helper_functions, helper_names, helper_params, helper_rets) = helpers.finish();
@@ -259,9 +332,15 @@ pub fn lower_crate_to_miniir_v2<'tcx>(tcx: TyCtxt<'tcx>) -> Result<LoweredCrate,
         0
     };
 
+    let feature_flags = if uses_trap {
+        MINI_IR_V2_FEATURE_TRAP
+    } else {
+        0
+    };
+
     let module = ModuleV2 {
         version: MINI_IR_V2_VERSION,
-        feature_flags: 0,
+        feature_flags,
         mem_size,
         entry_func: 0,
         functions,
@@ -382,8 +461,8 @@ fn non_cleanup_successors<'tcx>(
             }
         }
         TerminatorKind::Drop { target, .. } => succs.push(*target),
-        TerminatorKind::Assert { .. }
-        | TerminatorKind::Return
+        TerminatorKind::Assert { target, .. } => succs.push(*target),
+        TerminatorKind::Return
         | TerminatorKind::Unreachable
         | TerminatorKind::UnwindResume
         | TerminatorKind::UnwindTerminate(_) => {}
@@ -397,13 +476,24 @@ fn non_cleanup_successors<'tcx>(
 fn record_operand_uses<'tcx>(
     op: &Operand<'tcx>,
     scalar_locals: &HashMap<Local, ScalarInfo>,
-    defs: &BTreeSet<Local>,
-    uses: &mut BTreeSet<Local>,
+    checked_locals: &HashMap<Local, ScalarInfo>,
+    defs: &BTreeSet<LocalSlot>,
+    uses: &mut BTreeSet<LocalSlot>,
 ) {
     match op {
         Operand::Copy(place) | Operand::Move(place) => {
-            if scalar_locals.contains_key(&place.local) && !defs.contains(&place.local) {
-                uses.insert(place.local);
+            if let Some(slot) = place_read_slot(place, scalar_locals, checked_locals) {
+                if !defs.contains(&slot) {
+                    uses.insert(slot);
+                }
+            } else if place.projection.len() == 1
+                && matches!(place.projection[0], ProjectionElem::Deref)
+                && scalar_locals.contains_key(&place.local)
+            {
+                let slot = LocalSlot::Scalar(place.local);
+                if !defs.contains(&slot) {
+                    uses.insert(slot);
+                }
             }
         }
         Operand::Constant(_) | Operand::RuntimeChecks(_) => {}
@@ -414,21 +504,32 @@ fn record_operand_uses<'tcx>(
 fn record_rvalue_uses<'tcx>(
     rv: &Rvalue<'tcx>,
     scalar_locals: &HashMap<Local, ScalarInfo>,
-    defs: &BTreeSet<Local>,
-    uses: &mut BTreeSet<Local>,
+    checked_locals: &HashMap<Local, ScalarInfo>,
+    defs: &BTreeSet<LocalSlot>,
+    uses: &mut BTreeSet<LocalSlot>,
 ) {
     match rv {
         Rvalue::Use(op, _) | Rvalue::UnaryOp(_, op) | Rvalue::Cast(_, op, _) => {
-            record_operand_uses(op, scalar_locals, defs, uses);
+            record_operand_uses(op, scalar_locals, checked_locals, defs, uses);
         }
         Rvalue::BinaryOp(_, pair) => {
             let (lhs, rhs) = pair.as_ref();
-            record_operand_uses(lhs, scalar_locals, defs, uses);
-            record_operand_uses(rhs, scalar_locals, defs, uses);
+            record_operand_uses(lhs, scalar_locals, checked_locals, defs, uses);
+            record_operand_uses(rhs, scalar_locals, checked_locals, defs, uses);
         }
         Rvalue::CopyForDeref(place) => {
-            if scalar_locals.contains_key(&place.local) && !defs.contains(&place.local) {
-                uses.insert(place.local);
+            if let Some(slot) = place_read_slot(place, scalar_locals, checked_locals) {
+                if !defs.contains(&slot) {
+                    uses.insert(slot);
+                }
+            } else if place.projection.len() == 1
+                && matches!(place.projection[0], ProjectionElem::Deref)
+                && scalar_locals.contains_key(&place.local)
+            {
+                let slot = LocalSlot::Scalar(place.local);
+                if !defs.contains(&slot) {
+                    uses.insert(slot);
+                }
             }
         }
         _ => {}
@@ -440,8 +541,10 @@ struct FnLowerCtx<'a, 'tcx> {
     def_to_idx: &'a HashMap<DefId, u32>,
     helpers: &'a mut ArithHelpers,
     scalar_locals: HashMap<Local, ScalarInfo>,
+    checked_locals: HashMap<Local, ScalarInfo>,
     value_types: Vec<IntTy>,
     uses_linear_mem: bool,
+    uses_trap: bool,
 }
 
 impl<'a, 'tcx> FnLowerCtx<'a, 'tcx> {
@@ -633,29 +736,60 @@ impl<'a, 'tcx> FnLowerCtx<'a, 'tcx> {
         });
     }
 
-    fn read_local(
+    fn slot_info(&self, slot: LocalSlot) -> Result<ScalarInfo, String> {
+        match slot {
+            LocalSlot::Scalar(local) => self
+                .scalar_locals
+                .get(&local)
+                .copied()
+                .ok_or_else(|| format!("local {local:?} has unsupported non-scalar type")),
+            LocalSlot::TupleVal(local) => self
+                .checked_locals
+                .get(&local)
+                .copied()
+                .ok_or_else(|| format!("local {local:?} is not a checked-arithmetic tuple")),
+            LocalSlot::TupleFlag(local) => {
+                if self.checked_locals.contains_key(&local) {
+                    Ok(bool_scalar_info())
+                } else {
+                    Err(format!("local {local:?} is not a checked-arithmetic tuple"))
+                }
+            }
+        }
+    }
+
+    fn read_slot(
         &mut self,
-        local: Local,
-        env: &HashMap<Local, u32>,
+        slot: LocalSlot,
+        env: &HashMap<LocalSlot, u32>,
         instrs: &mut Vec<InstrV2>,
     ) -> Result<(u32, ScalarInfo), String> {
-        let info = *self
-            .scalar_locals
-            .get(&local)
-            .ok_or_else(|| format!("local {local:?} has unsupported non-scalar type"))?;
-        let val = match env.get(&local) {
+        let info = self.slot_info(slot)?;
+        let val = match env.get(&slot) {
             Some(&v) => v,
             None => self.emit_const(instrs, info.ir_ty, 0),
         };
         Ok((val, info))
     }
 
+    fn read_local(
+        &mut self,
+        local: Local,
+        env: &HashMap<LocalSlot, u32>,
+        instrs: &mut Vec<InstrV2>,
+    ) -> Result<(u32, ScalarInfo), String> {
+        self.read_slot(LocalSlot::Scalar(local), env, instrs)
+    }
+
     fn eval_place(
         &mut self,
         place: &Place<'tcx>,
-        env: &HashMap<Local, u32>,
+        env: &HashMap<LocalSlot, u32>,
         instrs: &mut Vec<InstrV2>,
     ) -> Result<(u32, ScalarInfo), String> {
+        if let Some(slot) = place_read_slot(place, &self.scalar_locals, &self.checked_locals) {
+            return self.read_slot(slot, env, instrs);
+        }
         if place.projection.is_empty() {
             return self.read_local(place.local, env, instrs);
         }
@@ -678,7 +812,7 @@ impl<'a, 'tcx> FnLowerCtx<'a, 'tcx> {
     fn eval_operand(
         &mut self,
         op: &Operand<'tcx>,
-        env: &HashMap<Local, u32>,
+        env: &HashMap<LocalSlot, u32>,
         instrs: &mut Vec<InstrV2>,
     ) -> Result<(u32, ScalarInfo), String> {
         match op {
@@ -706,12 +840,96 @@ impl<'a, 'tcx> FnLowerCtx<'a, 'tcx> {
         }
     }
 
+    fn eval_binop_with_overflow(
+        &mut self,
+        op: BinOp,
+        lhs_op: &Operand<'tcx>,
+        rhs_op: &Operand<'tcx>,
+        env: &HashMap<LocalSlot, u32>,
+        instrs: &mut Vec<InstrV2>,
+    ) -> Result<(u32, u32, ScalarInfo), String> {
+        let (lhs, linfo) = self.eval_operand(lhs_op, env, instrs)?;
+        let (rhs, rinfo) = self.eval_operand(rhs_op, env, instrs)?;
+        let op_ty = linfo.ir_ty;
+        let rhs = if rinfo.ir_ty != op_ty {
+            self.emit_cast(
+                instrs,
+                rhs,
+                rinfo.ir_ty,
+                op_ty,
+                !rinfo.is_bool && rinfo.ir_ty.is_signed(),
+            )
+        } else {
+            rhs
+        };
+        let signed = op_ty.is_signed();
+        let (res, ovf) = match op {
+            BinOp::AddWithOverflow => {
+                let res = self.emit_binary(instrs, BinOpV2::Add, op_ty, lhs, rhs);
+                let ovf = if signed {
+                    let lx = self.emit_binary(instrs, BinOpV2::Xor, op_ty, lhs, res);
+                    let rx = self.emit_binary(instrs, BinOpV2::Xor, op_ty, rhs, res);
+                    let both = self.emit_binary(instrs, BinOpV2::And, op_ty, lx, rx);
+                    let sh = self.emit_const(instrs, op_ty, op_ty.bit_width() as u64 - 1);
+                    let bit = self.emit_binary(instrs, BinOpV2::ShrU, op_ty, both, sh);
+                    self.emit_cast(instrs, bit, op_ty, IntTy::U32, false)
+                } else {
+                    self.emit_binary(instrs, BinOpV2::LtU, op_ty, res, lhs)
+                };
+                (res, ovf)
+            }
+            BinOp::SubWithOverflow => {
+                let res = self.emit_binary(instrs, BinOpV2::Sub, op_ty, lhs, rhs);
+                let ovf = if signed {
+                    let ab = self.emit_binary(instrs, BinOpV2::Xor, op_ty, lhs, rhs);
+                    let ar = self.emit_binary(instrs, BinOpV2::Xor, op_ty, lhs, res);
+                    let both = self.emit_binary(instrs, BinOpV2::And, op_ty, ab, ar);
+                    let sh = self.emit_const(instrs, op_ty, op_ty.bit_width() as u64 - 1);
+                    let bit = self.emit_binary(instrs, BinOpV2::ShrU, op_ty, both, sh);
+                    self.emit_cast(instrs, bit, op_ty, IntTy::U32, false)
+                } else {
+                    self.emit_binary(instrs, BinOpV2::LtU, op_ty, lhs, rhs)
+                };
+                (res, ovf)
+            }
+            BinOp::MulWithOverflow => {
+                let res = self.emit_mul(op_ty, lhs, rhs, instrs);
+                let zero = self.emit_const(instrs, op_ty, 0);
+                let a_is_zero = self.emit_binary(instrs, BinOpV2::Eq, op_ty, lhs, zero);
+                let a_is_nz = self.emit_binary(instrs, BinOpV2::Ne, op_ty, lhs, zero);
+                let a_is_zero_ty = self.emit_cast(instrs, a_is_zero, IntTy::U32, op_ty, false);
+                let safe_a = self.emit_binary(instrs, BinOpV2::Or, op_ty, lhs, a_is_zero_ty);
+                let q = self.emit_div_rem(false, op_ty, res, safe_a, instrs);
+                let q_ne_b = self.emit_binary(instrs, BinOpV2::Ne, op_ty, q, rhs);
+                let div_ovf = self.emit_binary(instrs, BinOpV2::And, IntTy::U32, a_is_nz, q_ne_b);
+                let ovf = if signed {
+                    let neg_one = self.emit_const(instrs, op_ty, op_ty.mask());
+                    let int_min = self.emit_const(instrs, op_ty, op_ty.sign_bit());
+                    let a_is_neg1 = self.emit_binary(instrs, BinOpV2::Eq, op_ty, lhs, neg_one);
+                    let b_is_min = self.emit_binary(instrs, BinOpV2::Eq, op_ty, rhs, int_min);
+                    let neg1_min =
+                        self.emit_binary(instrs, BinOpV2::And, IntTy::U32, a_is_neg1, b_is_min);
+                    self.emit_binary(instrs, BinOpV2::Or, IntTy::U32, neg1_min, div_ovf)
+                } else {
+                    div_ovf
+                };
+                (res, ovf)
+            }
+            other => {
+                return Err(format!(
+                    "internal error: `{other:?}` is not a checked-overflow binary op"
+                ));
+            }
+        };
+        Ok((res, ovf, linfo))
+    }
+
     fn eval_binop(
         &mut self,
         op: BinOp,
         lhs_op: &Operand<'tcx>,
         rhs_op: &Operand<'tcx>,
-        env: &HashMap<Local, u32>,
+        env: &HashMap<LocalSlot, u32>,
         instrs: &mut Vec<InstrV2>,
     ) -> Result<(u32, ScalarInfo), String> {
         let (lhs, linfo) = self.eval_operand(lhs_op, env, instrs)?;
@@ -868,7 +1086,7 @@ impl<'a, 'tcx> FnLowerCtx<'a, 'tcx> {
     fn eval_rvalue(
         &mut self,
         rv: &Rvalue<'tcx>,
-        env: &HashMap<Local, u32>,
+        env: &HashMap<LocalSlot, u32>,
         instrs: &mut Vec<InstrV2>,
     ) -> Result<(u32, ScalarInfo), String> {
         match rv {
@@ -932,8 +1150,9 @@ fn lower_function_mir<'a, 'tcx>(
     body: &'tcx Body<'tcx>,
     def_to_idx: &'a HashMap<DefId, u32>,
     helpers: &'a mut ArithHelpers,
-) -> Result<(FunctionV2, Vec<IntTy>, IntTy, bool), String> {
+) -> Result<LoweredFn, String> {
     let mut scalar_locals: HashMap<Local, ScalarInfo> = HashMap::new();
+    let mut checked_locals: HashMap<Local, ScalarInfo> = HashMap::new();
     for (local, decl) in body.local_decls.iter_enumerated() {
         if is_zst_unit(decl.ty) {
             continue;
@@ -945,6 +1164,8 @@ fn lower_function_mir<'a, 'tcx>(
         } else if local == RETURN_PLACE || local.as_usize() <= body.arg_count {
             let err = lower_scalar_ty(decl.ty).unwrap_err();
             return Err(format!("signature local {local:?}: {err}"));
+        } else if let Some(elem_info) = lower_checked_tuple_ty(decl.ty) {
+            checked_locals.insert(local, elem_info);
         }
     }
 
@@ -970,8 +1191,8 @@ fn lower_function_mir<'a, 'tcx>(
     }
 
     // 2. Standard backward liveness analysis on reachable MIR CFG
-    let mut use_before_def: HashMap<BasicBlock, BTreeSet<Local>> = HashMap::new();
-    let mut block_defs: HashMap<BasicBlock, BTreeSet<Local>> = HashMap::new();
+    let mut use_before_def: HashMap<BasicBlock, BTreeSet<LocalSlot>> = HashMap::new();
+    let mut block_defs: HashMap<BasicBlock, BTreeSet<LocalSlot>> = HashMap::new();
     for &bb in &reachable {
         let bb_data = &body.basic_blocks[bb];
         let mut defs = BTreeSet::new();
@@ -979,16 +1200,22 @@ fn lower_function_mir<'a, 'tcx>(
         for stmt in &bb_data.statements {
             if let StatementKind::Assign(assign) = &stmt.kind {
                 let (place, rv) = assign.as_ref();
-                record_rvalue_uses(rv, &scalar_locals, &defs, &mut uses);
+                record_rvalue_uses(rv, &scalar_locals, &checked_locals, &defs, &mut uses);
                 if place.projection.is_empty() {
-                    if scalar_locals.contains_key(&place.local) {
-                        defs.insert(place.local);
+                    if checked_locals.contains_key(&place.local)
+                        && matches!(rv, Rvalue::BinaryOp(op, _) if is_overflow_binop(*op))
+                    {
+                        defs.insert(LocalSlot::TupleVal(place.local));
+                        defs.insert(LocalSlot::TupleFlag(place.local));
+                    } else if scalar_locals.contains_key(&place.local) {
+                        defs.insert(LocalSlot::Scalar(place.local));
                     }
                 } else if place.projection.len() == 1
                     && matches!(place.projection[0], ProjectionElem::Deref)
                 {
-                    if scalar_locals.contains_key(&place.local) && !defs.contains(&place.local) {
-                        uses.insert(place.local);
+                    let slot = LocalSlot::Scalar(place.local);
+                    if scalar_locals.contains_key(&place.local) && !defs.contains(&slot) {
+                        uses.insert(slot);
                     }
                 }
             }
@@ -996,23 +1223,33 @@ fn lower_function_mir<'a, 'tcx>(
         let term = bb_data.terminator();
         match &term.kind {
             TerminatorKind::Return => {
-                if !defs.contains(&RETURN_PLACE) {
-                    uses.insert(RETURN_PLACE);
+                let ret_slot = LocalSlot::Scalar(RETURN_PLACE);
+                if !defs.contains(&ret_slot) {
+                    uses.insert(ret_slot);
                 }
             }
             TerminatorKind::SwitchInt { discr, .. } => {
-                record_operand_uses(discr, &scalar_locals, &defs, &mut uses);
+                record_operand_uses(discr, &scalar_locals, &checked_locals, &defs, &mut uses);
+            }
+            TerminatorKind::Assert { cond, .. } => {
+                record_operand_uses(cond, &scalar_locals, &checked_locals, &defs, &mut uses);
             }
             TerminatorKind::Call {
                 args, destination, ..
             } => {
                 for arg in args.iter() {
-                    record_operand_uses(&arg.node, &scalar_locals, &defs, &mut uses);
+                    record_operand_uses(
+                        &arg.node,
+                        &scalar_locals,
+                        &checked_locals,
+                        &defs,
+                        &mut uses,
+                    );
                 }
                 if destination.projection.is_empty()
                     && scalar_locals.contains_key(&destination.local)
                 {
-                    defs.insert(destination.local);
+                    defs.insert(LocalSlot::Scalar(destination.local));
                 }
             }
             _ => {}
@@ -1021,7 +1258,7 @@ fn lower_function_mir<'a, 'tcx>(
         block_defs.insert(bb, defs);
     }
 
-    let mut live_in: BTreeMap<BasicBlock, BTreeSet<Local>> = BTreeMap::new();
+    let mut live_in: BTreeMap<BasicBlock, BTreeSet<LocalSlot>> = BTreeMap::new();
     for &bb in &reachable {
         live_in.insert(bb, use_before_def[&bb].clone());
     }
@@ -1058,42 +1295,45 @@ fn lower_function_mir<'a, 'tcx>(
         def_to_idx,
         helpers,
         scalar_locals,
+        checked_locals,
         value_types: Vec::new(),
         uses_linear_mem: false,
+        uses_trap: false,
     };
 
-    let mut block_param_locals: Vec<Vec<Local>> = Vec::with_capacity(reachable.len());
+    let mut block_param_slots: Vec<Vec<LocalSlot>> = Vec::with_capacity(reachable.len());
     let mut block_param_ids: Vec<Vec<u32>> = Vec::with_capacity(reachable.len());
     for (idx, &bb) in reachable.iter().enumerate() {
-        let locals: Vec<Local> = if idx == 0 {
-            param_locals.clone()
+        let slots: Vec<LocalSlot> = if idx == 0 {
+            param_locals.iter().copied().map(LocalSlot::Scalar).collect()
         } else {
             live_in[&bb].iter().copied().collect()
         };
-        let mut ids = Vec::with_capacity(locals.len());
-        for &l in &locals {
-            let info = ctx.scalar_locals[&l];
+        let mut ids = Vec::with_capacity(slots.len());
+        for &s in &slots {
+            let info = ctx.slot_info(s)?;
             ids.push(ctx.alloc_val(info.ir_ty));
         }
-        block_param_locals.push(locals);
+        block_param_slots.push(slots);
         block_param_ids.push(ids);
     }
 
     let mut ir_blocks: Vec<Option<BlockV2>> = vec![None; reachable.len()];
     let mut extra_blocks: Vec<BlockV2> = Vec::new();
+    let mut trap_block_idx: Option<u32> = None;
 
     // Helper: gather SSA edge args for a reachable MIR target block
     let build_edge_args = |ctx: &mut FnLowerCtx<'_, 'tcx>,
                            target_bb: BasicBlock,
-                           env: &HashMap<Local, u32>,
+                           env: &HashMap<LocalSlot, u32>,
                            instrs: &mut Vec<InstrV2>|
      -> Result<(u32, Vec<u32>), String> {
         let target_ir = *bb_to_ir
             .get(&target_bb)
             .ok_or_else(|| format!("edge to non-reachable or cleanup block {target_bb:?}"))?;
-        let mut args = Vec::with_capacity(block_param_locals[target_ir as usize].len());
-        for &l in &block_param_locals[target_ir as usize] {
-            let (v, _) = ctx.read_local(l, env, instrs)?;
+        let mut args = Vec::with_capacity(block_param_slots[target_ir as usize].len());
+        for &s in &block_param_slots[target_ir as usize] {
+            let (v, _) = ctx.read_slot(s, env, instrs)?;
             args.push(v);
         }
         Ok((target_ir, args))
@@ -1102,12 +1342,12 @@ fn lower_function_mir<'a, 'tcx>(
     // 4. Lower every reachable MIR block
     for (ir_idx, &bb) in reachable.iter().enumerate() {
         let bb_data = &body.basic_blocks[bb];
-        let mut env: HashMap<Local, u32> = HashMap::new();
-        for (&l, &id) in block_param_locals[ir_idx]
+        let mut env: HashMap<LocalSlot, u32> = HashMap::new();
+        for (&s, &id) in block_param_slots[ir_idx]
             .iter()
             .zip(block_param_ids[ir_idx].iter())
         {
-            env.insert(l, id);
+            env.insert(s, id);
         }
         let mut instrs: Vec<InstrV2> = Vec::new();
 
@@ -1118,6 +1358,36 @@ fn lower_function_mir<'a, 'tcx>(
                     if place.projection.is_empty() {
                         if is_zst_unit(body.local_decls[place.local].ty) {
                             continue;
+                        }
+                        if let Rvalue::BinaryOp(op, pair) = rv {
+                            if is_overflow_binop(*op) {
+                                let expected_info = *ctx
+                                    .checked_locals
+                                    .get(&place.local)
+                                    .ok_or_else(|| {
+                                        format!(
+                                            "checked op `{op:?}` assigned to non-`(T, bool)` local {:?}",
+                                            place.local
+                                        )
+                                    })?;
+                                let (lhs_op, rhs_op) = pair.as_ref();
+                                let (res_val, ovf_val, res_info) = ctx.eval_binop_with_overflow(
+                                    *op,
+                                    lhs_op,
+                                    rhs_op,
+                                    &env,
+                                    &mut instrs,
+                                )?;
+                                if res_info.ir_ty != expected_info.ir_ty {
+                                    return Err(format!(
+                                        "checked op `{op:?}` result type {:?} mismatches local {:?} type {:?}",
+                                        res_info.ir_ty, place.local, expected_info.ir_ty
+                                    ));
+                                }
+                                env.insert(LocalSlot::TupleVal(place.local), res_val);
+                                env.insert(LocalSlot::TupleFlag(place.local), ovf_val);
+                                continue;
+                            }
                         }
                         let dst_info = *ctx.scalar_locals.get(&place.local).ok_or_else(|| {
                             format!("assignment to unsupported local {:?}", place.local)
@@ -1134,7 +1404,7 @@ fn lower_function_mir<'a, 'tcx>(
                         } else {
                             val
                         };
-                        env.insert(place.local, coerced);
+                        env.insert(LocalSlot::Scalar(place.local), coerced);
                     } else if place.projection.len() == 1
                         && matches!(place.projection[0], ProjectionElem::Deref)
                     {
@@ -1186,11 +1456,46 @@ fn lower_function_mir<'a, 'tcx>(
                     args,
                 }
             }
-            TerminatorKind::Assert { msg, .. } => {
-                return Err(format!(
-                    "unsupported MIR Assert terminator ({msg:?}): MiniIR v2 has no runtime panic/unwind semantics; \
-                     use wrapping arithmetic and explicit control flow, and compile with `-C overflow-checks=off`"
-                ));
+            TerminatorKind::Assert {
+                cond,
+                expected,
+                msg: _,
+                target,
+                unwind: _,
+            } => {
+                let (cond_val, _) = ctx.eval_operand(cond, &env, &mut instrs)?;
+                let (tgt_ir, tgt_args) = build_edge_args(&mut ctx, *target, &env, &mut instrs)?;
+                let trap_ir = match trap_block_idx {
+                    Some(idx) => idx,
+                    None => {
+                        let idx = (reachable.len() + extra_blocks.len()) as u32;
+                        extra_blocks.push(BlockV2 {
+                            params: Vec::new(),
+                            instrs: Vec::new(),
+                            term: TermV2::Trap,
+                        });
+                        trap_block_idx = Some(idx);
+                        ctx.uses_trap = true;
+                        idx
+                    }
+                };
+                if *expected {
+                    TermV2::BrIf {
+                        cond: cond_val,
+                        then_target: tgt_ir,
+                        then_args: tgt_args,
+                        else_target: trap_ir,
+                        else_args: Vec::new(),
+                    }
+                } else {
+                    TermV2::BrIf {
+                        cond: cond_val,
+                        then_target: trap_ir,
+                        then_args: Vec::new(),
+                        else_target: tgt_ir,
+                        else_args: tgt_args,
+                    }
+                }
             }
             TerminatorKind::Drop { place, target, .. } => {
                 let place_ty = place.ty(body, tcx).ty;
@@ -1247,30 +1552,30 @@ fn lower_function_mir<'a, 'tcx>(
                     }
                 } else {
                     // Multi-arm `SwitchInt`: chain synthetic dispatch blocks carrying all live locals + discr.
-                    let mut live_union: BTreeSet<Local> = BTreeSet::new();
+                    let mut live_union: BTreeSet<LocalSlot> = BTreeSet::new();
                     for &(_, tgt) in &arms {
                         if let Some(&ir_t) = bb_to_ir.get(&tgt) {
-                            live_union.extend(block_param_locals[ir_t as usize].iter().copied());
+                            live_union.extend(block_param_slots[ir_t as usize].iter().copied());
                         }
                     }
                     if let Some(&ir_o) = bb_to_ir.get(&otherwise_bb) {
-                        live_union.extend(block_param_locals[ir_o as usize].iter().copied());
+                        live_union.extend(block_param_slots[ir_o as usize].iter().copied());
                     }
-                    let carried_locals: Vec<Local> = live_union.into_iter().collect();
+                    let carried_slots: Vec<LocalSlot> = live_union.into_iter().collect();
 
                     // Pre-allocate synthetic block indices for arms[1..arms.len()]
                     let base_syn_idx = (reachable.len() + extra_blocks.len()) as u32;
                     let num_syn = arms.len().saturating_sub(1);
-                    let mut syn_params_locals: Vec<Vec<Local>> = Vec::with_capacity(num_syn);
+                    let mut syn_params_slots: Vec<Vec<LocalSlot>> = Vec::with_capacity(num_syn);
                     let mut syn_discr_ids: Vec<u32> = Vec::with_capacity(num_syn);
                     let mut syn_local_ids: Vec<Vec<u32>> = Vec::with_capacity(num_syn);
                     for _ in 0..num_syn {
                         let d_id = ctx.alloc_val(discr_info.ir_ty);
-                        let mut l_ids = Vec::with_capacity(carried_locals.len());
-                        for &l in &carried_locals {
-                            l_ids.push(ctx.alloc_val(ctx.scalar_locals[&l].ir_ty));
+                        let mut l_ids = Vec::with_capacity(carried_slots.len());
+                        for &s in &carried_slots {
+                            l_ids.push(ctx.alloc_val(ctx.slot_info(s)?.ir_ty));
                         }
-                        syn_params_locals.push(carried_locals.clone());
+                        syn_params_slots.push(carried_slots.clone());
                         syn_discr_ids.push(d_id);
                         syn_local_ids.push(l_ids);
                     }
@@ -1279,12 +1584,12 @@ fn lower_function_mir<'a, 'tcx>(
                     for k in 0..num_syn {
                         let arm_val = arms[k + 1].0;
                         let arm_bb = arms[k + 1].1;
-                        let mut s_env: HashMap<Local, u32> = HashMap::new();
-                        for (&l, &id) in syn_params_locals[k]
+                        let mut s_env: HashMap<LocalSlot, u32> = HashMap::new();
+                        for (&s, &id) in syn_params_slots[k]
                             .iter()
                             .zip(syn_local_ids[k].iter())
                         {
-                            s_env.insert(l, id);
+                            s_env.insert(s, id);
                         }
                         let mut s_instrs = Vec::new();
                         let c = ctx.emit_const(&mut s_instrs, discr_info.ir_ty, arm_val as u64);
@@ -1334,8 +1639,8 @@ fn lower_function_mir<'a, 'tcx>(
                         build_edge_args(&mut ctx, arms[0].1, &env, &mut instrs)?;
                     let (else_ir, else_args) = if num_syn > 0 {
                         let mut a = vec![discr_val];
-                        for &l in &carried_locals {
-                            let (v, _) = ctx.read_local(l, &env, &mut instrs)?;
+                        for &s in &carried_slots {
+                            let (v, _) = ctx.read_slot(s, &env, &mut instrs)?;
                             a.push(v);
                         }
                         (base_syn_idx, a)
@@ -1398,7 +1703,7 @@ fn lower_function_mir<'a, 'tcx>(
                         callee: callee_idx,
                         args: call_args,
                     });
-                    env.insert(destination.local, dst);
+                    env.insert(LocalSlot::Scalar(destination.local), dst);
                 } else if let Some(intr) = recognize_core_call(tcx, callee_def_id) {
                     match intr {
                         RecognizedIntrinsic::WrappingAdd => {
@@ -1409,7 +1714,7 @@ fn lower_function_mir<'a, 'tcx>(
                                 &env,
                                 &mut instrs,
                             )?;
-                            env.insert(destination.local, v);
+                            env.insert(LocalSlot::Scalar(destination.local), v);
                         }
                         RecognizedIntrinsic::WrappingSub => {
                             let (v, _) = ctx.eval_binop(
@@ -1419,7 +1724,7 @@ fn lower_function_mir<'a, 'tcx>(
                                 &env,
                                 &mut instrs,
                             )?;
-                            env.insert(destination.local, v);
+                            env.insert(LocalSlot::Scalar(destination.local), v);
                         }
                         RecognizedIntrinsic::WrappingMul => {
                             let (v, _) = ctx.eval_binop(
@@ -1429,7 +1734,7 @@ fn lower_function_mir<'a, 'tcx>(
                                 &env,
                                 &mut instrs,
                             )?;
-                            env.insert(destination.local, v);
+                            env.insert(LocalSlot::Scalar(destination.local), v);
                         }
                         RecognizedIntrinsic::WrappingShl => {
                             let (v, _) = ctx.eval_binop(
@@ -1439,7 +1744,7 @@ fn lower_function_mir<'a, 'tcx>(
                                 &env,
                                 &mut instrs,
                             )?;
-                            env.insert(destination.local, v);
+                            env.insert(LocalSlot::Scalar(destination.local), v);
                         }
                         RecognizedIntrinsic::WrappingShr => {
                             let (v, _) = ctx.eval_binop(
@@ -1449,7 +1754,7 @@ fn lower_function_mir<'a, 'tcx>(
                                 &env,
                                 &mut instrs,
                             )?;
-                            env.insert(destination.local, v);
+                            env.insert(LocalSlot::Scalar(destination.local), v);
                         }
                         RecognizedIntrinsic::WrappingNeg => {
                             let (v, info) = ctx.eval_operand(&args[0].node, &env, &mut instrs)?;
@@ -1462,7 +1767,7 @@ fn lower_function_mir<'a, 'tcx>(
                                 lhs: z,
                                 rhs: v,
                             });
-                            env.insert(destination.local, dst);
+                            env.insert(LocalSlot::Scalar(destination.local), dst);
                         }
                         RecognizedIntrinsic::PtrRead => {
                             let (addr, ptr_info) =
@@ -1471,7 +1776,7 @@ fn lower_function_mir<'a, 'tcx>(
                                 .ptr_elem
                                 .ok_or_else(|| "ptr::read on non-pointer".to_string())?;
                             let loaded = ctx.emit_mem_load(&mut instrs, addr, elem);
-                            env.insert(destination.local, loaded);
+                            env.insert(LocalSlot::Scalar(destination.local), loaded);
                         }
                         RecognizedIntrinsic::PtrWrite => {
                             let (addr, ptr_info) =
@@ -1502,7 +1807,7 @@ fn lower_function_mir<'a, 'tcx>(
                                 &env,
                                 &mut instrs,
                             )?;
-                            env.insert(destination.local, v);
+                            env.insert(LocalSlot::Scalar(destination.local), v);
                         }
                         RecognizedIntrinsic::PtrWrappingSub => {
                             let (addr, ptr_info) =
@@ -1546,7 +1851,7 @@ fn lower_function_mir<'a, 'tcx>(
                                 lhs: addr,
                                 rhs: scaled,
                             });
-                            env.insert(destination.local, dst);
+                            env.insert(LocalSlot::Scalar(destination.local), dst);
                         }
                     }
                 } else {
@@ -1588,5 +1893,11 @@ fn lower_function_mir<'a, 'tcx>(
         blocks,
     };
 
-    Ok((func, param_tys, ret_info.ir_ty, ctx.uses_linear_mem))
+    Ok(LoweredFn {
+        func,
+        param_tys,
+        ret_ty: ret_info.ir_ty,
+        uses_linear_mem: ctx.uses_linear_mem,
+        uses_trap: ctx.uses_trap,
+    })
 }

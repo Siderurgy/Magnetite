@@ -3373,7 +3373,7 @@ inductive magnetite_v2_validator.ir_opt.SymEffect where
   magnetite_v2_validator.ir_opt.SymEffect
 
 /-- [magnetite_v2_validator::ir_opt::CanonTerm]
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 40:0-55:1
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 40:0-56:1
     Visibility: public -/
 @[discriminant isize]
 inductive magnetite_v2_validator.ir_opt.CanonTerm where
@@ -3389,9 +3389,10 @@ inductive magnetite_v2_validator.ir_opt.CanonTerm where
   alloc.vec.Vec Std.U32 →
   magnetite_v2_validator.ir_opt.CanonTerm
 | Return : Std.U32 → magnetite_v2_validator.ir_opt.CanonTerm
+| Trap : magnetite_v2_validator.ir_opt.CanonTerm
 
 /-- [magnetite_v2_validator::ir_opt::OptBlockRule]
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 63:0-79:1
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 64:0-80:1
     Visibility: public -/
 @[discriminant isize]
 inductive magnetite_v2_validator.ir_opt.OptBlockRule where
@@ -3404,19 +3405,19 @@ inductive magnetite_v2_validator.ir_opt.OptBlockRule where
   magnetite_v2_validator.ir_opt.OptBlockRule
 
 /-- [magnetite_v2_validator::ir_opt::OptFuncCert]
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 83:0-85:1
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 84:0-86:1
     Visibility: public -/
 structure magnetite_v2_validator.ir_opt.OptFuncCert where
   blocks : alloc.vec.Vec magnetite_v2_validator.ir_opt.OptBlockRule
 
 /-- [magnetite_v2_validator::ir_opt::OptCert]
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 92:0-94:1
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 93:0-95:1
     Visibility: public -/
 structure magnetite_v2_validator.ir_opt.OptCert where
   funcs : alloc.vec.Vec magnetite_v2_validator.ir_opt.OptFuncCert
 
 /-- [magnetite_v2_validator::ir_opt::IrBranchOutcome]
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 98:0-109:1
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 99:0-110:1
     Visibility: public -/
 @[discriminant isize]
 inductive magnetite_v2_validator.ir_opt.IrBranchOutcome where
@@ -3427,7 +3428,7 @@ inductive magnetite_v2_validator.ir_opt.IrBranchOutcome where
 | DeadBlock : magnetite_v2_validator.ir_opt.IrBranchOutcome
 
 /-- [magnetite_v2_validator::ir_opt::IrBranchProvenance]
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 113:0-117:1
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 114:0-118:1
     Visibility: public -/
 structure magnetite_v2_validator.ir_opt.IrBranchProvenance where
   func_idx : Std.U32
@@ -3435,7 +3436,7 @@ structure magnetite_v2_validator.ir_opt.IrBranchProvenance where
   outcome : magnetite_v2_validator.ir_opt.IrBranchOutcome
 
 /-- [magnetite_v2_validator::ir_opt::bool_eq]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 154:0-160:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 155:0-161:1 -/
 def magnetite_v2_validator.ir_opt.bool_eq
   (a : Bool) (b : Bool) : Result Bool := do
   if a
@@ -3443,7 +3444,7 @@ def magnetite_v2_validator.ir_opt.bool_eq
   else ok (¬ b)
 
 /-- [magnetite_v2_validator::ir_opt::vec_u32_eq_at]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 162:0-170:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 163:0-171:1 -/
 def magnetite_v2_validator.ir_opt.vec_u32_eq_at
   (a : Slice Std.U32) (b : Slice Std.U32) (i : Std.Usize) : Result Bool := do
   let i1 := Slice.len a
@@ -3460,7 +3461,7 @@ def magnetite_v2_validator.ir_opt.vec_u32_eq_at
 partial_fixpoint
 
 /-- [magnetite_v2_validator::ir_opt::vec_u32_eq]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 172:0-174:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 173:0-175:1 -/
 def magnetite_v2_validator.ir_opt.vec_u32_eq
   (a : Slice Std.U32) (b : Slice Std.U32) : Result Bool := do
   let i := Slice.len a
@@ -3470,7 +3471,7 @@ def magnetite_v2_validator.ir_opt.vec_u32_eq
   else ok false
 
 /-- [magnetite_v2_validator::ir_opt::sym_effect_eq]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 176:0-216:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 177:0-217:1 -/
 def magnetite_v2_validator.ir_opt.sym_effect_eq
   (a : magnetite_v2_validator.ir_opt.SymEffect)
   (b : magnetite_v2_validator.ir_opt.SymEffect) :
@@ -3518,7 +3519,7 @@ def magnetite_v2_validator.ir_opt.sym_effect_eq
       else ok false
 
 /-- [magnetite_v2_validator::ir_opt::sym_effects_eq_at]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 218:0-226:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 219:0-227:1 -/
 def magnetite_v2_validator.ir_opt.sym_effects_eq_at
   (a : Slice magnetite_v2_validator.ir_opt.SymEffect)
   (b : Slice magnetite_v2_validator.ir_opt.SymEffect) (i : Std.Usize) :
@@ -3539,7 +3540,7 @@ def magnetite_v2_validator.ir_opt.sym_effects_eq_at
 partial_fixpoint
 
 /-- [magnetite_v2_validator::ir_opt::sym_effects_eq]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 228:0-230:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 229:0-231:1 -/
 def magnetite_v2_validator.ir_opt.sym_effects_eq
   (a : Slice magnetite_v2_validator.ir_opt.SymEffect)
   (b : Slice magnetite_v2_validator.ir_opt.SymEffect) :
@@ -3552,7 +3553,7 @@ def magnetite_v2_validator.ir_opt.sym_effects_eq
   else ok false
 
 /-- [magnetite_v2_validator::ir_opt::canon_term_eq]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 232:0-269:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 233:0-271:1 -/
 def magnetite_v2_validator.ir_opt.canon_term_eq
   (a : magnetite_v2_validator.ir_opt.CanonTerm)
   (b : magnetite_v2_validator.ir_opt.CanonTerm) :
@@ -3570,6 +3571,7 @@ def magnetite_v2_validator.ir_opt.canon_term_eq
       else ok false
     | magnetite_v2_validator.ir_opt.CanonTerm.BrIf _ _ _ _ _ => ok false
     | magnetite_v2_validator.ir_opt.CanonTerm.Return _ => ok false
+    | magnetite_v2_validator.ir_opt.CanonTerm.Trap => ok false
   | magnetite_v2_validator.ir_opt.CanonTerm.BrIf c1 tt1 ta1 et1 ea1 =>
     match b with
     | magnetite_v2_validator.ir_opt.CanonTerm.Jump _ _ => ok false
@@ -3593,20 +3595,28 @@ def magnetite_v2_validator.ir_opt.canon_term_eq
         else ok false
       else ok false
     | magnetite_v2_validator.ir_opt.CanonTerm.Return _ => ok false
+    | magnetite_v2_validator.ir_opt.CanonTerm.Trap => ok false
   | magnetite_v2_validator.ir_opt.CanonTerm.Return v1 =>
     match b with
     | magnetite_v2_validator.ir_opt.CanonTerm.Jump _ _ => ok false
     | magnetite_v2_validator.ir_opt.CanonTerm.BrIf _ _ _ _ _ => ok false
     | magnetite_v2_validator.ir_opt.CanonTerm.Return v2 => ok (v1 = v2)
+    | magnetite_v2_validator.ir_opt.CanonTerm.Trap => ok false
+  | magnetite_v2_validator.ir_opt.CanonTerm.Trap =>
+    match b with
+    | magnetite_v2_validator.ir_opt.CanonTerm.Jump _ _ => ok false
+    | magnetite_v2_validator.ir_opt.CanonTerm.BrIf _ _ _ _ _ => ok false
+    | magnetite_v2_validator.ir_opt.CanonTerm.Return _ => ok false
+    | magnetite_v2_validator.ir_opt.CanonTerm.Trap => ok true
 
 /-- [magnetite_v2_validator::ir_opt::SymArena]
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 272:0-274:1
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 274:0-276:1
     Visibility: public -/
 structure magnetite_v2_validator.ir_opt.SymArena where
   nodes : alloc.vec.Vec magnetite_v2_validator.ir_opt.SymNode
 
 /-- [magnetite_v2_validator::ir_opt::find_sym_node_at]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 276:0-284:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 278:0-286:1 -/
 def magnetite_v2_validator.ir_opt.find_sym_node_at
   (nodes : Slice magnetite_v2_validator.ir_opt.SymNode)
   (target : magnetite_v2_validator.ir_opt.SymNode) (i : Std.Usize) :
@@ -3629,7 +3639,7 @@ def magnetite_v2_validator.ir_opt.find_sym_node_at
 partial_fixpoint
 
 /-- [magnetite_v2_validator::ir_opt::arena_intern]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 286:0-295:1
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 288:0-297:1
     Visibility: public -/
 def magnetite_v2_validator.ir_opt.arena_intern
   (arena : magnetite_v2_validator.ir_opt.SymArena)
@@ -3647,7 +3657,7 @@ def magnetite_v2_validator.ir_opt.arena_intern
   | some idx => ok (idx, arena)
 
 /-- [magnetite_v2_validator::ir_opt::get_sym_node]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 297:0-304:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 299:0-306:1 -/
 def magnetite_v2_validator.ir_opt.get_sym_node
   (nodes : Slice magnetite_v2_validator.ir_opt.SymNode) (id : Std.U32) :
   Result (Option magnetite_v2_validator.ir_opt.SymNode)
@@ -3660,7 +3670,7 @@ def magnetite_v2_validator.ir_opt.get_sym_node
   else ok none
 
 /-- [magnetite_v2_validator::ir_opt::get_sym_const]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 306:0-311:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 308:0-313:1 -/
 def magnetite_v2_validator.ir_opt.get_sym_const
   (nodes : Slice magnetite_v2_validator.ir_opt.SymNode) (id : Std.U32) :
   Result (Option (IntTy × Std.U64))
@@ -3677,7 +3687,7 @@ def magnetite_v2_validator.ir_opt.get_sym_const
     | magnetite_v2_validator.ir_opt.SymNode.Cast _ _ _ _ => ok none
 
 /-- [magnetite_v2_validator::ir_opt::arena_get_const]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 313:0-315:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 315:0-317:1 -/
 def magnetite_v2_validator.ir_opt.arena_get_const
   (arena : magnetite_v2_validator.ir_opt.SymArena) (id : Std.U32) :
   Result (Option (IntTy × Std.U64))
@@ -3686,7 +3696,7 @@ def magnetite_v2_validator.ir_opt.arena_get_const
   magnetite_v2_validator.ir_opt.get_sym_const s id
 
 /-- [magnetite_v2_validator::ir_opt::is_comm_binop]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 317:0-327:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 319:0-329:1 -/
 def magnetite_v2_validator.ir_opt.is_comm_binop
   (op : BinOpV2) : Result Bool := do
   match op with
@@ -3710,7 +3720,7 @@ def magnetite_v2_validator.ir_opt.is_comm_binop
   | BinOpV2.GeS => ok false
 
 /-- [magnetite_v2_validator::ir_opt::canonicalize_cmp_op]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 329:0-337:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 331:0-339:1 -/
 def magnetite_v2_validator.ir_opt.canonicalize_cmp_op
   (op : BinOpV2) (lhs : Std.U32) (rhs : Std.U32) :
   Result (BinOpV2 × Std.U32 × Std.U32)
@@ -3736,7 +3746,7 @@ def magnetite_v2_validator.ir_opt.canonicalize_cmp_op
   | BinOpV2.GeS => ok (BinOpV2.LeS, rhs, lhs)
 
 /-- [magnetite_v2_validator::ir_opt::SymBinPlan]
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 339:0-344:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 341:0-346:1 -/
 @[discriminant isize]
 inductive magnetite_v2_validator.ir_opt.SymBinPlan where
 | Existing : Std.U32 → magnetite_v2_validator.ir_opt.SymBinPlan
@@ -3755,7 +3765,7 @@ inductive magnetite_v2_validator.ir_opt.SymBinPlan where
   magnetite_v2_validator.ir_opt.SymBinPlan
 
 /-- [magnetite_v2_validator::ir_opt::try_reassoc_right_const]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 346:0-487:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 348:0-489:1 -/
 def magnetite_v2_validator.ir_opt.try_reassoc_right_const
   (nodes : Slice magnetite_v2_validator.ir_opt.SymNode) (op : BinOpV2)
   (op_ty : IntTy) (nl : Std.U32) (c2 : Std.U64) :
@@ -3969,7 +3979,7 @@ def magnetite_v2_validator.ir_opt.try_reassoc_right_const
     | magnetite_v2_validator.ir_opt.SymNode.Cast _ _ _ _ => ok none
 
 /-- [magnetite_v2_validator::ir_opt::try_var_cancel_left]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 489:0-567:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 491:0-569:1 -/
 def magnetite_v2_validator.ir_opt.try_var_cancel_left
   (nodes : Slice magnetite_v2_validator.ir_opt.SymNode) (op : BinOpV2)
   (op_ty : IntTy) (nl : Std.U32) (nr : Std.U32) :
@@ -4145,7 +4155,7 @@ def magnetite_v2_validator.ir_opt.try_var_cancel_left
     | magnetite_v2_validator.ir_opt.SymNode.Cast _ _ _ _ => ok none
 
 /-- [magnetite_v2_validator::ir_opt::try_var_cancel_right]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 569:0-635:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 571:0-637:1 -/
 def magnetite_v2_validator.ir_opt.try_var_cancel_right
   (nodes : Slice magnetite_v2_validator.ir_opt.SymNode) (op : BinOpV2)
   (op_ty : IntTy) (nl : Std.U32) (nr : Std.U32) :
@@ -4294,7 +4304,7 @@ def magnetite_v2_validator.ir_opt.try_var_cancel_right
     | magnetite_v2_validator.ir_opt.SymNode.Cast _ _ _ _ => ok none
 
 /-- [magnetite_v2_validator::ir_opt::try_var_cancel]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 637:0-648:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 639:0-650:1 -/
 def magnetite_v2_validator.ir_opt.try_var_cancel
   (nodes : Slice magnetite_v2_validator.ir_opt.SymNode) (op : BinOpV2)
   (op_ty : IntTy) (nl : Std.U32) (nr : Std.U32) :
@@ -4308,7 +4318,7 @@ def magnetite_v2_validator.ir_opt.try_var_cancel
   | some _ => ok o
 
 /-- [magnetite_v2_validator::ir_opt::should_swap_comm]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 650:0-666:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 652:0-668:1 -/
 def magnetite_v2_validator.ir_opt.should_swap_comm
   (op : BinOpV2) (lc_some : Bool) (rc_some : Bool) (lhs : Std.U32)
   (rhs : Std.U32) :
@@ -4325,7 +4335,7 @@ def magnetite_v2_validator.ir_opt.should_swap_comm
   else ok false
 
 /-- [magnetite_v2_validator::ir_opt::plan_sym_binary_after_comm]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 668:0-734:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 670:0-736:1 -/
 def magnetite_v2_validator.ir_opt.plan_sym_binary_after_comm
   (nodes : Slice magnetite_v2_validator.ir_opt.SymNode) (op : BinOpV2)
   (op_ty : IntTy) (nl : Std.U32) (nr : Std.U32)
@@ -5402,7 +5412,7 @@ def magnetite_v2_validator.ir_opt.plan_sym_binary_after_comm
       | some reassoc => ok reassoc
 
 /-- [magnetite_v2_validator::ir_opt::plan_sym_binary]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 736:0-781:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 738:0-783:1 -/
 def magnetite_v2_validator.ir_opt.plan_sym_binary
   (nodes : Slice magnetite_v2_validator.ir_opt.SymNode) (raw_op : BinOpV2)
   (op_ty : IntTy) (raw_lhs : Std.U32) (raw_rhs : Std.U32) :
@@ -5615,7 +5625,7 @@ def magnetite_v2_validator.ir_opt.plan_sym_binary
       ok (magnetite_v2_validator.ir_opt.SymBinPlan.Const res_ty i)
 
 /-- [magnetite_v2_validator::ir_opt::mk_sym_binary]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 786:0-828:1
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 788:0-830:1
     Visibility: public -/
 def magnetite_v2_validator.ir_opt.mk_sym_binary
   (arena : magnetite_v2_validator.ir_opt.SymArena) (op : BinOpV2)
@@ -5640,7 +5650,7 @@ def magnetite_v2_validator.ir_opt.mk_sym_binary
       (magnetite_v2_validator.ir_opt.SymNode.Binary op1 op_ty1 lhs1 rhs1)
 
 /-- [magnetite_v2_validator::ir_opt::SymCastPlan]
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 830:0-834:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 832:0-836:1 -/
 @[discriminant isize]
 inductive magnetite_v2_validator.ir_opt.SymCastPlan where
 | Existing : Std.U32 → magnetite_v2_validator.ir_opt.SymCastPlan
@@ -5653,7 +5663,7 @@ inductive magnetite_v2_validator.ir_opt.SymCastPlan where
   magnetite_v2_validator.ir_opt.SymCastPlan
 
 /-- [magnetite_v2_validator::ir_opt::plan_sym_cast]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 836:0-929:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 838:0-931:1 -/
 def magnetite_v2_validator.ir_opt.plan_sym_cast
   (nodes : Slice magnetite_v2_validator.ir_opt.SymNode) (op : CastOp)
   (src_ty : IntTy) (dst_ty : IntTy) (src : Std.U32) :
@@ -5965,7 +5975,7 @@ def magnetite_v2_validator.ir_opt.plan_sym_cast
     ok (magnetite_v2_validator.ir_opt.SymCastPlan.Const dst_ty i)
 
 /-- [magnetite_v2_validator::ir_opt::mk_sym_cast]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 932:0-957:1
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 934:0-959:1
     Visibility: public -/
 def magnetite_v2_validator.ir_opt.mk_sym_cast
   (arena : magnetite_v2_validator.ir_opt.SymArena) (op : CastOp)
@@ -5985,7 +5995,7 @@ def magnetite_v2_validator.ir_opt.mk_sym_cast
       (magnetite_v2_validator.ir_opt.SymNode.Cast op1 src_ty1 dst_ty1 src1)
 
 /-- [magnetite_v2_validator::ir_opt::map_sym_ids_at]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 959:0-977:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 961:0-979:1 -/
 def magnetite_v2_validator.ir_opt.map_sym_ids_at
   (val_map : Slice Std.U32) (val_defined : Slice Bool) (ids : Slice Std.U32)
   (i : Std.Usize) (out : alloc.vec.Vec Std.U32) :
@@ -6017,7 +6027,7 @@ def magnetite_v2_validator.ir_opt.map_sym_ids_at
 partial_fixpoint
 
 /-- [magnetite_v2_validator::ir_opt::bind_block_sym_params_at]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 979:0-1006:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 981:0-1008:1 -/
 def magnetite_v2_validator.ir_opt.bind_block_sym_params_at
   (arena : magnetite_v2_validator.ir_opt.SymArena) (f : FunctionV2)
   (params : Slice Std.U32) (i : Std.Usize) (val_map : Slice Std.U32)
@@ -6058,7 +6068,7 @@ def magnetite_v2_validator.ir_opt.bind_block_sym_params_at
 partial_fixpoint
 
 /-- [magnetite_v2_validator::ir_opt::bind_block_sym_args_at]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1008:0-1029:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1010:0-1031:1 -/
 def magnetite_v2_validator.ir_opt.bind_block_sym_args_at
   (params : Slice Std.U32) (arg_sids : Slice Std.U32) (i : Std.Usize)
   (val_map : Slice Std.U32) (val_defined : Slice Bool) :
@@ -6091,14 +6101,14 @@ def magnetite_v2_validator.ir_opt.bind_block_sym_args_at
 partial_fixpoint
 
 /-- [magnetite_v2_validator::ir_opt::IrSymState]
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1031:0-1035:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1033:0-1037:1 -/
 structure magnetite_v2_validator.ir_opt.IrSymState where
   val_map : alloc.vec.Vec Std.U32
   val_defined : alloc.vec.Vec Bool
   effects : alloc.vec.Vec magnetite_v2_validator.ir_opt.SymEffect
 
 /-- [magnetite_v2_validator::ir_opt::sym_exec_one_instr]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1037:0-1212:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1039:0-1214:1 -/
 def magnetite_v2_validator.ir_opt.sym_exec_one_instr
   (arena : magnetite_v2_validator.ir_opt.SymArena) (m : ModuleV2)
   (instr : InstrV2) (st : magnetite_v2_validator.ir_opt.IrSymState) :
@@ -6406,7 +6416,7 @@ def magnetite_v2_validator.ir_opt.sym_exec_one_instr
               { val_map := v1, val_defined := v2, effects := v })
 
 /-- [magnetite_v2_validator::ir_opt::sym_exec_instrs_at]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1214:0-1228:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1216:0-1230:1 -/
 def magnetite_v2_validator.ir_opt.sym_exec_instrs_at
   (arena : magnetite_v2_validator.ir_opt.SymArena) (m : ModuleV2)
   (instrs : Slice InstrV2) (i : Std.Usize)
@@ -6429,7 +6439,7 @@ def magnetite_v2_validator.ir_opt.sym_exec_instrs_at
 partial_fixpoint
 
 /-- [magnetite_v2_validator::ir_opt::sym_exec_block_body]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1230:0-1315:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1232:0-1314:1 -/
 def magnetite_v2_validator.ir_opt.sym_exec_block_body
   (arena : magnetite_v2_validator.ir_opt.SymArena) (m : ModuleV2)
   (block : BlockV2) (st : magnetite_v2_validator.ir_opt.IrSymState) :
@@ -6546,11 +6556,13 @@ def magnetite_v2_validator.ir_opt.sym_exec_block_body
             ok (some (st1.effects,
               magnetite_v2_validator.ir_opt.CanonTerm.Return i2), arena1)
           else ok (none, arena1)
-    | TermV2.Trap => ok (none, arena1)
+    | TermV2.Trap =>
+      ok (some (st1.effects, magnetite_v2_validator.ir_opt.CanonTerm.Trap),
+        arena1)
   else ok (none, arena1)
 
 /-- [magnetite_v2_validator::ir_opt::sym_exec_block]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1317:0-1340:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1316:0-1339:1 -/
 def magnetite_v2_validator.ir_opt.sym_exec_block
   (arena : magnetite_v2_validator.ir_opt.SymArena) (m : ModuleV2)
   (f : FunctionV2) (block : BlockV2) :
@@ -6580,7 +6592,7 @@ def magnetite_v2_validator.ir_opt.sym_exec_block
   else ok (none, arena1)
 
 /-- [magnetite_v2_validator::ir_opt::sym_exec_block_with_args]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1342:0-1368:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1341:0-1367:1 -/
 def magnetite_v2_validator.ir_opt.sym_exec_block_with_args
   (arena : magnetite_v2_validator.ir_opt.SymArena) (m : ModuleV2)
   (f : FunctionV2) (block : BlockV2) (arg_sids : Slice Std.U32) :
@@ -6616,7 +6628,7 @@ def magnetite_v2_validator.ir_opt.sym_exec_block_with_args
     else ok (none, arena)
 
 /-- [magnetite_v2_validator::ir_opt::is_dead_rule]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1370:0-1376:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1369:0-1375:1 -/
 def magnetite_v2_validator.ir_opt.is_dead_rule
   (rule : magnetite_v2_validator.ir_opt.OptBlockRule) : Result Bool := do
   match rule with
@@ -6625,7 +6637,7 @@ def magnetite_v2_validator.ir_opt.is_dead_rule
   | magnetite_v2_validator.ir_opt.OptBlockRule.Live _ _ _ => ok false
 
 /-- [magnetite_v2_validator::ir_opt::is_entry_rule_ok]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1378:0-1384:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1377:0-1383:1 -/
 def magnetite_v2_validator.ir_opt.is_entry_rule_ok
   (rule : magnetite_v2_validator.ir_opt.OptBlockRule) : Result Bool := do
   match rule with
@@ -6635,7 +6647,7 @@ def magnetite_v2_validator.ir_opt.is_entry_rule_ok
     ok (opt_block = 0#u32)
 
 /-- [magnetite_v2_validator::ir_opt::resolve_edge_hops_at]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1386:0-1437:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1385:0-1436:1 -/
 def magnetite_v2_validator.ir_opt.resolve_edge_hops_at
   (arena : magnetite_v2_validator.ir_opt.SymArena) (orig_m : ModuleV2)
   (orig_f : FunctionV2) (func_cert : magnetite_v2_validator.ir_opt.OptFuncCert)
@@ -6694,10 +6706,12 @@ def magnetite_v2_validator.ir_opt.resolve_edge_hops_at
                 ok (none, arena1)
               | magnetite_v2_validator.ir_opt.CanonTerm.Return _ =>
                 ok (none, arena1)
+              | magnetite_v2_validator.ir_opt.CanonTerm.Trap =>
+                ok (none, arena1)
 partial_fixpoint
 
 /-- [magnetite_v2_validator::ir_opt::lookup_live_opt_block]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1439:0-1449:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1438:0-1448:1 -/
 def magnetite_v2_validator.ir_opt.lookup_live_opt_block
   (func_cert : magnetite_v2_validator.ir_opt.OptFuncCert)
   (orig_block : Std.U32) :
@@ -6718,7 +6732,7 @@ def magnetite_v2_validator.ir_opt.lookup_live_opt_block
       ok (some opt_block)
 
 /-- [magnetite_v2_validator::ir_opt::remap_orig_term]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1451:0-1544:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1450:0-1550:1 -/
 def magnetite_v2_validator.ir_opt.remap_orig_term
   (arena : magnetite_v2_validator.ir_opt.SymArena) (orig_m : ModuleV2)
   (orig_f : FunctionV2) (func_cert : magnetite_v2_validator.ir_opt.OptFuncCert)
@@ -6799,9 +6813,18 @@ def magnetite_v2_validator.ir_opt.remap_orig_term
       then ok (some orig_term, arena)
       else ok (none, arena)
     else ok (none, arena)
+  | magnetite_v2_validator.ir_opt.CanonTerm.Trap =>
+    let b ← core.slice.Slice.is_empty edge1_hops
+    if b
+    then
+      let b1 ← core.slice.Slice.is_empty edge2_hops
+      if b1
+      then ok (some magnetite_v2_validator.ir_opt.CanonTerm.Trap, arena)
+      else ok (none, arena)
+    else ok (none, arena)
 
 /-- [magnetite_v2_validator::ir_opt::check_param_types_match_at]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1546:0-1568:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1552:0-1574:1 -/
 def magnetite_v2_validator.ir_opt.check_param_types_match_at
   (f1 : FunctionV2) (p1 : Slice Std.U32) (f2 : FunctionV2) (p2 : Slice Std.U32)
   (i : Std.Usize) :
@@ -6845,7 +6868,7 @@ def magnetite_v2_validator.ir_opt.check_param_types_match_at
 partial_fixpoint
 
 /-- [magnetite_v2_validator::ir_opt::validate_opt_live_block]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1570:0-1617:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1576:0-1623:1 -/
 def magnetite_v2_validator.ir_opt.validate_opt_live_block
   (orig_m : ModuleV2) (orig_f : FunctionV2) (orig_b : BlockV2)
   (opt_m : ModuleV2) (opt_f : FunctionV2)
@@ -6918,7 +6941,7 @@ def magnetite_v2_validator.ir_opt.validate_opt_live_block
         else ok false
 
 /-- [magnetite_v2_validator::ir_opt::slice_contains_usize]: loop body 0:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1621:4-1628:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1627:4-1634:1 -/
 @[rust_loop_body]
 def magnetite_v2_validator.ir_opt.slice_contains_usize_loop.body
   (xs : Slice Std.U32) (target : Std.Usize) (i : Std.Usize) :
@@ -6936,7 +6959,7 @@ def magnetite_v2_validator.ir_opt.slice_contains_usize_loop.body
   else ok (done false)
 
 /-- [magnetite_v2_validator::ir_opt::slice_contains_usize]: loop 0:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1621:4-1628:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1627:4-1634:1 -/
 @[rust_loop]
 def magnetite_v2_validator.ir_opt.slice_contains_usize_loop
   (xs : Slice Std.U32) (target : Std.Usize) (i : Std.Usize) : Result Bool := do
@@ -6946,14 +6969,14 @@ def magnetite_v2_validator.ir_opt.slice_contains_usize_loop
     i
 
 /-- [magnetite_v2_validator::ir_opt::slice_contains_usize]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1619:0-1628:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1625:0-1634:1 -/
 @[reducible]
 def magnetite_v2_validator.ir_opt.slice_contains_usize
   (xs : Slice Std.U32) (target : Std.Usize) : Result Bool := do
   magnetite_v2_validator.ir_opt.slice_contains_usize_loop xs target 0#usize
 
 /-- [magnetite_v2_validator::ir_opt::is_hop_referenced_in_live_rules]: loop body 0:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1632:4-1648:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1638:4-1654:1 -/
 @[rust_loop_body]
 def magnetite_v2_validator.ir_opt.is_hop_referenced_in_live_rules_loop.body
   (func_cert : magnetite_v2_validator.ir_opt.OptFuncCert) (bi : Std.Usize)
@@ -6989,7 +7012,7 @@ def magnetite_v2_validator.ir_opt.is_hop_referenced_in_live_rules_loop.body
   else ok (done false)
 
 /-- [magnetite_v2_validator::ir_opt::is_hop_referenced_in_live_rules]: loop 0:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1632:4-1648:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1638:4-1654:1 -/
 @[rust_loop]
 def magnetite_v2_validator.ir_opt.is_hop_referenced_in_live_rules_loop
   (func_cert : magnetite_v2_validator.ir_opt.OptFuncCert) (bi : Std.Usize)
@@ -7003,7 +7026,7 @@ def magnetite_v2_validator.ir_opt.is_hop_referenced_in_live_rules_loop
     j
 
 /-- [magnetite_v2_validator::ir_opt::is_hop_referenced_in_live_rules]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1630:0-1648:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1636:0-1654:1 -/
 @[reducible]
 def magnetite_v2_validator.ir_opt.is_hop_referenced_in_live_rules
   (func_cert : magnetite_v2_validator.ir_opt.OptFuncCert) (bi : Std.Usize) :
@@ -7013,7 +7036,7 @@ def magnetite_v2_validator.ir_opt.is_hop_referenced_in_live_rules
     bi 0#usize
 
 /-- [magnetite_v2_validator::ir_opt::validate_opt_block_rule]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1650:0-1680:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1656:0-1686:1 -/
 def magnetite_v2_validator.ir_opt.validate_opt_block_rule
   (orig_m : ModuleV2) (orig_f : FunctionV2) (opt_m : ModuleV2)
   (opt_f : FunctionV2) (func_cert : magnetite_v2_validator.ir_opt.OptFuncCert)
@@ -7039,7 +7062,7 @@ def magnetite_v2_validator.ir_opt.validate_opt_block_rule
       opt_m opt_f func_cert opt_block s s1
 
 /-- [magnetite_v2_validator::ir_opt::validate_opt_blocks_at]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1682:0-1707:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1688:0-1713:1 -/
 def magnetite_v2_validator.ir_opt.validate_opt_blocks_at
   (orig_m : ModuleV2) (orig_f : FunctionV2) (opt_m : ModuleV2)
   (opt_f : FunctionV2) (func_cert : magnetite_v2_validator.ir_opt.OptFuncCert)
@@ -7069,7 +7092,7 @@ def magnetite_v2_validator.ir_opt.validate_opt_blocks_at
 partial_fixpoint
 
 /-- [magnetite_v2_validator::ir_opt::validate_opt_funcs_at]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1709:0-1738:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1715:0-1744:1 -/
 def magnetite_v2_validator.ir_opt.validate_opt_funcs_at
   (orig_m : ModuleV2) (opt_m : ModuleV2)
   (cert : magnetite_v2_validator.ir_opt.OptCert) (fi : Std.Usize) :
@@ -7138,7 +7161,7 @@ def magnetite_v2_validator.ir_opt.validate_opt_funcs_at
 partial_fixpoint
 
 /-- [magnetite_v2_validator::ir_opt::validate_ir_opt]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1748:0-1760:1
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1754:0-1766:1
     Visibility: public -/
 def magnetite_v2_validator.ir_opt.validate_ir_opt
   (orig : ModuleV2) (opt : ModuleV2)
@@ -7173,7 +7196,7 @@ def magnetite_v2_validator.ir_opt.validate_ir_opt
   else ok false
 
 /-- [magnetite_v2_validator::ir_opt::classify_orig_brif_cond]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1764:0-1821:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1770:0-1827:1 -/
 def magnetite_v2_validator.ir_opt.classify_orig_brif_cond
   (orig_m : ModuleV2) (orig_f : FunctionV2) (orig_b : BlockV2) :
   Result (Option magnetite_v2_validator.ir_opt.IrBranchOutcome)
@@ -7282,7 +7305,7 @@ def magnetite_v2_validator.ir_opt.classify_orig_brif_cond
   | TermV2.Trap => ok none
 
 /-- [magnetite_v2_validator::ir_opt::is_brif_term]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1823:0-1831:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1829:0-1837:1 -/
 def magnetite_v2_validator.ir_opt.is_brif_term
   (term : TermV2) : Result Bool := do
   match term with
@@ -7292,7 +7315,7 @@ def magnetite_v2_validator.ir_opt.is_brif_term
   | TermV2.Trap => ok false
 
 /-- [magnetite_v2_validator::ir_opt::classify_block_brif_rule]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1833:0-1862:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1839:0-1868:1 -/
 def magnetite_v2_validator.ir_opt.classify_block_brif_rule
   (orig : ModuleV2) (orig_f : FunctionV2) (orig_b : BlockV2)
   (opt_f : FunctionV2) (rule : magnetite_v2_validator.ir_opt.OptBlockRule) :
@@ -7340,7 +7363,7 @@ def magnetite_v2_validator.ir_opt.classify_block_brif_rule
               magnetite_v2_validator.ir_opt.IrBranchOutcome.SameTargetFolded)
 
 /-- [magnetite_v2_validator::ir_opt::extract_ir_branches_blocks_at]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1864:0-1899:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1870:0-1905:1 -/
 def magnetite_v2_validator.ir_opt.extract_ir_branches_blocks_at
   (orig : ModuleV2) (opt : ModuleV2)
   (fcert : magnetite_v2_validator.ir_opt.OptFuncCert) (fi : Std.Usize)
@@ -7398,7 +7421,7 @@ def magnetite_v2_validator.ir_opt.extract_ir_branches_blocks_at
 partial_fixpoint
 
 /-- [magnetite_v2_validator::ir_opt::extract_ir_branches_funcs_at]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1901:0-1918:1 -/
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1907:0-1924:1 -/
 def magnetite_v2_validator.ir_opt.extract_ir_branches_funcs_at
   (orig : ModuleV2) (opt : ModuleV2)
   (cert : magnetite_v2_validator.ir_opt.OptCert) (fi : Std.Usize)
@@ -7433,7 +7456,7 @@ def magnetite_v2_validator.ir_opt.extract_ir_branches_funcs_at
 partial_fixpoint
 
 /-- [magnetite_v2_validator::ir_opt::extract_ir_branch_provenance]:
-    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1922:0-1931:1
+    Source: 'crates/magnetite-v2-validator/src/ir_opt.rs', lines 1928:0-1937:1
     Visibility: public -/
 def magnetite_v2_validator.ir_opt.extract_ir_branch_provenance
   (orig : ModuleV2) (opt : ModuleV2)
@@ -7878,7 +7901,7 @@ def magnetite_v2_validator.rv32i_isa.encode_instr
 def magnetite_v2_validator.rv32i_isa.REG_SP : Std.U8 := 2#u8
 
 /-- [magnetite_v2_validator::rv32i_val::check_epilogue_restores_at]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 2159:0-2184:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 2163:0-2188:1 -/
 def magnetite_v2_validator.rv32i_val.check_epilogue_restores_at
   (prog : Slice magnetite_v2_validator.rv32i_isa.Rv32iInstr)
   (saved_regs : Slice Std.U8) (frame_bytes : Std.U32) (base_idx : Std.Usize)
@@ -7934,7 +7957,7 @@ inductive magnetite_v2_validator.rv32i_val.MachEffect where
   magnetite_v2_validator.rv32i_val.MachEffect
 
 /-- [magnetite_v2_validator::rv32i_val::SymMachState]
-    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1352:0-1356:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1356:0-1360:1 -/
 structure magnetite_v2_validator.rv32i_val.SymMachState where
   regs : alloc.vec.Vec Std.U32
   spills : alloc.vec.Vec Std.U32
@@ -7956,7 +7979,7 @@ inductive magnetite_v2_validator.rv32i_val.ValLoc where
 | Spill64 : Std.U32 → magnetite_v2_validator.rv32i_val.ValLoc
 
 /-- [magnetite_v2_validator::rv32i_val::check_locs_match_pairs_at]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 2041:0-2087:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 2045:0-2091:1 -/
 def magnetite_v2_validator.rv32i_val.check_locs_match_pairs_at
   (st : magnetite_v2_validator.rv32i_val.SymMachState)
   (locs : Slice magnetite_v2_validator.rv32i_val.ValLoc)
@@ -8153,7 +8176,7 @@ def magnetite_v2_validator.rv32i_val.get_sym32
     ok (some s)
 
 /-- [magnetite_v2_validator::rv32i_val::is_opt_mem_base]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1704:0-1712:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1708:0-1716:1 -/
 def magnetite_v2_validator.rv32i_val.is_opt_mem_base
   (arena : magnetite_v2_validator.rv32i_val.Sym32Arena)
   (opt_id : Option Std.U32) :
@@ -8341,7 +8364,7 @@ def magnetite_v2_validator.rv32i_val.c32
 def magnetite_v2_validator.rv32i_isa.REG_ZERO : Std.U8 := 0#u8
 
 /-- [magnetite_v2_validator::rv32i_val::read_sym_reg]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1399:0-1412:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1403:0-1416:1 -/
 def magnetite_v2_validator.rv32i_val.read_sym_reg
   (arena : magnetite_v2_validator.rv32i_val.Sym32Arena)
   (st : magnetite_v2_validator.rv32i_val.SymMachState) (r : Std.U8) :
@@ -8366,7 +8389,7 @@ def magnetite_v2_validator.rv32i_val.read_sym_reg
       else ok (some v, arena)
 
 /-- [magnetite_v2_validator::rv32i_val::read_abi_call_args_at]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1477:0-1496:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1481:0-1500:1 -/
 def magnetite_v2_validator.rv32i_val.read_abi_call_args_at
   (arena : magnetite_v2_validator.rv32i_val.Sym32Arena)
   (st : magnetite_v2_validator.rv32i_val.SymMachState) (start_reg : Std.U8)
@@ -8391,7 +8414,7 @@ def magnetite_v2_validator.rv32i_val.read_abi_call_args_at
 partial_fixpoint
 
 /-- [magnetite_v2_validator::rv32i_val::func_arg_word_count_at]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1463:0-1475:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1467:0-1479:1 -/
 def magnetite_v2_validator.rv32i_val.func_arg_word_count_at
   (f : FunctionV2) (params : Slice Std.U32) (i : Std.Usize) (acc : Std.U32) :
   Result (Option Std.U32)
@@ -8439,7 +8462,7 @@ structure magnetite_v2_validator.rv32i_val.Rv32iFuncPlan where
   blocks : alloc.vec.Vec magnetite_v2_validator.rv32i_val.Rv32iBlockPlan
 
 /-- [magnetite_v2_validator::rv32i_val::find_callee_by_entry_at]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1453:0-1461:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1457:0-1465:1 -/
 def magnetite_v2_validator.rv32i_val.find_callee_by_entry_at
   (funcs : Slice magnetite_v2_validator.rv32i_val.Rv32iFuncPlan)
   (target_idx : Std.U32) (i : Std.Usize) :
@@ -8541,7 +8564,7 @@ def magnetite_v2_validator.rv32i_isa.is_caller_saved_reg
         else ok false
 
 /-- [magnetite_v2_validator::rv32i_val::clobber_caller_saved_at]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1420:0-1428:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1424:0-1432:1 -/
 def magnetite_v2_validator.rv32i_val.clobber_caller_saved_at
   (regs : Slice Std.U32) (r : Std.Usize) : Result (Slice Std.U32) := do
   let i := Slice.len regs
@@ -8590,7 +8613,7 @@ def magnetite_v2_validator.rv32i_isa.sext21
 def magnetite_v2_validator.rv32i_isa.REG_A1 : Std.U8 := 11#u8
 
 /-- [magnetite_v2_validator::rv32i_val::sym_step_call]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1735:0-1800:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1739:0-1804:1 -/
 def magnetite_v2_validator.rv32i_val.sym_step_call
   (arena : magnetite_v2_validator.rv32i_val.Sym32Arena) (m : ModuleV2)
   (plan : magnetite_v2_validator.rv32i_val.Rv32iPlan) (prog_len : Std.Usize)
@@ -8761,7 +8784,7 @@ def magnetite_v2_validator.rv32i_val.sym_step_call
   else ok (false, arena, st)
 
 /-- [magnetite_v2_validator::rv32i_val::extract_mem_offset]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1431:0-1451:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1435:0-1455:1 -/
 def magnetite_v2_validator.rv32i_val.extract_mem_offset
   (arena : magnetite_v2_validator.rv32i_val.Sym32Arena) (addr_sym : Std.U32) :
   Result ((Option Std.U32) × magnetite_v2_validator.rv32i_val.Sym32Arena)
@@ -9608,7 +9631,7 @@ def magnetite_v2_validator.rv32i_isa.sext12
   else ok (imm12 &&& 4095#u32)
 
 /-- [magnetite_v2_validator::rv32i_val::sym_step_mem_store]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1632:0-1665:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1636:0-1669:1 -/
 def magnetite_v2_validator.rv32i_val.sym_step_mem_store
   (arena : magnetite_v2_validator.rv32i_val.Sym32Arena) (has_mem : Bool)
   (allow_effects : Bool) (width : MemWidth) (rs1 : Std.U8) (rs2 : Std.U8)
@@ -9649,7 +9672,7 @@ def magnetite_v2_validator.rv32i_val.sym_step_mem_store
   else ok (false, arena, st)
 
 /-- [magnetite_v2_validator::rv32i_val::sym_step_sw]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1667:0-1702:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1671:0-1706:1 -/
 def magnetite_v2_validator.rv32i_val.sym_step_sw
   (arena : magnetite_v2_validator.rv32i_val.Sym32Arena) (has_mem : Bool)
   (allow_effects : Bool) (rs1 : Std.U8) (rs2 : Std.U8) (imm12 : Std.U32)
@@ -9687,7 +9710,7 @@ def magnetite_v2_validator.rv32i_val.sym_step_sw
       allow_effects MemWidth.Word rs1 rs2 imm12 st
 
 /-- [magnetite_v2_validator::rv32i_val::write_sym_reg]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1414:0-1418:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1418:0-1422:1 -/
 def magnetite_v2_validator.rv32i_val.write_sym_reg
   (st : magnetite_v2_validator.rv32i_val.SymMachState) (rd : Std.U8)
   (v : Std.U32) :
@@ -9709,7 +9732,7 @@ def magnetite_v2_validator.rv32i_val.write_sym_reg
   else ok st
 
 /-- [magnetite_v2_validator::rv32i_val::reg_in_list_at]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1358:0-1366:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1362:0-1370:1 -/
 def magnetite_v2_validator.rv32i_val.reg_in_list_at
   (list : Slice Std.U8) (r : Std.U8) (i : Std.Usize) : Result Bool := do
   let i1 := Slice.len list
@@ -9776,7 +9799,7 @@ def magnetite_v2_validator.rv32i_isa.REG_TP : Std.U8 := 4#u8
 def magnetite_v2_validator.rv32i_isa.REG_GP : Std.U8 := 3#u8
 
 /-- [magnetite_v2_validator::rv32i_val::reg_writable]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1382:0-1397:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1386:0-1401:1 -/
 def magnetite_v2_validator.rv32i_val.reg_writable
   (rd : Std.U8) (saved_regs : Slice Std.U8) (has_mem : Bool) (allow_s11 : Bool)
   :
@@ -9832,7 +9855,7 @@ def magnetite_v2_validator.rv32i_val.reg_writable
                 else ok true
 
 /-- [magnetite_v2_validator::rv32i_val::sym_step_mem_load]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1549:0-1584:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1553:0-1588:1 -/
 def magnetite_v2_validator.rv32i_val.sym_step_mem_load
   (arena : magnetite_v2_validator.rv32i_val.Sym32Arena)
   (fplan : magnetite_v2_validator.rv32i_val.Rv32iFuncPlan) (has_mem : Bool)
@@ -9884,7 +9907,7 @@ def magnetite_v2_validator.rv32i_val.sym_step_mem_load
   else ok (false, arena, st)
 
 /-- [magnetite_v2_validator::rv32i_val::sym_step_lw]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1586:0-1630:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1590:0-1634:1 -/
 def magnetite_v2_validator.rv32i_val.sym_step_lw
   (arena : magnetite_v2_validator.rv32i_val.Sym32Arena)
   (fplan : magnetite_v2_validator.rv32i_val.Rv32iFuncPlan) (has_mem : Bool)
@@ -9928,7 +9951,7 @@ def magnetite_v2_validator.rv32i_val.sym_step_lw
   else ok (false, arena, st)
 
 /-- [magnetite_v2_validator::rv32i_val::sym_step_ri]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1525:0-1547:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1529:0-1551:1 -/
 def magnetite_v2_validator.rv32i_val.sym_step_ri
   (arena : magnetite_v2_validator.rv32i_val.Sym32Arena)
   (fplan : magnetite_v2_validator.rv32i_val.Rv32iFuncPlan) (has_mem : Bool)
@@ -9956,7 +9979,7 @@ def magnetite_v2_validator.rv32i_val.sym_step_ri
   else ok (false, arena, st)
 
 /-- [magnetite_v2_validator::rv32i_val::sym_step_rr]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1498:0-1523:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1502:0-1527:1 -/
 def magnetite_v2_validator.rv32i_val.sym_step_rr
   (arena : magnetite_v2_validator.rv32i_val.Sym32Arena)
   (fplan : magnetite_v2_validator.rv32i_val.Rv32iFuncPlan) (has_mem : Bool)
@@ -9988,7 +10011,7 @@ def magnetite_v2_validator.rv32i_val.sym_step_rr
   else ok (false, arena, st)
 
 /-- [magnetite_v2_validator::rv32i_val::sym_step_instr]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1803:0-1912:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1807:0-1916:1 -/
 def magnetite_v2_validator.rv32i_val.sym_step_instr
   (arena : magnetite_v2_validator.rv32i_val.Sym32Arena) (m : ModuleV2)
   (plan : magnetite_v2_validator.rv32i_val.Rv32iPlan)
@@ -10140,7 +10163,7 @@ def magnetite_v2_validator.rv32i_val.sym_step_instr
       rd imm21 allow_effects st
 
 /-- [magnetite_v2_validator::rv32i_val::sym_exec_range_at]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1914:0-1957:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1918:0-1961:1 -/
 def magnetite_v2_validator.rv32i_val.sym_exec_range_at
   (arena : magnetite_v2_validator.rv32i_val.Sym32Arena) (m : ModuleV2)
   (plan : magnetite_v2_validator.rv32i_val.Rv32iPlan)
@@ -10221,7 +10244,7 @@ def magnetite_v2_validator.rv32i_isa.as_jal_zero_imm
     else ok none
 
 /-- [magnetite_v2_validator::rv32i_val::check_edge_jump]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1714:0-1733:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1718:0-1737:1 -/
 def magnetite_v2_validator.rv32i_val.check_edge_jump
   (prog : Slice magnetite_v2_validator.rv32i_isa.Rv32iInstr)
   (start : Std.Usize) («end» : Std.Usize) (target_start : Std.Usize) :
@@ -10245,7 +10268,7 @@ def magnetite_v2_validator.rv32i_val.check_edge_jump
   else ok («end», «end» = target_start)
 
 /-- [magnetite_v2_validator::rv32i_val::validate_edge_slice]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 2090:0-2130:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 2094:0-2134:1 -/
 def magnetite_v2_validator.rv32i_val.validate_edge_slice
   (arena : magnetite_v2_validator.rv32i_val.Sym32Arena) (m : ModuleV2)
   (plan : magnetite_v2_validator.rv32i_val.Rv32iPlan)
@@ -10298,7 +10321,7 @@ def magnetite_v2_validator.rv32i_val.validate_edge_slice
         else ok (false, arena)
 
 /-- [magnetite_v2_validator::rv32i_val::check_loc_valid]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1959:0-1980:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1963:0-1984:1 -/
 def magnetite_v2_validator.rv32i_val.check_loc_valid
   (loc : magnetite_v2_validator.rv32i_val.ValLoc) (ty : IntTy)
   (fplan : magnetite_v2_validator.rv32i_val.Rv32iFuncPlan) (has_mem : Bool) :
@@ -10348,7 +10371,7 @@ def magnetite_v2_validator.rv32i_val.check_loc_valid
     else ok false
 
 /-- [magnetite_v2_validator::rv32i_val::init_param_locs_at]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1982:0-2039:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1986:0-2043:1 -/
 def magnetite_v2_validator.rv32i_val.init_param_locs_at
   (arena : magnetite_v2_validator.rv32i_val.Sym32Arena) (f : FunctionV2)
   (fplan : magnetite_v2_validator.rv32i_val.Rv32iFuncPlan)
@@ -11939,7 +11962,7 @@ structure magnetite_v2_validator.rv32i_val.IrBlockSym where
   cond_sym : Std.U32
 
 /-- [magnetite_v2_validator::rv32i_val::lower_ir_block_sym]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1238:0-1348:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1238:0-1352:1 -/
 def magnetite_v2_validator.rv32i_val.lower_ir_block_sym
   (arena : magnetite_v2_validator.rv32i_val.Sym32Arena) (m : ModuleV2)
   (f : FunctionV2) (block : BlockV2) :
@@ -12073,7 +12096,15 @@ def magnetite_v2_validator.rv32i_val.lower_ir_block_sym
                 cond_sym := zero
               }, arena3)
           else ok (none, arena3)
-      | TermV2.Trap => ok (none, arena3)
+      | TermV2.Trap =>
+        ok (some
+          {
+            effects := st.effects,
+            ret_pair := (zero, zero),
+            edge1_pairs := (alloc.vec.Vec.new (Std.U32 × Std.U32)),
+            edge2_pairs := (alloc.vec.Vec.new (Std.U32 × Std.U32)),
+            cond_sym := zero
+          }, arena3)
     else ok (none, arena2)
   else ok (none, arena1)
 
@@ -12293,7 +12324,7 @@ def magnetite_v2_validator.rv32i_isa.sext13
   else ok (imm13 &&& 8191#u32)
 
 /-- [magnetite_v2_validator::rv32i_val::validate_single_rv32i_block]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 2347:0-2563:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 2351:0-2584:1 -/
 def magnetite_v2_validator.rv32i_val.validate_single_rv32i_block
   (m : ModuleV2) (plan : magnetite_v2_validator.rv32i_val.Rv32iPlan)
   (f : FunctionV2) (fplan : magnetite_v2_validator.rv32i_val.Rv32iFuncPlan)
@@ -12669,11 +12700,43 @@ def magnetite_v2_validator.rv32i_val.validate_single_rv32i_block
                         else ok false
                       else ok false
                     else ok false
-                | TermV2.Trap => ok false
+                | TermV2.Trap =>
+                  if «end» <= start
+                  then ok false
+                  else
+                    let trap_idx ← «end» - 1#usize
+                    let (b1, arena3, st1) ←
+                      magnetite_v2_validator.rv32i_val.sym_exec_range_at arena2
+                        m plan fplan prog start trap_idx true false st
+                    if b1
+                    then
+                      let s3 := alloc.vec.Vec.deref st1.effects
+                      let s4 := alloc.vec.Vec.deref s.effects
+                      let b2 ←
+                        magnetite_v2_validator.rv32i_val.mach_effects_eq s3 s4
+                      if b2
+                      then
+                        let i10 := alloc.vec.Vec.len arena3.nodes
+                        let i11 ←
+                          lift (UScalar.cast .Usize
+                            magnetite_v2_validator.rv32i_val.NO_SYM)
+                        if i10 < i11
+                        then
+                          let rii ← Slice.index_usize prog trap_idx
+                          let i12 ←
+                            magnetite_v2_validator.rv32i_isa.encode_instr rii
+                          let i13 ←
+                            magnetite_v2_validator.rv32i_isa.encode_instr
+                              (magnetite_v2_validator.rv32i_isa.Rv32iInstr.Jal
+                              magnetite_v2_validator.rv32i_isa.REG_ZERO 0#u32)
+                          ok (i12 = i13)
+                        else ok false
+                      else ok false
+                    else ok false
               else ok false
 
 /-- [magnetite_v2_validator::rv32i_val::validate_func_blocks_at]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 2565:0-2580:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 2586:0-2601:1 -/
 def magnetite_v2_validator.rv32i_val.validate_func_blocks_at
   (m : ModuleV2) (plan : magnetite_v2_validator.rv32i_val.Rv32iPlan)
   (f : FunctionV2) (fplan : magnetite_v2_validator.rv32i_val.Rv32iFuncPlan)
@@ -12696,7 +12759,7 @@ def magnetite_v2_validator.rv32i_val.validate_func_blocks_at
 partial_fixpoint
 
 /-- [magnetite_v2_validator::rv32i_val::gather_entry_param_pairs_at]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 2220:0-2244:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 2224:0-2248:1 -/
 def magnetite_v2_validator.rv32i_val.gather_entry_param_pairs_at
   (arena : magnetite_v2_validator.rv32i_val.Sym32Arena) (f : FunctionV2)
   (params : Slice Std.U32) (i : Std.Usize)
@@ -12743,7 +12806,7 @@ def magnetite_v2_validator.rv32i_val.gather_entry_param_pairs_at
 partial_fixpoint
 
 /-- [magnetite_v2_validator::rv32i_val::init_abi_entry_params_at]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 2186:0-2218:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 2190:0-2222:1 -/
 def magnetite_v2_validator.rv32i_val.init_abi_entry_params_at
   (arena : magnetite_v2_validator.rv32i_val.Sym32Arena) (f : FunctionV2)
   (params : Slice Std.U32) (i : Std.Usize) (cur_reg : Std.U8)
@@ -12809,7 +12872,7 @@ def magnetite_v2_validator.rv32i_val.init_abi_entry_params_at
 partial_fixpoint
 
 /-- [magnetite_v2_validator::rv32i_val::check_prologue_saves_at]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 2132:0-2157:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 2136:0-2161:1 -/
 def magnetite_v2_validator.rv32i_val.check_prologue_saves_at
   (prog : Slice magnetite_v2_validator.rv32i_isa.Rv32iInstr)
   (saved_regs : Slice Std.U8) (frame_bytes : Std.U32) (base_idx : Std.Usize)
@@ -12845,7 +12908,7 @@ def magnetite_v2_validator.rv32i_val.check_prologue_saves_at
 partial_fixpoint
 
 /-- [magnetite_v2_validator::rv32i_val::check_saved_regs_valid_at]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1368:0-1379:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 1372:0-1383:1 -/
 def magnetite_v2_validator.rv32i_val.check_saved_regs_valid_at
   (saved_regs : Slice Std.U8) (i : Std.Usize) : Result Bool := do
   let i1 := Slice.len saved_regs
@@ -12868,7 +12931,7 @@ def magnetite_v2_validator.rv32i_val.check_saved_regs_valid_at
 partial_fixpoint
 
 /-- [magnetite_v2_validator::rv32i_val::validate_func_prologue]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 2246:0-2345:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 2250:0-2349:1 -/
 def magnetite_v2_validator.rv32i_val.validate_func_prologue
   (m : ModuleV2) (plan : magnetite_v2_validator.rv32i_val.Rv32iPlan)
   (f : FunctionV2) (fplan : magnetite_v2_validator.rv32i_val.Rv32iFuncPlan)
@@ -13301,7 +13364,7 @@ def magnetite_v2_validator.rv32i_val.validate_func_prologue
         else ok false
 
 /-- [magnetite_v2_validator::rv32i_val::validate_plan_funcs_at]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 2582:0-2603:1 -/
+    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 2603:0-2624:1 -/
 def magnetite_v2_validator.rv32i_val.validate_plan_funcs_at
   (m : ModuleV2) (plan : magnetite_v2_validator.rv32i_val.Rv32iPlan)
   (prog : Slice magnetite_v2_validator.rv32i_isa.Rv32iInstr) (fi : Std.Usize) :
@@ -13615,7 +13678,7 @@ def magnetite_v2_validator.rv32i_isa.decode_code_bytes
         (alloc.vec.Vec.new magnetite_v2_validator.rv32i_isa.Rv32iInstr)
 
 /-- [magnetite_v2_validator::rv32i_val::validate_rv32i_v2]:
-    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 2613:0-2628:1
+    Source: 'crates/magnetite-v2-validator/src/rv32i_val.rs', lines 2634:0-2649:1
     Visibility: public -/
 def magnetite_v2_validator.rv32i_val.validate_rv32i_v2
   (m : ModuleV2) (plan : magnetite_v2_validator.rv32i_val.Rv32iPlan)

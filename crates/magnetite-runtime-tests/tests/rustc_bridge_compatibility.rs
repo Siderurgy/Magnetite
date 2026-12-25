@@ -32,6 +32,7 @@ const RV32I_TARGET: &str = "riscv32i-unknown-none-elf";
 const CALLEE_SAVED_REGS: [usize; 12] = [8, 9, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27];
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 static BUILT_BACKEND: OnceLock<PathBuf> = OnceLock::new();
+static CLI_RUN_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn sentinel_for_reg(r: usize) -> u32 {
     0xA500_0000 ^ ((r as u32) * 0x0101_0101) ^ 0x005A_C33C
@@ -109,6 +110,7 @@ struct CompiledFuncMeta {
 struct CompiledRustFixture {
     code_bytes: Vec<u8>,
     mem_size: u32,
+    feature_flags: u32,
     funcs: BTreeMap<String, CompiledFuncMeta>,
 }
 
@@ -197,6 +199,14 @@ fn parse_manifest(json: &str) -> (u32, bool, bool, BTreeMap<String, CompiledFunc
 }
 
 fn compile_rust_fixture(fixture_file: &str, opt_level: &str) -> CompiledRustFixture {
+    compile_rust_fixture_with_flags(fixture_file, opt_level, false)
+}
+
+fn compile_rust_fixture_with_flags(
+    fixture_file: &str,
+    opt_level: &str,
+    overflow_checks: bool,
+) -> CompiledRustFixture {
     let dylib = backend_dylib_path();
     let src = repo_root()
         .join("crates/rustc_codegen_magnetite/fixtures")
@@ -208,8 +218,15 @@ fn compile_rust_fixture(fixture_file: &str, opt_level: &str) -> CompiledRustFixt
     let tmp_dir = std::env::temp_dir().join(format!("magnetite-rustc-bridge-{pid}-{uid}"));
     std::fs::create_dir_all(&tmp_dir).unwrap();
     let out_obj = tmp_dir.join("out.o");
+    let ir_path = tmp_dir.join("out.mni2");
+    let ovf_arg = if overflow_checks {
+        "overflow-checks=on"
+    } else {
+        "overflow-checks=off"
+    };
 
     let out = Command::new("rustc")
+        .env("MAGNETITE_DUMP_IR", ir_path.to_str().unwrap())
         .args([
             &format!("+{NIGHTLY_TOOLCHAIN}"),
             &format!("--target={RV32I_TARGET}"),
@@ -220,7 +237,7 @@ fn compile_rust_fixture(fixture_file: &str, opt_level: &str) -> CompiledRustFixt
             "-C",
             &format!("opt-level={opt_level}"),
             "-C",
-            "overflow-checks=off",
+            ovf_arg,
             "-C",
             "panic=abort",
             "-o",
@@ -232,7 +249,7 @@ fn compile_rust_fixture(fixture_file: &str, opt_level: &str) -> CompiledRustFixt
 
     assert!(
         out.status.success(),
-        "rustc_codegen_magnetite failed on {fixture_file} (-C opt-level={opt_level}):\nstdout={}\nstderr={}",
+        "rustc_codegen_magnetite failed on {fixture_file} (-C opt-level={opt_level} -C {ovf_arg}):\nstdout={}\nstderr={}",
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
@@ -248,6 +265,15 @@ fn compile_rust_fixture(fixture_file: &str, opt_level: &str) -> CompiledRustFixt
         elf_bytes, primary_bytes,
         "primary -o output must match .rv32i.o byte-for-byte"
     );
+    let ir_bytes = std::fs::read(&ir_path).expect("missing MAGNETITE_DUMP_IR output");
+    let decoded_ir = magnetite_ir_v2::decode_module_v2(&ir_bytes)
+        .expect("dumped .mni2 must decode cleanly");
+    assert_eq!(
+        magnetite_ir_v2::encode_module_v2(&decoded_ir),
+        ir_bytes,
+        "dumped .mni2 must round-trip canonically"
+    );
+    let feature_flags = decoded_ir.feature_flags;
     let manifest_json = std::fs::read_to_string(&manifest_path).expect("missing .manifest.json");
     let _ = std::fs::remove_dir_all(&tmp_dir);
 
@@ -315,6 +341,7 @@ fn compile_rust_fixture(fixture_file: &str, opt_level: &str) -> CompiledRustFixt
     CompiledRustFixture {
         code_bytes,
         mem_size,
+        feature_flags,
         funcs,
     }
 }
@@ -463,12 +490,15 @@ fn run_on_rrs(
     args: &[u64],
     init_mem: &[u8],
 ) -> (u64, Vec<u8>) {
-    const RAM_SIZE: usize = 64 * 1024;
     const BASE_PC: u32 = 0x1000;
     const RETURN_PC: u32 = 0x0200;
-    const INIT_SP: u32 = 0x8000;
     const STACK_BUDGET: u32 = 0x2000;
-    const MEM_BASE: u32 = 0xA000;
+
+    let code_span = ((fixture.code_bytes.len() as u32 + 0xFFF) & !0xFFF).max(0x4000);
+    let init_sp = BASE_PC + code_span + 0x3000;
+    let mem_base = init_sp + 0x2000;
+    let mem_span = ((fixture.mem_size + 0xFFF) & !0xFFF).max(0x2000);
+    let ram_size = (mem_base + mem_span) as usize;
 
     let meta = fixture
         .funcs
@@ -476,18 +506,18 @@ fn run_on_rrs(
         .unwrap_or_else(|| panic!("function `{func_name}` missing from manifest"));
     assert_eq!(meta.entry_byte_offset, meta.entry_idx * 4);
 
-    let mut ram = RecordingRam::new_with_canaries(RAM_SIZE);
+    let mut ram = RecordingRam::new_with_canaries(ram_size);
     ram.load_bytes_untracked(BASE_PC, &fixture.code_bytes);
     if fixture.mem_size > 0 {
         assert_eq!(init_mem.len(), fixture.mem_size as usize);
-        ram.load_bytes_untracked(MEM_BASE, init_mem);
+        ram.load_bytes_untracked(mem_base, init_mem);
     }
 
-    let abi_args = pack_abi_args(fixture.mem_size, &meta.param_types, args, MEM_BASE);
+    let abi_args = pack_abi_args(fixture.mem_size, &meta.param_types, args, mem_base);
     let mut hart = HartState::new();
     hart.pc = BASE_PC + meta.entry_byte_offset;
     hart.registers[1] = RETURN_PC;
-    hart.registers[2] = INIT_SP;
+    hart.registers[2] = init_sp;
     for (i, &w) in abi_args.iter().enumerate() {
         hart.registers[10 + i] = w;
     }
@@ -513,7 +543,7 @@ fn run_on_rrs(
 
     assert_eq!(hart.registers[0], 0);
     assert_eq!(hart.registers[1], RETURN_PC);
-    assert_eq!(hart.registers[2], INIT_SP);
+    assert_eq!(hart.registers[2], init_sp);
     for &r in &CALLEE_SAVED_REGS {
         assert_eq!(
             hart.registers[r],
@@ -522,13 +552,13 @@ fn run_on_rrs(
         );
     }
 
-    let stack_low = INIT_SP - STACK_BUDGET;
-    let mem_end = MEM_BASE + fixture.mem_size;
+    let stack_low = init_sp - STACK_BUDGET;
+    let mem_end = mem_base + fixture.mem_size;
     for &(addr, width) in &ram.writes {
         for b in 0..width as u32 {
             let ba = addr + b;
-            let in_stack = ba >= stack_low && ba < INIT_SP;
-            let in_mem = fixture.mem_size > 0 && ba >= MEM_BASE && ba < mem_end;
+            let in_stack = ba >= stack_low && ba < init_sp;
+            let in_mem = fixture.mem_size > 0 && ba >= mem_base && ba < mem_end;
             assert!(
                 in_stack || in_mem,
                 "rrs-lib: illegal write at 0x{ba:08X} in `{func_name}`"
@@ -547,7 +577,7 @@ fn run_on_rrs(
         magnetite_ir_v2::mask_val(meta.ret_ty, hart.registers[10] as u64)
     };
     let final_mem = if fixture.mem_size > 0 {
-        ram.data[MEM_BASE as usize..mem_end as usize].to_vec()
+        ram.data[mem_base as usize..mem_end as usize].to_vec()
     } else {
         Vec::new()
     };
@@ -692,19 +722,19 @@ fn run_on_sail(
 ) -> (u64, Vec<u8>) {
     const BASE_VADDR: u32 = 0x8000_0000;
     const CODE_OFF: u32 = 0x0000;
-    const HARNESS_OFF: u32 = 0x4000;
-    const STACK_TOP_OFF: u32 = 0x8000;
-    const SIG_OFF: u32 = 0x9000;
-    const IMAGE_SIZE: usize = 0xC000;
+    let harness_off: u32 = ((fixture.code_bytes.len() as u32 + 0xFFF) & !0xFFF).max(0x4000);
+    let stack_top_off: u32 = harness_off + 0x4000;
+    let sig_off: u32 = harness_off + 0x5000;
+    let mem_aligned = ((fixture.mem_size + 3) / 4) * 4;
+    let image_size: usize = (sig_off + 0x1000 + mem_aligned) as usize;
 
     let meta = fixture.funcs.get(func_name).unwrap();
-    let mem_aligned = ((fixture.mem_size + 3) / 4) * 4;
-    let lin_mem_off: u32 = SIG_OFF + 64;
+    let lin_mem_off: u32 = sig_off + 64;
     let lin_mem_vaddr = BASE_VADDR + lin_mem_off;
-    let sig_start = BASE_VADDR + SIG_OFF;
+    let sig_start = BASE_VADDR + sig_off;
     let sig_end = BASE_VADDR + lin_mem_off + mem_aligned;
 
-    let mut image = vec![0u8; IMAGE_SIZE];
+    let mut image = vec![0u8; image_size];
     image[CODE_OFF as usize..CODE_OFF as usize + fixture.code_bytes.len()]
         .copy_from_slice(&fixture.code_bytes);
     if fixture.mem_size > 0 {
@@ -714,14 +744,14 @@ fn run_on_sail(
 
     let abi_args = pack_abi_args(fixture.mem_size, &meta.param_types, args, lin_mem_vaddr);
     let mut words: Vec<u32> = Vec::new();
-    emit_li(&mut words, 2, BASE_VADDR + STACK_TOP_OFF);
+    emit_li(&mut words, 2, BASE_VADDR + stack_top_off);
     for &r in &CALLEE_SAVED_REGS {
         emit_li(&mut words, r as u32, sentinel_for_reg(r));
     }
     for (i, &w) in abi_args.iter().enumerate() {
         emit_li(&mut words, 10 + i as u32, w);
     }
-    let call_pc = BASE_VADDR + HARNESS_OFF + (words.len() as u32) * 4;
+    let call_pc = BASE_VADDR + harness_off + (words.len() as u32) * 4;
     let target_pc = BASE_VADDR + CODE_OFF + meta.entry_byte_offset;
     words.push(enc_jal(1, (target_pc as i64 - call_pc as i64) as i32));
     let expected_ra = call_pc + 4;
@@ -734,17 +764,17 @@ fn run_on_sail(
     for (i, &r) in CALLEE_SAVED_REGS.iter().enumerate() {
         words.push(enc_sw(5, r as u32, 16 + (i as i32) * 4));
     }
-    let stop_pc = BASE_VADDR + HARNESS_OFF + (words.len() as u32) * 4;
+    let stop_pc = BASE_VADDR + harness_off + (words.len() as u32) * 4;
     words.push(enc_jal(0, 0));
 
     for (i, &w) in words.iter().enumerate() {
-        let p = HARNESS_OFF as usize + i * 4;
+        let p = harness_off as usize + i * 4;
         image[p..p + 4].copy_from_slice(&w.to_le_bytes());
     }
 
     let elf_bytes = build_sail_exec_elf32(
         BASE_VADDR,
-        BASE_VADDR + HARNESS_OFF,
+        BASE_VADDR + harness_off,
         &image,
         sig_start,
         sig_end,
@@ -804,7 +834,7 @@ fn run_on_sail(
     let a1 = sig_words[1];
     let sp = sig_words[2];
     let ra = sig_words[3];
-    assert_eq!(sp, BASE_VADDR + STACK_TOP_OFF, "Sail: sp not restored");
+    assert_eq!(sp, BASE_VADDR + stack_top_off, "Sail: sp not restored");
     assert_eq!(ra, expected_ra, "Sail: ra mismatch");
     for (i, &r) in CALLEE_SAVED_REGS.iter().enumerate() {
         assert_eq!(
@@ -827,6 +857,267 @@ fn run_on_sail(
         final_mem.truncate(fixture.mem_size as usize);
     }
     (ret_val, final_mem)
+}
+
+const JAL_ZERO_SELF_WORD: u32 = 0x0000_006F;
+
+fn run_trap_on_rrs(
+    fixture: &CompiledRustFixture,
+    func_name: &str,
+    args: &[u64],
+    init_mem: &[u8],
+) -> u32 {
+    const BASE_PC: u32 = 0x1000;
+    const RETURN_PC: u32 = 0x0200;
+    const STACK_BUDGET: u32 = 0x2000;
+
+    let code_end = BASE_PC + fixture.code_bytes.len() as u32;
+    let code_span = ((fixture.code_bytes.len() as u32 + 0xFFF) & !0xFFF).max(0x4000);
+    let init_sp = BASE_PC + code_span + 0x3000;
+    let mem_base = init_sp + 0x2000;
+    let mem_span = ((fixture.mem_size + 0xFFF) & !0xFFF).max(0x2000);
+    let ram_size = (mem_base + mem_span) as usize;
+
+    let meta = fixture
+        .funcs
+        .get(func_name)
+        .unwrap_or_else(|| panic!("function `{func_name}` missing from manifest"));
+
+    let mut ram = RecordingRam::new_with_canaries(ram_size);
+    ram.load_bytes_untracked(BASE_PC, &fixture.code_bytes);
+    if fixture.mem_size > 0 {
+        ram.load_bytes_untracked(mem_base, init_mem);
+    }
+
+    let abi_args = pack_abi_args(fixture.mem_size, &meta.param_types, args, mem_base);
+    let mut hart = HartState::new();
+    hart.pc = BASE_PC + meta.entry_byte_offset;
+    hart.registers[1] = RETURN_PC;
+    hart.registers[2] = init_sp;
+    for (i, &w) in abi_args.iter().enumerate() {
+        hart.registers[10 + i] = w;
+    }
+    for &r in &CALLEE_SAVED_REGS {
+        hart.registers[r] = sentinel_for_reg(r);
+    }
+
+    let mut steps = 0usize;
+    let trap_pc = loop {
+        assert!(
+            steps < 200_000,
+            "rrs-lib trap exceeded step limit in `{func_name}` at pc=0x{:08X}",
+            hart.pc
+        );
+        assert_ne!(
+            hart.pc, RETURN_PC,
+            "rrs-lib: `{func_name}`({args:?}) returned instead of trapping"
+        );
+        let cur_pc = hart.pc;
+        if cur_pc >= BASE_PC && cur_pc + 4 <= code_end {
+            let p = cur_pc as usize;
+            let word = u32::from_le_bytes([
+                ram.data[p],
+                ram.data[p + 1],
+                ram.data[p + 2],
+                ram.data[p + 3],
+            ]);
+            if word == JAL_ZERO_SELF_WORD {
+                break cur_pc;
+            }
+        }
+        let mut exec = InstructionExecutor {
+            hart_state: &mut hart,
+            mem: &mut ram,
+        };
+        exec.step()
+            .unwrap_or_else(|e| panic!("rrs-lib faulted in `{func_name}` at pc=0x{cur_pc:08X}: {e:?}"));
+        steps += 1;
+    };
+
+    assert_ne!(trap_pc, RETURN_PC);
+    assert!(trap_pc >= BASE_PC && trap_pc + 4 <= code_end);
+    let parked_regs = hart.registers;
+    let writes_at_trap = ram.writes.len();
+    for _ in 0..3 {
+        let mut exec = InstructionExecutor {
+            hart_state: &mut hart,
+            mem: &mut ram,
+        };
+        exec.step().expect("trap jal x0, 0 must never fault");
+        assert_eq!(hart.pc, trap_pc);
+        assert_eq!(hart.registers, parked_regs);
+        assert_eq!(ram.writes.len(), writes_at_trap);
+    }
+
+    let stack_low = init_sp - STACK_BUDGET;
+    let mem_end = mem_base + fixture.mem_size;
+    for &(addr, width) in &ram.writes {
+        for b in 0..width as u32 {
+            let ba = addr + b;
+            let in_stack = ba >= stack_low && ba < init_sp;
+            let in_mem = fixture.mem_size > 0 && ba >= mem_base && ba < mem_end;
+            assert!(
+                in_stack || in_mem,
+                "rrs-lib trap: illegal write at 0x{ba:08X} in `{func_name}`"
+            );
+        }
+    }
+    assert_eq!(
+        &ram.data[BASE_PC as usize..code_end as usize],
+        fixture.code_bytes.as_slice(),
+        "rrs-lib trap: .text modified in unified RAM"
+    );
+    trap_pc - BASE_PC
+}
+
+fn run_trap_on_sail(
+    fixture: &CompiledRustFixture,
+    func_name: &str,
+    args: &[u64],
+    init_mem: &[u8],
+) -> u32 {
+    const BASE_VADDR: u32 = 0x8000_0000;
+    const CODE_OFF: u32 = 0x0000;
+    let code_start = BASE_VADDR + CODE_OFF;
+    let code_end = code_start + fixture.code_bytes.len() as u32;
+    let harness_off: u32 = ((fixture.code_bytes.len() as u32 + 0xFFF) & !0xFFF).max(0x4000);
+    let stack_top_off: u32 = harness_off + 0x4000;
+    let sig_off: u32 = harness_off + 0x5000;
+    let mem_aligned = ((fixture.mem_size + 3) / 4) * 4;
+    let image_size: usize = (sig_off + 0x1000 + mem_aligned) as usize;
+
+    let meta = fixture.funcs.get(func_name).unwrap();
+    let lin_mem_off: u32 = sig_off + 64;
+    let lin_mem_vaddr = BASE_VADDR + lin_mem_off;
+    let sig_start = lin_mem_vaddr;
+    let sig_end = lin_mem_vaddr + mem_aligned.max(4);
+
+    let mut image = vec![0u8; image_size];
+    image[CODE_OFF as usize..CODE_OFF as usize + fixture.code_bytes.len()]
+        .copy_from_slice(&fixture.code_bytes);
+    if fixture.mem_size > 0 {
+        image[lin_mem_off as usize..lin_mem_off as usize + init_mem.len()]
+            .copy_from_slice(init_mem);
+    }
+
+    let abi_args = pack_abi_args(fixture.mem_size, &meta.param_types, args, lin_mem_vaddr);
+    let mut words: Vec<u32> = Vec::new();
+    emit_li(&mut words, 2, BASE_VADDR + stack_top_off);
+    for &r in &CALLEE_SAVED_REGS {
+        emit_li(&mut words, r as u32, sentinel_for_reg(r));
+    }
+    for (i, &w) in abi_args.iter().enumerate() {
+        emit_li(&mut words, 10 + i as u32, w);
+    }
+    let call_pc = BASE_VADDR + harness_off + (words.len() as u32) * 4;
+    let target_pc = code_start + meta.entry_byte_offset;
+    words.push(enc_jal(1, (target_pc as i64 - call_pc as i64) as i32));
+    let expected_ra = call_pc + 4;
+    let stop_pc = BASE_VADDR + harness_off + (words.len() as u32) * 4;
+    words.push(enc_jal(0, 0));
+
+    for (i, &w) in words.iter().enumerate() {
+        let p = harness_off as usize + i * 4;
+        image[p..p + 4].copy_from_slice(&w.to_le_bytes());
+    }
+
+    let elf_bytes = build_sail_exec_elf32(
+        BASE_VADDR,
+        BASE_VADDR + harness_off,
+        &image,
+        sig_start,
+        sig_end,
+    );
+
+    let uid = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let tmp_dir = std::env::temp_dir().join(format!("magnetite-rustc-trap-sail-{pid}-{uid}"));
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+    let elf_path = tmp_dir.join("test.elf");
+    let trace_path = tmp_dir.join("trace.txt");
+    std::fs::write(&elf_path, &elf_bytes).unwrap();
+
+    let out = Command::new(sail_sim_path())
+        .args([
+            "--rv32",
+            "--stop-at-pc",
+            &format!("0x{stop_pc:08x}"),
+            "--inst-limit",
+            "20000",
+            "--trace-instr",
+            "--trace-exception",
+            "--trace-output",
+            trace_path.to_str().unwrap(),
+            elf_path.to_str().unwrap(),
+        ])
+        .output()
+        .expect("failed to invoke sail_riscv_sim for trap run");
+
+    let trace = std::fs::read_to_string(&trace_path).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+
+    assert!(
+        out.status.success(),
+        "Sail RISC-V trap failed in `{func_name}`: stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let mut executed: Vec<(u32, u32)> = Vec::new();
+    for raw in trace.lines() {
+        let line = raw.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let Some((_, rest)) = line.split_once("]: ") else {
+            panic!("Sail trap in `{func_name}` saw unexpected/exception line: {line}");
+        };
+        let mut toks = rest.split_whitespace();
+        let pc_tok = toks.next().expect("pc token");
+        let word_tok = toks.next().expect("word token");
+        let pc = u32::from_str_radix(pc_tok.trim_start_matches("0x"), 16).unwrap();
+        let word_hex = word_tok
+            .trim_start_matches('(')
+            .trim_end_matches(')')
+            .trim_start_matches("0x");
+        let word = u32::from_str_radix(word_hex, 16).unwrap();
+        executed.push((pc, word));
+    }
+    assert!(
+        executed.len() >= 2,
+        "Sail trap trace too short in `{func_name}` ({} lines)",
+        executed.len()
+    );
+    let (trap_pc, trap_word) = executed[executed.len() - 1];
+    assert_eq!(
+        trap_word, JAL_ZERO_SELF_WORD,
+        "Sail trap in `{func_name}`({args:?}) must park on `jal x0, 0`, got 0x{trap_word:08X} at 0x{trap_pc:08X}"
+    );
+    assert_eq!(executed[executed.len() - 2], (trap_pc, JAL_ZERO_SELF_WORD));
+    assert_ne!(trap_pc, stop_pc);
+    assert_ne!(trap_pc, expected_ra);
+    assert!(
+        trap_pc >= code_start && trap_pc + 4 <= code_end,
+        "Sail trap_pc=0x{trap_pc:08X} outside .text [0x{code_start:08X}, 0x{code_end:08X}) in `{func_name}`"
+    );
+    assert!(
+        !executed.iter().any(|&(pc, _)| pc == stop_pc || pc == expected_ra),
+        "Sail trap in `{func_name}`({args:?}) unexpectedly returned"
+    );
+    trap_pc - code_start
+}
+
+fn assert_dual_engine_trap(
+    fixture: &CompiledRustFixture,
+    func_name: &str,
+    args: &[u64],
+    init_mem: &[u8],
+) {
+    let rrs_off = run_trap_on_rrs(fixture, func_name, args, init_mem);
+    let sail_off = run_trap_on_sail(fixture, func_name, args, init_mem);
+    assert_eq!(
+        rrs_off, sail_off,
+        "Sail and rrs-lib trap offset mismatch in `{func_name}` on args={args:?}"
+    );
 }
 
 fn assert_dual_engine_eq(
@@ -1468,57 +1759,351 @@ fn rustc_bridge_rejects_unsupported_float_cleanly() {
 }
 
 #[test]
-fn rustc_bridge_rejects_mir_assert_cleanly() {
-    let dylib = backend_dylib_path();
-    for (fixture_file, opt_level) in [
-        ("unsupported_assert.rs", "0"),
-        ("unsupported_assert.rs", "2"),
-        ("pure_arith_loops.rs", "0"),
-        // `-C opt-level=0` keeps Rust's division-by-zero `Assert`, so division must fail
-        // closed here instead of emitting a division helper with an unchecked divisor.
-        ("arith_div_rem.rs", "0"),
-    ] {
-        let src = repo_root()
-            .join("crates/rustc_codegen_magnetite/fixtures")
-            .join(fixture_file);
-        let uid = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let pid = std::process::id();
-        let tmp_dir = std::env::temp_dir().join(format!("magnetite-rustc-assert-{pid}-{uid}"));
-        std::fs::create_dir_all(&tmp_dir).unwrap();
-        let out_obj = tmp_dir.join("bad_assert.o");
+fn rustc_bridge_lowers_mir_assert_to_verified_trap_on_sail_and_rrs() {
+    use magnetite_ir_v2::MINI_IR_V2_FEATURE_TRAP;
 
-        let out = Command::new("rustc")
-            .args([
-                &format!("+{NIGHTLY_TOOLCHAIN}"),
-                &format!("--target={RV32I_TARGET}"),
-                "-Z",
-                &format!("codegen-backend={}", dylib.display()),
-                "--crate-type=lib",
-                "--edition=2021",
-                "-C",
-                &format!("opt-level={opt_level}"),
-                "-C",
-                "overflow-checks=on",
-                "-C",
-                "panic=abort",
-                "-o",
-                out_obj.to_str().unwrap(),
-                src.to_str().unwrap(),
-            ])
-            .output()
-            .expect("failed to invoke rustc");
-        let _ = std::fs::remove_dir_all(&tmp_dir);
+    // 1. `unsupported_assert.rs` at opt-level 0 and 2: valid shift returns exact result;
+    //    shift >= 32 traps cleanly at inline `jal x0, 0` inside `.text` on both engines.
+    for opt_level in ["0", "2"] {
+        let fx = compile_rust_fixture_with_flags("unsupported_assert.rs", opt_level, true);
+        assert_eq!(fx.feature_flags, MINI_IR_V2_FEATURE_TRAP);
+        assert_dual_engine_eq(&fx, "shift_with_assert_u32", &[0x1234, 4], &[], 0x12340, &[]);
+        assert_dual_engine_eq(&fx, "shift_with_assert_u32", &[0xDEAD_BEEF, 0], &[], 0xDEAD_BEEF, &[]);
+        assert_dual_engine_trap(&fx, "shift_with_assert_u32", &[0x1234, 32], &[]);
+        assert_dual_engine_trap(&fx, "shift_with_assert_u32", &[1, 33], &[]);
+    }
 
-        assert!(
-            !out.status.success(),
-            "rustc_codegen_magnetite must reject MIR Assert terminator in {fixture_file} with overflow-checks=on"
+    // 2. `pure_arith_loops.rs` at opt-level 0 with `-C overflow-checks=on`: compiles cleanly with
+    //    `feature_flags = MINI_IR_V2_FEATURE_TRAP`. Note: `rotl_mix_u64(1, 2, 0)` does NOT trap
+    //    because `(64 - 0) & 63 == 0`.
+    {
+        let fx = compile_rust_fixture_with_flags("pure_arith_loops.rs", "0", true);
+        assert_eq!(fx.feature_flags, MINI_IR_V2_FEATURE_TRAP);
+        assert_dual_engine_eq(
+            &fx,
+            "rotl_mix_u64",
+            &[1, 2, 0],
+            &[],
+            ref_rust::rotl_mix_u64(1, 2, 0),
+            &[],
         );
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        assert!(
-            stderr.contains("rustc_codegen_magnetite") && stderr.contains("Assert"),
-            "expected clear diagnostic mentioning Assert for {fixture_file}, got:\n{stderr}"
+        assert_dual_engine_eq(
+            &fx,
+            "rotl_mix_u64",
+            &[0x1234_5678_9ABC_DEF0, 0xFEDC_BA98_7654_3210, 13],
+            &[],
+            ref_rust::rotl_mix_u64(0x1234_5678_9ABC_DEF0, 0xFEDC_BA98_7654_3210, 13),
+            &[],
+        );
+        assert_dual_engine_eq(
+            &fx,
+            "mix_step_u64",
+            &[0x1111_2222_3333_4444, 0x5555_6666_7777_8888],
+            &[],
+            ref_rust::mix_step_u64(0x1111_2222_3333_4444, 0x5555_6666_7777_8888),
+            &[],
+        );
+        assert_dual_engine_eq(&fx, "gcd_u32", &[1071, 462], &[], ref_rust::gcd_u32(1071, 462) as u64, &[]);
+    }
+
+    // 3. `arith_div_rem.rs` at opt-level 0 with `-C overflow-checks=on`: MIR keeps constant-divisor
+    //    `Assert`s (hence `feature_flags = MINI_IR_V2_FEATURE_TRAP`); valid inputs match native Rust.
+    {
+        let fx = compile_rust_fixture_with_flags("arith_div_rem.rs", "0", true);
+        assert_eq!(fx.feature_flags, MINI_IR_V2_FEATURE_TRAP);
+        assert_dual_engine_eq(&fx, "div_u8_by_5", &[254], &[], ref_rust::div_u8_by_5(254) as u64, &[]);
+        assert_dual_engine_eq(&fx, "rem_u8_by_5", &[254], &[], ref_rust::rem_u8_by_5(254) as u64, &[]);
+        assert_dual_engine_eq(
+            &fx,
+            "div_i32_by_neg3",
+            &[i32::MIN as u32 as u64],
+            &[],
+            ref_rust::div_i32_by_neg3(i32::MIN) as u32 as u64,
+            &[],
+        );
+        assert_dual_engine_eq(
+            &fx,
+            "rem_i32_by_neg3",
+            &[(-7i32) as u32 as u64],
+            &[],
+            ref_rust::rem_i32_by_neg3(-7) as u32 as u64,
+            &[],
+        );
+        assert_dual_engine_eq(
+            &fx,
+            "rem_u64_by_big",
+            &[u64::MAX],
+            &[],
+            ref_rust::rem_u64_by_big(u64::MAX),
+            &[],
+        );
+        assert_dual_engine_eq(
+            &fx,
+            "div_i64_by_7",
+            &[i64::MIN as u64],
+            &[],
+            ref_rust::div_i64_by_7(i64::MIN) as u64,
+            &[],
         );
     }
+}
+
+#[test]
+fn rustc_bridge_arith_div_rem_checked_on_sail_and_rrs() {
+    use magnetite_ir_v2::MINI_IR_V2_FEATURE_TRAP;
+
+    for opt_level in ["0", "2"] {
+        let fx = compile_rust_fixture_with_flags("arith_div_rem_checked.rs", opt_level, true);
+        assert_eq!(fx.feature_flags, MINI_IR_V2_FEATURE_TRAP);
+
+        // u8 / u16 / u32 / u64 normal + div/rem-by-zero traps
+        assert_dual_engine_eq(&fx, "div_u8_checked", &[255, 7], &[], (255u8 / 7) as u64, &[]);
+        assert_dual_engine_trap(&fx, "div_u8_checked", &[42, 0], &[]);
+        assert_dual_engine_eq(&fx, "rem_u8_checked", &[255, 7], &[], (255u8 % 7) as u64, &[]);
+        assert_dual_engine_trap(&fx, "rem_u8_checked", &[42, 0], &[]);
+
+        assert_dual_engine_eq(&fx, "div_u16_checked", &[65_535, 13], &[], (65_535u16 / 13) as u64, &[]);
+        assert_dual_engine_trap(&fx, "div_u16_checked", &[1234, 0], &[]);
+
+        assert_dual_engine_eq(
+            &fx,
+            "div_u32_checked",
+            &[u32::MAX as u64, 17],
+            &[],
+            (u32::MAX / 17) as u64,
+            &[],
+        );
+        assert_dual_engine_trap(&fx, "div_u32_checked", &[99, 0], &[]);
+        assert_dual_engine_eq(
+            &fx,
+            "rem_u32_checked",
+            &[u32::MAX as u64, 17],
+            &[],
+            (u32::MAX % 17) as u64,
+            &[],
+        );
+        assert_dual_engine_trap(&fx, "rem_u32_checked", &[99, 0], &[]);
+
+        assert_dual_engine_eq(&fx, "div_u64_checked", &[u64::MAX, 1_000_000_007], &[], u64::MAX / 1_000_000_007, &[]);
+        assert_dual_engine_trap(&fx, "div_u64_checked", &[1, 0], &[]);
+
+        // Signed i8 / i16 / i32 / i64 normal + div/rem-by-zero + INT_MIN / -1 & INT_MIN % -1 traps
+        assert_dual_engine_eq(
+            &fx,
+            "div_i8_checked",
+            &[(-127i8) as u8 as u64, (-3i8) as u8 as u64],
+            &[],
+            ((-127i8) / -3) as u8 as u64,
+            &[],
+        );
+        assert_dual_engine_trap(&fx, "div_i8_checked", &[i8::MIN as u8 as u64, (-1i8) as u8 as u64], &[]);
+        assert_dual_engine_trap(&fx, "div_i8_checked", &[5, 0], &[]);
+
+        assert_dual_engine_eq(
+            &fx,
+            "rem_i8_checked",
+            &[(-127i8) as u8 as u64, 5],
+            &[],
+            ((-127i8) % 5) as u8 as u64,
+            &[],
+        );
+        assert_dual_engine_trap(&fx, "rem_i8_checked", &[i8::MIN as u8 as u64, (-1i8) as u8 as u64], &[]);
+        assert_dual_engine_trap(&fx, "rem_i8_checked", &[5, 0], &[]);
+
+        assert_dual_engine_eq(
+            &fx,
+            "rem_i16_checked",
+            &[(-32_000i16) as u16 as u64, 97],
+            &[],
+            ((-32_000i16) % 97) as u16 as u64,
+            &[],
+        );
+        assert_dual_engine_trap(&fx, "rem_i16_checked", &[i16::MIN as u16 as u64, (-1i16) as u16 as u64], &[]);
+        assert_dual_engine_trap(&fx, "rem_i16_checked", &[1, 0], &[]);
+
+        assert_dual_engine_eq(
+            &fx,
+            "div_i32_checked",
+            &[i32::MIN as u32 as u64, (-3i32) as u32 as u64],
+            &[],
+            (i32::MIN / -3) as u32 as u64,
+            &[],
+        );
+        assert_dual_engine_trap(&fx, "div_i32_checked", &[i32::MIN as u32 as u64, (-1i32) as u32 as u64], &[]);
+        assert_dual_engine_trap(&fx, "div_i32_checked", &[7, 0], &[]);
+
+        assert_dual_engine_eq(
+            &fx,
+            "rem_i32_checked",
+            &[i32::MIN as u32 as u64, (-3i32) as u32 as u64],
+            &[],
+            (i32::MIN % -3) as u32 as u64,
+            &[],
+        );
+        assert_dual_engine_trap(&fx, "rem_i32_checked", &[i32::MIN as u32 as u64, (-1i32) as u32 as u64], &[]);
+        assert_dual_engine_trap(&fx, "rem_i32_checked", &[7, 0], &[]);
+
+        assert_dual_engine_eq(
+            &fx,
+            "rem_i64_checked",
+            &[i64::MIN as u64, 999],
+            &[],
+            (i64::MIN % 999) as u64,
+            &[],
+        );
+        assert_dual_engine_trap(&fx, "rem_i64_checked", &[i64::MIN as u64, (-1i64) as u64], &[]);
+        assert_dual_engine_trap(&fx, "rem_i64_checked", &[7, 0], &[]);
+    }
+}
+
+#[test]
+fn rustc_bridge_overflow_checked_on_sail_and_rrs() {
+    use magnetite_ir_v2::MINI_IR_V2_FEATURE_TRAP;
+
+    for opt_level in ["0", "2"] {
+        let fx = compile_rust_fixture_with_flags("overflow_checked.rs", opt_level, true);
+        assert_eq!(fx.feature_flags, MINI_IR_V2_FEATURE_TRAP);
+
+        // u8 / i8
+        assert_dual_engine_eq(&fx, "add_u8_checked", &[200, 55], &[], 255, &[]);
+        assert_dual_engine_trap(&fx, "add_u8_checked", &[200, 56], &[]);
+        assert_dual_engine_eq(
+            &fx,
+            "sub_i8_checked",
+            &[(-100i8) as u8 as u64, 28],
+            &[],
+            i8::MIN as u8 as u64,
+            &[],
+        );
+        assert_dual_engine_trap(&fx, "sub_i8_checked", &[i8::MIN as u8 as u64, 1], &[]);
+        assert_dual_engine_eq(&fx, "mul_u8_checked", &[15, 17], &[], 255, &[]);
+        assert_dual_engine_trap(&fx, "mul_u8_checked", &[16, 16], &[]);
+        assert_dual_engine_eq(&fx, "mul_i8_checked", &[0, i8::MIN as u8 as u64], &[], 0, &[]);
+        assert_dual_engine_trap(&fx, "mul_i8_checked", &[(-1i8) as u8 as u64, i8::MIN as u8 as u64], &[]);
+        assert_dual_engine_trap(&fx, "mul_i8_checked", &[i8::MIN as u8 as u64, (-1i8) as u8 as u64], &[]);
+
+        // u16 / i16
+        assert_dual_engine_eq(&fx, "add_i16_checked", &[30_000, 2_767], &[], i16::MAX as u16 as u64, &[]);
+        assert_dual_engine_trap(&fx, "add_i16_checked", &[i16::MAX as u16 as u64, 1], &[]);
+        assert_dual_engine_eq(&fx, "sub_u16_checked", &[500, 500], &[], 0, &[]);
+        assert_dual_engine_trap(&fx, "sub_u16_checked", &[0, 1], &[]);
+        assert_dual_engine_eq(&fx, "mul_i16_checked", &[(-181i16) as u16 as u64, 181], &[], (-32_761i16) as u16 as u64, &[]);
+        assert_dual_engine_trap(&fx, "mul_i16_checked", &[(-1i16) as u16 as u64, i16::MIN as u16 as u64], &[]);
+        assert_dual_engine_trap(&fx, "mul_i16_checked", &[i16::MIN as u16 as u64, (-1i16) as u16 as u64], &[]);
+
+        // u32 / i32
+        assert_dual_engine_eq(&fx, "add_u32_checked", &[u32::MAX as u64 - 5, 5], &[], u32::MAX as u64, &[]);
+        assert_dual_engine_trap(&fx, "add_u32_checked", &[u32::MAX as u64, 1], &[]);
+        assert_dual_engine_eq(
+            &fx,
+            "sub_i32_checked",
+            &[i32::MAX as u32 as u64, (-0i32) as u32 as u64],
+            &[],
+            i32::MAX as u32 as u64,
+            &[],
+        );
+        assert_dual_engine_trap(&fx, "sub_i32_checked", &[i32::MIN as u32 as u64, 1], &[]);
+        assert_dual_engine_eq(&fx, "mul_u32_checked", &[65_535, 65_537], &[], 65_535 * 65_537, &[]);
+        assert_dual_engine_trap(&fx, "mul_u32_checked", &[65_536, 65_536], &[]);
+        assert_dual_engine_eq(&fx, "mul_i32_checked", &[0, i32::MIN as u32 as u64], &[], 0, &[]);
+        assert_dual_engine_trap(&fx, "mul_i32_checked", &[(-1i32) as u32 as u64, i32::MIN as u32 as u64], &[]);
+        assert_dual_engine_trap(&fx, "mul_i32_checked", &[i32::MIN as u32 as u64, (-1i32) as u32 as u64], &[]);
+
+        // u64 / i64
+        assert_dual_engine_eq(&fx, "add_i64_checked", &[i64::MAX as u64 - 10, 10], &[], i64::MAX as u64, &[]);
+        assert_dual_engine_trap(&fx, "add_i64_checked", &[i64::MAX as u64, 1], &[]);
+        assert_dual_engine_eq(&fx, "sub_u64_checked", &[123_456, 123_456], &[], 0, &[]);
+        assert_dual_engine_trap(&fx, "sub_u64_checked", &[0, 1], &[]);
+        assert_dual_engine_eq(&fx, "mul_u64_checked", &[0x1_0000_0000, 0xFFFF_FFFF], &[], 0xFFFF_FFFF_0000_0000, &[]);
+        assert_dual_engine_trap(&fx, "mul_u64_checked", &[0x1_0000_0000, 0x1_0000_0000], &[]);
+        assert_dual_engine_eq(&fx, "mul_i64_checked", &[0, i64::MIN as u64], &[], 0, &[]);
+        assert_dual_engine_trap(&fx, "mul_i64_checked", &[(-1i64) as u64, i64::MIN as u64], &[]);
+        assert_dual_engine_trap(&fx, "mul_i64_checked", &[i64::MIN as u64, (-1i64) as u64], &[]);
+    }
+}
+
+#[test]
+fn rustc_bridge_trap_dump_ir_feeds_cli_boot_image() {
+    use magnetite_ir_v2::{decode_module_v2, encode_module_v2, MINI_IR_V2_FEATURE_TRAP};
+
+    let dylib = backend_dylib_path();
+    let src = repo_root().join("crates/rustc_codegen_magnetite/fixtures/unsupported_assert.rs");
+    let uid = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let tmp_dir = std::env::temp_dir().join(format!("magnetite-rustc-trap-dump-{pid}-{uid}"));
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+    let out_obj = tmp_dir.join("out.o");
+    let ir_path = tmp_dir.join("unsupported_assert.mni2");
+
+    let out = Command::new("rustc")
+        .env("MAGNETITE_DUMP_IR", ir_path.to_str().unwrap())
+        .args([
+            &format!("+{NIGHTLY_TOOLCHAIN}"),
+            &format!("--target={RV32I_TARGET}"),
+            "-Z",
+            &format!("codegen-backend={}", dylib.display()),
+            "--crate-type=lib",
+            "--edition=2021",
+            "-C",
+            "opt-level=2",
+            "-C",
+            "overflow-checks=on",
+            "-C",
+            "panic=abort",
+            "-o",
+            out_obj.to_str().unwrap(),
+            src.to_str().unwrap(),
+        ])
+        .output()
+        .expect("invoke rustc with MAGNETITE_DUMP_IR on trap fixture");
+    assert!(
+        out.status.success(),
+        "rustc_codegen_magnetite failed:\nstderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let ir_bytes = std::fs::read(&ir_path).unwrap();
+    let decoded = decode_module_v2(&ir_bytes).unwrap();
+    assert_eq!(decoded.feature_flags, MINI_IR_V2_FEATURE_TRAP);
+    assert_eq!(encode_module_v2(&decoded), ir_bytes);
+
+    let cli_bin = tmp_dir.join("cli.bin");
+    let cli_boot = tmp_dir.join("cli.boot.bin");
+    let _cli_guard = CLI_RUN_LOCK.lock().unwrap();
+    let cli_out = Command::new("cargo")
+        .current_dir(repo_root())
+        .args([
+            "run",
+            "--quiet",
+            "-p",
+            "magnetite-cli",
+            "--",
+            "compile-rv32i-v2",
+            "--in-ir",
+            ir_path.to_str().unwrap(),
+            "--out-bin",
+            cli_bin.to_str().unwrap(),
+            "--out-boot-img",
+            cli_boot.to_str().unwrap(),
+        ])
+        .output()
+        .expect("invoke magnetite-cli --in-ir on trap .mni2");
+    drop(_cli_guard);
+    assert!(
+        cli_out.status.success(),
+        "magnetite-cli --in-ir failed on trap .mni2 (status={:?}):\nstdout={}\nstderr={}",
+        cli_out.status,
+        String::from_utf8_lossy(&cli_out.stdout),
+        String::from_utf8_lossy(&cli_out.stderr)
+    );
+
+    assert_eq!(
+        std::fs::read(&cli_bin).unwrap(),
+        std::fs::read(out_obj.with_extension("rv32i.bin")).unwrap()
+    );
+    validate_disassembly(&std::fs::read(&cli_boot).unwrap());
+
+    let _ = std::fs::remove_dir_all(&tmp_dir);
 }
 
 #[test]
@@ -1616,6 +2201,7 @@ fn rustc_bridge_dump_ir_feeds_magnetite_cli_in_ir_to_verified_boot_image() {
     let cli_boot = tmp_dir.join("cli.boot.bin");
     let cli_boot_manifest = tmp_dir.join("cli.boot.manifest.json");
 
+    let _cli_guard = CLI_RUN_LOCK.lock().unwrap();
     let cli_out = Command::new("cargo")
         .current_dir(repo_root())
         .args([
@@ -1638,9 +2224,11 @@ fn rustc_bridge_dump_ir_feeds_magnetite_cli_in_ir_to_verified_boot_image() {
         ])
         .output()
         .expect("invoke magnetite-cli --in-ir");
+    drop(_cli_guard);
     assert!(
         cli_out.status.success(),
-        "magnetite-cli --in-ir failed on rustc-dumped .mni2:\nstdout={}\nstderr={}",
+        "magnetite-cli --in-ir failed on rustc-dumped .mni2 (status={:?}):\nstdout={}\nstderr={}",
+        cli_out.status,
         String::from_utf8_lossy(&cli_out.stdout),
         String::from_utf8_lossy(&cli_out.stderr)
     );
